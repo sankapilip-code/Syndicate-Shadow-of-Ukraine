@@ -685,7 +685,7 @@ func create_max_choice_menu():
 	t.add_theme_font_size_override("font_size", 24); t.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
 	vbox.add_child(t)
 	var desc = Label.new()
-	desc.text = "У зачиненому туалеті будинку Давід знаходить наляканого хлопчика МАКСА, сім'ю якого також вбили ці бандити.\nЦей вибір вплине на фінал гри:"
+	desc.text = "У зачиненому туалеті буд Давід знаходить наляканого хлопчика МАКСА, сім'ю якого також вбили ці бандити.\nЦей вибір вплине на фінал гри:"
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD; desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	desc.add_theme_font_size_override("font_size", 17); vbox.add_child(desc)
 	var b1 = make_neon_button("ЗАБРАТИ МАКСА З СОБОЮ", Color(0.2, 0.95, 0.4))
