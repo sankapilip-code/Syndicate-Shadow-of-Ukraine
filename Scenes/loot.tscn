@@ -1,0 +1,15 @@
+[gd_scene format=3 uid="uid://3vwxys8mil43"]
+
+[ext_resource type="Script" uid="uid://celo354p8n0hq" path="res://Scripts/loot.gd" id="1_gg2i2"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_gg2i2"]
+
+[node name="Loot" type="Area2D" unique_id=1812970284]
+script = ExtResource("1_gg2i2")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=1749470849]
+shape = SubResource("RectangleShape2D_gg2i2")
+
+[node name="ColorRect" type="ColorRect" parent="." unique_id=688776703]
+offset_right = 40.0
+offset_bottom = 40.0

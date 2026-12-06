@@ -1,0 +1,77 @@
+[gd_scene format=3 uid="uid://cdpaq6l0jx6lg"]
+
+[sub_resource type="GDScript" id="GDScript_wn0fk"]
+script/source = "extends Area2D
+
+var player_inside = null
+
+func _ready():
+	add_to_group(\"safe_zones\")
+	body_entered.connect(_on_body_entered)
+	body_exited.connect(_on_body_exited)
+	
+	# Автоматично налаштовуємо красиву яскраво-зелену підсвітку бази!
+	if has_node(\"ColorRect\"):
+		$ColorRect.size = Vector2(260, 260)
+		$ColorRect.position = Vector2(-130, -130)
+		$ColorRect.color = Color(0.1, 1.0, 0.3, 0.35) # Напівпрозорий яскраво-зелений неон
+		
+	if has_node(\"Label\"):
+		$Label.text = \"СЕЙВ-ЗОНА (Магазин)\\n[B] Броня $50 | [G] АК-47 $80 | [M] Патрони $30\"
+		$Label.position = Vector2(-125, -125)
+
+func _on_body_entered(body):
+	if body.name == \"Player\":
+		player_inside = body
+		body.in_safe_zone = true
+		modulate = Color(1.4, 1.8, 1.4) # База ще яскравіше підсвічується, коли ти всередині!
+	elif body.is_in_group(\"enemies\"):
+		var push_dir = (body.global_position - global_position).normalized()
+		body.global_position += push_dir * 45.0
+
+func _on_body_exited(body):
+	if body == player_inside:
+		body.in_safe_zone = false
+		player_inside = null
+		modulate = Color(1.0, 1.0, 1.0)
+
+func _input(event):
+	if not player_inside:
+		return
+	var p = player_inside
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_B and p.money >= 50 and not p.has_armor:
+			p.money -= 50
+			p.has_armor = true
+		elif event.physical_keycode == KEY_G and p.money >= 80:
+			p.money -= 80
+			p.has_ak47 = true
+			p.current_gun = \"ak47\"
+			p.ak_reserve = min(p.ak_reserve + 30, 90)
+		elif event.physical_keycode == KEY_M and p.money >= 30:
+			p.money -= 30
+			p.pistol_reserve = min(p.pistol_reserve + 24, 60)
+			p.ak_reserve = min(p.ak_reserve + 30, 90)
+"
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_4yict"]
+
+[node name="SafeZone" type="Area2D" unique_id=893120532]
+script = SubResource("GDScript_wn0fk")
+
+[node name="Label" type="Label" parent="." unique_id=1319781320]
+offset_left = -92.0
+offset_top = -44.0
+offset_right = 102.0
+offset_bottom = -21.0
+text = "           СЕЙВ-ЗОНА "
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=1019590452]
+position = Vector2(125, 125)
+shape = SubResource("RectangleShape2D_4yict")
+
+[node name="ColorRect" type="ColorRect" parent="." unique_id=1823089006]
+offset_left = -125.0
+offset_top = -125.0
+offset_right = -125.0
+offset_bottom = -125.0

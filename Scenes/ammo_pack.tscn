@@ -1,0 +1,20 @@
+[gd_scene format=3 uid="uid://dke2ur7ly88vq"]
+
+[ext_resource type="Script" uid="uid://cipqhye2v0y1l" path="res://Scenes/ammo_pack.gd" id="1_xyhtp"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_4yict"]
+size = Vector2(40, 40.5)
+
+[node name="AmmoPack" type="Area2D" unique_id=1801689794]
+script = ExtResource("1_xyhtp")
+
+[node name="ColorRect" type="ColorRect" parent="." unique_id=870315075]
+offset_left = -20.0
+offset_top = -20.0
+offset_right = 20.0
+offset_bottom = 20.0
+color = Color(1, 0, 1, 1)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="ColorRect" unique_id=1820559837]
+position = Vector2(20, 20)
+shape = SubResource("RectangleShape2D_4yict")

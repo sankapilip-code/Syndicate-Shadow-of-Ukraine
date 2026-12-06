@@ -1,0 +1,17 @@
+[gd_scene format=3 uid="uid://ckctdkcksjhwi"]
+
+[ext_resource type="Script" uid="uid://d2uc2fgnj27pl" path="res://Scripts/bullet.gd" id="1_v7oki"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_4yict"]
+
+[node name="Bullet" type="Area2D" unique_id=398066912]
+script = ExtResource("1_v7oki")
+
+[node name="ColorRect" type="ColorRect" parent="." unique_id=866163675]
+offset_left = -10.0
+offset_top = -10.0
+offset_right = 10.0
+offset_bottom = 10.0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=1124921497]
+shape = SubResource("RectangleShape2D_4yict")

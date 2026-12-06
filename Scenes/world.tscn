@@ -1,0 +1,31 @@
+[gd_scene format=3 uid="uid://cshq5umpo340c"]
+
+[ext_resource type="Script" uid="uid://bcywr7jmr357b" path="res://Scripts/world.gd" id="1_5a7ea"]
+[ext_resource type="PackedScene" uid="uid://d11x6vgucova0" path="res://Scenes/player.tscn" id="1_a02cp"]
+[ext_resource type="PackedScene" uid="uid://d04uax1hxn6he" path="res://Scenes/enemy.tscn" id="2_go701"]
+
+[node name="World" type="Node2D" unique_id=50814409]
+process_mode = 3
+script = ExtResource("1_5a7ea")
+
+[node name="CanvasLayer" type="CanvasLayer" parent="." unique_id=1744231284]
+
+[node name="Label" type="Label" parent="CanvasLayer" unique_id=1124365470]
+anchors_preset = -1
+anchor_bottom = 0.018000001
+offset_right = 40.0
+offset_bottom = 11.3359995
+
+[node name="Enemy" parent="." unique_id=1639795364 instance=ExtResource("2_go701")]
+position = Vector2(-566, 463)
+
+[node name="Enemy2" parent="." unique_id=325777629 instance=ExtResource("2_go701")]
+position = Vector2(817, 494)
+
+[node name="Enemy3" parent="." unique_id=1672961476 instance=ExtResource("2_go701")]
+position = Vector2(-642, -395)
+
+[node name="Enemy4" parent="." unique_id=1699943636 instance=ExtResource("2_go701")]
+position = Vector2(652, -421)
+
+[node name="Player" parent="." unique_id=2075139061 instance=ExtResource("1_a02cp")]
