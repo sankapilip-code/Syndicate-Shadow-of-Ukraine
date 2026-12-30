@@ -24,6 +24,8 @@ var death_stats_label: Label
 var story_label: Label
 var hud_label: RichTextLabel
 
+const NAV_CELL = 24.0
+var nav: AStarGrid2D
 var walls = []
 var rooms = []
 var furniture = []
@@ -174,13 +176,13 @@ func add_prop(x: float, y: float, w: float, h: float, col: Color, kind: String =
 		add_child(body)
 func build_detailed_house_level():
 	grass_tufts.clear()
-	for i in range(180):
-		grass_tufts.append(Vector2(randf_range(-1100, 1500), randf_range(-850, 850)))
+	for i in range(420):
+		grass_tufts.append(Vector2(randf_range(-1100, 2700), randf_range(-850, 850)))
 	trees = [
 		Vector2(randf_range(-520, -430), randf_range(-430, -340)),
 		Vector2(randf_range(-520, -430), randf_range(330, 420)),
-		Vector2(randf_range(1240, 1340), randf_range(-420, -330)),
-		Vector2(randf_range(1240, 1340), randf_range(330, 420))
+		Vector2(randf_range(2400, 2500), randf_range(-420, -330)),
+		Vector2(randf_range(2400, 2500), randf_range(330, 420))
 	]
 	if current_level == 15:
 		rooms = [{"rect": Rect2(-320, -450, 1280, 900), "col": Color(0.24, 0.08, 0.11), "floor": "carpet"}]
@@ -192,13 +194,158 @@ func build_detailed_house_level():
 		add_prop(520, -240, 56, 56, Color(0.28, 0.22, 0.25), "pillar")
 		add_prop(520, 184, 56, 56, Color(0.28, 0.22, 0.25), "pillar")
 		add_prop(740, -140, 90, 280, Color(0.36, 0.16, 0.08), "desk")
+		build_nav()
 		return
 
-	# Рівні чергують три планування: 1,4,7... / 2,5,8... / 3,6,9...
-	match (current_level - 1) % 3:
-		0: build_layout_classic()
-		1: build_layout_corridor()
-		2: build_layout_hall()
+	build_big_house()
+	build_nav()
+
+# Великий будинок: сітка кімнат, двері завжди з'єднують усі кімнати
+func build_big_house():
+	var cols = clampi(4 + int((current_level - 1) / 5), 4, 6)
+	var rows = 3
+	var rw = 420.0
+	var rh = 360.0
+	var left = -260.0
+	var top = -rh * 1.5
+	add_outer_walls(left, top, rw * cols, rh * rows)
+
+	# Випадковий лабіринт (обхід у глибину)
+	var opened = {}
+	var visited = {Vector2i(0, 1): true}
+	var stack = [Vector2i(0, 1)]
+	while not stack.is_empty():
+		var cur: Vector2i = stack.back()
+		var options = []
+		for d in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+			var n: Vector2i = cur + d
+			if n.x >= 0 and n.x < cols and n.y >= 0 and n.y < rows and not visited.has(n):
+				options.append(n)
+		if options.is_empty():
+			stack.pop_back()
+			continue
+		var next: Vector2i = options.pick_random()
+		opened[[cur, next]] = true
+		opened[[next, cur]] = true
+		visited[next] = true
+		stack.append(next)
+
+	for c in range(cols):
+		for r in range(rows):
+			var cell = Vector2i(c, r)
+			var x = left + c * rw
+			var y = top + r * rh
+			# Додаткові двері (30%), щоб були обхідні шляхи
+			if c < cols - 1:
+				if opened.has([cell, cell + Vector2i.RIGHT]) or randf() < 0.3:
+					add_vwall(x + rw - 10, y, y + rh, [y + rh * 0.5 - 45])
+				else:
+					add_wall(x + rw - 10, y, 20, rh)
+			if r < rows - 1:
+				if opened.has([cell, cell + Vector2i.DOWN]) or randf() < 0.3:
+					add_hwall(y + rh - 10, x, x + rw, [x + rw * 0.5 - 45])
+				else:
+					add_wall(x, y + rh - 10, rw, 20)
+
+			var kind = ["living", "bedroom", "kitchen", "storage", "office"].pick_random()
+			if cell == Vector2i(1, 0): kind = "bath"
+			furnish_room(Rect2(x, y, rw, rh), kind)
+
+	max_toilet_pos = Vector2(left + rw * 1.5, top + rh * 0.5)
+	clue_pos = Vector2(left + rw * (cols - 0.5), top + rh * 0.5)
+
+# Меблі стоять у кутках, щоб не закривати двері
+func furnish_room(rect: Rect2, kind: String):
+	var floors = {
+		"living": [Color(0.34, 0.22, 0.14), "wood"],
+		"bedroom": [Color(0.20, 0.23, 0.32), "carpet"],
+		"kitchen": [Color(0.42, 0.40, 0.34), "tile_k"],
+		"storage": [Color(0.22, 0.25, 0.26), "concrete"],
+		"office": [Color(0.25, 0.16, 0.18), "carpet"],
+		"bath": [Color(0.32, 0.36, 0.41), "tile"]
+	}
+	rooms.append({"rect": rect, "col": floors[kind][0], "floor": floors[kind][1]})
+	var p = rect.position + Vector2(12, 12)
+	var q = rect.end - Vector2(12, 12)
+	var brown = Color(0.42, 0.21, 0.10)
+	var grey = Color(0.55, 0.58, 0.62)
+	if kind in ["living", "bedroom", "office"]:
+		var mid = rect.get_center()
+		add_prop(mid.x - 90, mid.y - 60, 180, 120, Color(0.5, 0.12, 0.16, 0.75), "rug", false)
+	match kind:
+		"living":
+			add_prop(p.x, p.y, 130, 55, Color(0.18, 0.35, 0.30), "sofa")
+			add_prop(q.x - 110, p.y, 110, 30, Color(0.08, 0.08, 0.1), "tv")
+			add_prop(p.x, q.y - 70, 90, 70, brown, "table")
+			add_prop(q.x - 40, q.y - 40, 40, 40, Color(0.16, 0.45, 0.2), "plant")
+		"bedroom":
+			add_prop(p.x, p.y, 90, 100, Color(0.75, 0.75, 0.82), "bed")
+			add_prop(q.x - 110, p.y, 110, 45, brown, "wardrobe")
+			add_prop(q.x - 50, q.y - 50, 50, 50, brown, "table")
+		"kitchen":
+			add_prop(p.x, p.y, 130, 45, grey, "stove")
+			add_prop(q.x - 50, p.y, 50, 90, Color(0.9, 0.92, 0.95), "fridge")
+			add_prop(p.x + 40, q.y - 90, 90, 60, brown, "table")
+		"storage":
+			add_prop(p.x, p.y, 60, 60, Color(0.55, 0.38, 0.18), "crate")
+			add_prop(p.x + 60, p.y, 60, 60, Color(0.45, 0.30, 0.14), "crate")
+			add_prop(q.x - 45, p.y, 45, 45, Color(0.6, 0.18, 0.14), "barrel")
+			add_prop(q.x - 45, p.y + 45, 45, 45, Color(0.18, 0.35, 0.55), "barrel")
+			add_prop(q.x - 120, q.y - 80, 120, 80, Color(0.55, 0.38, 0.18), "crate")
+		"office":
+			add_prop(p.x, p.y, 130, 60, brown, "desk")
+			add_prop(q.x - 120, p.y, 120, 35, brown, "wardrobe")
+			add_prop(q.x - 90, q.y - 55, 90, 55, grey, "safe")
+		"bath":
+			add_prop(p.x, p.y, 120, 60, Color(0.85, 0.93, 0.98), "bath")
+			add_prop(q.x - 42, p.y, 42, 52, Color(0.95, 0.96, 1.0), "toilet")
+			add_prop(q.x - 52, q.y - 42, 52, 42, Color(0.92, 0.94, 0.98), "sink")
+
+# --- Пошук шляху для ворогів ---
+func build_nav():
+	var area: Rect2 = rooms[0]["rect"]
+	for r in rooms:
+		area = area.merge(r["rect"])
+	area = area.grow(360)
+	nav = AStarGrid2D.new()
+	nav.region = Rect2i(Vector2i((area.position / NAV_CELL).floor()), Vector2i((area.size / NAV_CELL).ceil()))
+	nav.cell_size = Vector2(NAV_CELL, NAV_CELL)
+	nav.offset = Vector2(NAV_CELL, NAV_CELL) * 0.5
+	nav.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	nav.update()
+	var solids = walls.duplicate()
+	for f in furniture:
+		if f["kind"] != "rug": solids.append(f["rect"])
+	for s in solids:
+		# Запас під розмір тіла ворога
+		var big: Rect2 = s.grow_individual(13, 24, 13, 16)
+		var from = Vector2i((big.position / NAV_CELL).floor())
+		var to = Vector2i((big.end / NAV_CELL).ceil())
+		for cx in range(from.x, to.x):
+			for cy in range(from.y, to.y):
+				var id = Vector2i(cx, cy)
+				if nav.is_in_boundsv(id) and big.has_point(Vector2(id) * NAV_CELL + nav.offset):
+					nav.set_point_solid(id)
+
+func free_cell(pos: Vector2) -> Vector2i:
+	var start = Vector2i((pos / NAV_CELL).floor())
+	for radius in range(0, 8):
+		for dx in range(-radius, radius + 1):
+			for dy in range(-radius, radius + 1):
+				var id = start + Vector2i(dx, dy)
+				if nav.is_in_boundsv(id) and not nav.is_point_solid(id):
+					return id
+	return start
+
+func free_pos(pos: Vector2) -> Vector2:
+	return Vector2(free_cell(pos)) * NAV_CELL + nav.offset
+
+func get_nav_path(from: Vector2, to: Vector2) -> PackedVector2Array:
+	var a = free_cell(from)
+	var b = free_cell(to)
+	if not nav.is_in_boundsv(a) or not nav.is_in_boundsv(b):
+		return PackedVector2Array()
+	return nav.get_point_path(a, b, true)
 
 # Зовнішні стіни з вхідними дверима зліва
 func add_outer_walls(left: float, top: float, w: float, h: float):
@@ -232,139 +379,8 @@ func add_vwall(x: float, y_from: float, y_to: float, door_ys: Array):
 func make_room(x: float, y: float, w: float, h: float, col: Color, floor_type: String) -> Dictionary:
 	return {"rect": Rect2(x, y, w, h), "col": col, "floor": floor_type}
 
-# Планування 2: довгий коридор і шість кімнат
-func build_layout_corridor():
-	var left = -260.0
-	var top = -450.0
-	var rw = randf_range(430, 470)
-	var w = rw * 3.0
-	var right = left + w
-	var bottom = 450.0
-	rooms = [
-		make_room(left, -90, w, 180, Color(0.22, 0.25, 0.26), "concrete"),
-		make_room(left, top, rw, 360, Color(0.34, 0.22, 0.14), "wood"),
-		make_room(left + rw, top, rw, 360, Color(0.32, 0.36, 0.41), "tile"),
-		make_room(left + rw * 2, top, rw, 360, Color(0.25, 0.16, 0.18), "carpet"),
-		make_room(left, 90, rw, 360, Color(0.18, 0.22, 0.30), "carpet"),
-		make_room(left + rw, 90, rw, 360, Color(0.30, 0.20, 0.13), "wood"),
-		make_room(left + rw * 2, 90, rw, 360, Color(0.22, 0.25, 0.26), "concrete")
-	]
-	add_outer_walls(left, top, w, bottom - top)
-	var door_xs = [left + 180, left + rw + 180, left + rw * 2 + 180]
-	add_hwall(-100, left, right, door_xs)
-	add_hwall(80, left, right, door_xs)
-	for i in [1, 2]:
-		add_wall(left + rw * i - 10, top, 20, -100 - top)
-		add_wall(left + rw * i - 10, 100, 20, bottom - 100)
-
-	add_prop(left + 40, top + 40, 150, 68, Color(0.42, 0.21, 0.10), "desk")
-	add_prop(left + rw + 30, top + 25, 52, 42, Color(0.92, 0.94, 0.98), "sink")
-	add_prop(left + rw * 2 - 75, top + 25, 42, 52, Color(0.95, 0.96, 1.0), "toilet")
-	add_prop(right - 180, top + 40, 145, 68, Color(0.42, 0.21, 0.10), "desk")
-	add_prop(left + 40, bottom - 110, 44, 90, Color(0.28, 0.31, 0.35), "crate")
-	add_prop(left + rw + 140, bottom - 100, 150, 68, Color(0.28, 0.31, 0.35), "crate")
-	add_prop(right - 90, bottom - 140, 56, 110, Color(0.28, 0.31, 0.35), "crate")
-
-	max_toilet_pos = Vector2(left + rw * 1.5, top + 110)
-	clue_pos = Vector2(right - 110, top + 160)
-
-# Планування 3: велика зала з колонами і три кімнати праворуч
-func build_layout_hall():
-	var left = -260.0
-	var top = -460.0
-	var w = 1400.0
-	var right = left + w
-	var bottom = 460.0
-	var split_x = left + randf_range(820, 880)
-	var rh = (bottom - top) / 3.0
-	rooms = [
-		make_room(left, top, split_x - left, bottom - top, Color(0.30, 0.20, 0.13), "wood"),
-		make_room(split_x, top, right - split_x, rh, Color(0.32, 0.36, 0.41), "tile"),
-		make_room(split_x, top + rh, right - split_x, rh, Color(0.25, 0.16, 0.18), "carpet"),
-		make_room(split_x, top + rh * 2, right - split_x, rh, Color(0.18, 0.22, 0.30), "carpet")
-	]
-	add_outer_walls(left, top, w, bottom - top)
-	add_vwall(split_x - 10, top, bottom, [top + 110, -45.0, bottom - 200])
-	add_hwall(top + rh - 10, split_x + 10, right, [])
-	add_hwall(top + rh * 2 - 10, split_x + 10, right, [])
-
-	for px in [left + 270, left + 560]:
-		for py in [-220.0, 164.0]:
-			add_prop(px, py, 56, 56, Color(0.28, 0.22, 0.25), "pillar")
-	add_prop(left + 390, top + 30, 150, 68, Color(0.28, 0.31, 0.35), "crate")
-	add_prop(left + 390, bottom - 100, 150, 68, Color(0.28, 0.31, 0.35), "crate")
-	add_prop(split_x + 40, top + 25, 52, 42, Color(0.92, 0.94, 0.98), "sink")
-	add_prop(right - 65, top + 25, 42, 52, Color(0.95, 0.96, 1.0), "toilet")
-	add_prop(split_x + 180, -120, 145, 68, Color(0.42, 0.21, 0.10), "desk")
-	add_prop(split_x + 180, bottom - 110, 145, 68, Color(0.42, 0.21, 0.10), "desk")
-
-	max_toilet_pos = Vector2((split_x + right) * 0.5, top + 110)
-	clue_pos = Vector2(right - 110, 70)
-
-# Планування 1: класичний будинок
-func build_layout_classic():
-	var house_w = randi_range(1260, 1420)
-	var house_h = randi_range(860, 960)
-	var left = -260.0
-	var top = -house_h * 0.5
-	var right = left + house_w
-	var bottom = top + house_h
-	
-	var split_x1 = left + randf_range(360, 430)
-	var split_x2 = split_x1 + randf_range(340, 410)
-	var split_y = randf_range(-40, 40)
-	var toilet_y = top + 210.0
-	
-	rooms = [
-		{"rect": Rect2(left, top, split_x1 - left, house_h), "col": Color(0.34, 0.22, 0.14), "floor": "wood"},
-		{"rect": Rect2(split_x1, top, split_x2 - split_x1, toilet_y - top), "col": Color(0.32, 0.36, 0.41), "floor": "tile"},
-		{"rect": Rect2(split_x1, toilet_y, split_x2 - split_x1, split_y + 120 - toilet_y), "col": Color(0.18, 0.22, 0.30), "floor": "carpet"},
-		{"rect": Rect2(split_x1, split_y + 120, split_x2 - split_x1, bottom - (split_y + 120)), "col": Color(0.22, 0.25, 0.26), "floor": "concrete"},
-		{"rect": Rect2(split_x2, top, right - split_x2, split_y - top), "col": Color(0.25, 0.16, 0.18), "floor": "carpet"},
-		{"rect": Rect2(split_x2, split_y, right - split_x2, bottom - split_y), "col": Color(0.30, 0.20, 0.13), "floor": "wood"}
-	]
-	add_wall(left - 20, top - 20, house_w + 40, 22)
-	add_wall(left - 20, bottom, house_w + 40, 22)
-	add_wall(right, top - 20, 22, house_h + 42)
-	add_wall(left - 20, top - 20, 22, abs(top - 20) - 45)
-	add_wall(left - 20, 45, 22, bottom + 22 - 45)
-	add_door(left - 10, -45, 90, true)
-	
-	var d1_y = top + 270.0
-	var d1b_y = bottom - 180.0
-	add_wall(split_x1, top, 20, d1_y - top)
-	add_door(split_x1 + 10, d1_y, 90, true)
-	add_wall(split_x1, d1_y + 90, 20, d1b_y - (d1_y + 90))
-	add_door(split_x1 + 10, d1b_y, 90, true)
-	add_wall(split_x1, d1b_y + 90, 20, bottom - (d1b_y + 90))
-	
-	var td_x = split_x1 + 50
-	add_wall(split_x1 + 20, toilet_y, td_x - (split_x1 + 20), 18)
-	add_door(td_x, toilet_y + 9, 90, false)
-	add_wall(td_x + 90, toilet_y, split_x2 - (td_x + 90), 18)
-	add_wall(split_x1 + 20, split_y + 120, split_x2 - (split_x1 + 20), 18)
-	
-	var d2_y = top + 140.0
-	var d3_y = bottom - 190.0
-	add_wall(split_x2, top, 20, d2_y - top)
-	add_door(split_x2 + 10, d2_y, 90, true)
-	add_wall(split_x2, d2_y + 90, 20, d3_y - (d2_y + 90))
-	add_door(split_x2 + 10, d3_y, 90, true)
-	add_wall(split_x2, d3_y + 90, 20, bottom - (d3_y + 90))
-	add_wall(split_x2 + 20, split_y, right - (split_x2 + 20), 18)
-	
-	add_prop(left + 140, -160, 44, 90, Color(0.28, 0.31, 0.35), "crate")
-	add_prop(left + 140, 70, 44, 90, Color(0.28, 0.31, 0.35), "crate")
-	add_prop(split_x1 + 35, top + 25, 52, 42, Color(0.92, 0.94, 0.98), "sink")
-	add_prop(split_x2 - 65, top + 25, 42, 52, Color(0.95, 0.96, 1.0), "toilet")
-	add_prop(split_x1 + 140, split_y + 20, 90, 50, Color(0.42, 0.21, 0.10), "desk")
-	add_prop(split_x2 + 140, top + 110, 145, 68, Color(0.42, 0.21, 0.10), "desk")
-	add_prop(split_x2 + 140, bottom - 150, 150, 68, Color(0.28, 0.31, 0.35), "crate")
-	
-	max_toilet_pos = Vector2((split_x1 + split_x2) * 0.5, top + 110)
-	clue_pos = Vector2(split_x2 + 210, top + 145)
 func spawn_map_pickups():
-	var count = randi_range(4, 6)
+	var count = randi_range(7, 10)
 	for i in range(count):
 		if rooms.is_empty(): break
 		var r = rooms[randi() % rooms.size()]["rect"]
@@ -377,7 +393,7 @@ func spawn_map_pickups():
 			item.set("loot_type", "ammo")
 		else:
 			item.set("loot_type", "money"); item.set("amount", randi_range(40, 100))
-		item.global_position = pos
+		item.global_position = free_pos(pos)
 		add_child(item)
 
 func spawn_level_enemies():
@@ -400,7 +416,7 @@ func spawn_level_enemies():
 	
 	var min_bots = clamp(5 + int(current_level / 2), 6, 10)
 	var max_bots = clamp(7 + int(current_level / 2), 8, 13)
-	var cnt = randi_range(min_bots, max_bots)
+	var cnt = randi_range(min_bots, max_bots) + int((current_level - 1) / 5) * 2 + 2
 	
 	var used_positions: Array[Vector2] = []
 	var spawned = 0
@@ -418,6 +434,7 @@ func spawn_level_enemies():
 			if up.distance_to(pos) < 105.0:
 				too_close = true; break
 		if too_close: continue
+		pos = free_pos(pos)
 		used_positions.append(pos)
 		
 		var e = ENEMY_SCENE.instantiate()
@@ -570,7 +587,7 @@ func trigger_death():
 		death_panel.visible = true
 	get_tree().paused = true
 func _draw():
-	draw_rect(Rect2(-1200, -900, 2800, 1800), Color(0.14, 0.29, 0.13))
+	draw_rect(Rect2(-1400, -1200, 4400, 2400), Color(0.14, 0.29, 0.13))
 	for gt in grass_tufts:
 		draw_line(gt, gt + Vector2(-3, -7), Color(0.20, 0.42, 0.17), 2.0)
 		draw_line(gt, gt + Vector2(3, -6), Color(0.11, 0.22, 0.10), 2.0)
@@ -583,7 +600,7 @@ func _draw():
 		if r["floor"] == "wood":
 			for y in range(int(rect.position.y) + 18, int(rect.end.y), 18):
 				draw_line(Vector2(rect.position.x, y), Vector2(rect.end.x, y), Color(0.18, 0.11, 0.06, 0.55), 1.5)
-		elif r["floor"] == "tile":
+		elif r["floor"].begins_with("tile"):
 			for x in range(int(rect.position.x) + 28, int(rect.end.x), 28):
 				draw_line(Vector2(x, rect.position.y), Vector2(x, rect.end.y), Color(0.2, 0.23, 0.27, 0.6), 1.0)
 			for y in range(int(rect.position.y) + 28, int(rect.end.y), 28):
@@ -594,6 +611,7 @@ func _draw():
 		draw_rect(Rect2(fr.position + Vector2(4, 5), fr.size), Color(0, 0, 0, 0.3))
 		draw_rect(fr, f["col"])
 		draw_rect(fr, Color(0.04, 0.04, 0.06), false, 2.0)
+		draw_details(fr, f["kind"], f["col"])
 	var story_levels = [1, 3, 10]
 	if not clue_collected and story_levels.has(current_level):
 		draw_circle(clue_pos, 15, Color(1.0, 0.85, 0.2, 0.4))
@@ -617,7 +635,40 @@ func _draw():
 		draw_circle(fb["pos"], 6, Color(0.25, 0.35, 0.25))
 		draw_circle(fb["pos"], 3, Color(1.0, 0.9, 0.3))
 	if flash_screen_alpha > 0.0:
-		draw_rect(Rect2(-1500, -1200, 3500, 2400), Color(1.0, 1.0, 1.0, flash_screen_alpha))
+		draw_rect(Rect2(-1800, -1400, 5000, 2800), Color(1.0, 1.0, 1.0, flash_screen_alpha))
+
+# Дрібні деталі меблів
+func draw_details(r: Rect2, kind: String, col: Color):
+	var c = r.get_center()
+	var dark = col.darkened(0.35)
+	var light = col.lightened(0.3)
+	match kind:
+		"rug": draw_rect(r.grow(-12), light, false, 3.0)
+		"sofa":
+			draw_rect(Rect2(r.position, Vector2(r.size.x, 16)), dark)
+			draw_line(Vector2(c.x, r.position.y + 16), Vector2(c.x, r.end.y), dark, 2.0)
+		"bed":
+			draw_rect(Rect2(r.position + Vector2(10, 8), Vector2(r.size.x - 20, 24)), Color.WHITE)
+			draw_rect(Rect2(r.position + Vector2(0, 42), r.size - Vector2(0, 42)), Color(0.55, 0.14, 0.18))
+		"tv": draw_rect(r.grow(-6), Color(0.3, 0.7, 1.0))
+		"stove":
+			for k in range(3):
+				draw_circle(Vector2(r.position.x + 25 + k * 40, c.y), 13, Color(0.1, 0.1, 0.12))
+		"fridge": draw_line(Vector2(r.position.x, c.y), Vector2(r.end.x, c.y), dark, 3.0)
+		"wardrobe":
+			draw_line(Vector2(c.x, r.position.y), Vector2(c.x, r.end.y), dark, 3.0)
+			draw_circle(c + Vector2(-8, 0), 3, light); draw_circle(c + Vector2(8, 0), 3, light)
+		"crate":
+			draw_line(r.position, r.end, dark, 3.0)
+			draw_line(Vector2(r.end.x, r.position.y), Vector2(r.position.x, r.end.y), dark, 3.0)
+		"barrel": draw_circle(c, 18, light); draw_circle(c, 12, col)
+		"table", "desk":
+			draw_rect(r.grow(-7), light)
+			draw_rect(Rect2(c - Vector2(10, 7), Vector2(20, 14)), Color(0.9, 0.9, 0.85))
+		"plant": draw_circle(c, 17, light); draw_circle(c, 9, dark)
+		"safe": draw_circle(c, 12, dark); draw_circle(c, 4, Color(1.0, 0.8, 0.2))
+		"bath": draw_rect(r.grow(-10), Color(0.45, 0.75, 0.95))
+		"toilet", "sink": draw_circle(c, 13, Color(0.6, 0.75, 0.85))
 
 func _on_max_draw():
 	if not max_companion: return
