@@ -179,8 +179,8 @@ func build_detailed_house_level():
 	trees = [
 		Vector2(randf_range(-520, -430), randf_range(-430, -340)),
 		Vector2(randf_range(-520, -430), randf_range(330, 420)),
-		Vector2(randf_range(1080, 1200), randf_range(-420, -330)),
-		Vector2(randf_range(1080, 1200), randf_range(330, 420))
+		Vector2(randf_range(1240, 1340), randf_range(-420, -330)),
+		Vector2(randf_range(1240, 1340), randf_range(330, 420))
 	]
 	if current_level == 15:
 		rooms = [{"rect": Rect2(-320, -450, 1280, 900), "col": Color(0.24, 0.08, 0.11), "floor": "carpet"}]
@@ -194,6 +194,115 @@ func build_detailed_house_level():
 		add_prop(740, -140, 90, 280, Color(0.36, 0.16, 0.08), "desk")
 		return
 
+	# Рівні чергують три планування: 1,4,7... / 2,5,8... / 3,6,9...
+	match (current_level - 1) % 3:
+		0: build_layout_classic()
+		1: build_layout_corridor()
+		2: build_layout_hall()
+
+# Зовнішні стіни з вхідними дверима зліва
+func add_outer_walls(left: float, top: float, w: float, h: float):
+	var right = left + w
+	var bottom = top + h
+	add_wall(left - 20, top - 20, w + 40, 22)
+	add_wall(left - 20, bottom, w + 40, 22)
+	add_wall(right, top - 20, 22, h + 42)
+	add_wall(left - 20, top - 20, 22, -45 - (top - 20))
+	add_wall(left - 20, 45, 22, bottom + 22 - 45)
+	add_door(left - 10, -45, 90, true)
+
+# Горизонтальна стіна з прорізами під двері (door_xs - зліва направо)
+func add_hwall(y: float, x_from: float, x_to: float, door_xs: Array):
+	var cur = x_from
+	for dx in door_xs:
+		add_wall(cur, y, dx - cur, 20)
+		add_door(dx, y + 10, 90, false)
+		cur = dx + 90
+	add_wall(cur, y, x_to - cur, 20)
+
+# Вертикальна стіна з прорізами під двері (door_ys - згори вниз)
+func add_vwall(x: float, y_from: float, y_to: float, door_ys: Array):
+	var cur = y_from
+	for dy in door_ys:
+		add_wall(x, cur, 20, dy - cur)
+		add_door(x + 10, dy, 90, true)
+		cur = dy + 90
+	add_wall(x, cur, 20, y_to - cur)
+
+func make_room(x: float, y: float, w: float, h: float, col: Color, floor_type: String) -> Dictionary:
+	return {"rect": Rect2(x, y, w, h), "col": col, "floor": floor_type}
+
+# Планування 2: довгий коридор і шість кімнат
+func build_layout_corridor():
+	var left = -260.0
+	var top = -450.0
+	var rw = randf_range(430, 470)
+	var w = rw * 3.0
+	var right = left + w
+	var bottom = 450.0
+	rooms = [
+		make_room(left, -90, w, 180, Color(0.22, 0.25, 0.26), "concrete"),
+		make_room(left, top, rw, 360, Color(0.34, 0.22, 0.14), "wood"),
+		make_room(left + rw, top, rw, 360, Color(0.32, 0.36, 0.41), "tile"),
+		make_room(left + rw * 2, top, rw, 360, Color(0.25, 0.16, 0.18), "carpet"),
+		make_room(left, 90, rw, 360, Color(0.18, 0.22, 0.30), "carpet"),
+		make_room(left + rw, 90, rw, 360, Color(0.30, 0.20, 0.13), "wood"),
+		make_room(left + rw * 2, 90, rw, 360, Color(0.22, 0.25, 0.26), "concrete")
+	]
+	add_outer_walls(left, top, w, bottom - top)
+	var door_xs = [left + 180, left + rw + 180, left + rw * 2 + 180]
+	add_hwall(-100, left, right, door_xs)
+	add_hwall(80, left, right, door_xs)
+	for i in [1, 2]:
+		add_wall(left + rw * i - 10, top, 20, -100 - top)
+		add_wall(left + rw * i - 10, 100, 20, bottom - 100)
+
+	add_prop(left + 40, top + 40, 150, 68, Color(0.42, 0.21, 0.10), "desk")
+	add_prop(left + rw + 30, top + 25, 52, 42, Color(0.92, 0.94, 0.98), "sink")
+	add_prop(left + rw * 2 - 75, top + 25, 42, 52, Color(0.95, 0.96, 1.0), "toilet")
+	add_prop(right - 180, top + 40, 145, 68, Color(0.42, 0.21, 0.10), "desk")
+	add_prop(left + 40, bottom - 110, 44, 90, Color(0.28, 0.31, 0.35), "crate")
+	add_prop(left + rw + 140, bottom - 100, 150, 68, Color(0.28, 0.31, 0.35), "crate")
+	add_prop(right - 90, bottom - 140, 56, 110, Color(0.28, 0.31, 0.35), "crate")
+
+	max_toilet_pos = Vector2(left + rw * 1.5, top + 110)
+	clue_pos = Vector2(right - 110, top + 160)
+
+# Планування 3: велика зала з колонами і три кімнати праворуч
+func build_layout_hall():
+	var left = -260.0
+	var top = -460.0
+	var w = 1400.0
+	var right = left + w
+	var bottom = 460.0
+	var split_x = left + randf_range(820, 880)
+	var rh = (bottom - top) / 3.0
+	rooms = [
+		make_room(left, top, split_x - left, bottom - top, Color(0.30, 0.20, 0.13), "wood"),
+		make_room(split_x, top, right - split_x, rh, Color(0.32, 0.36, 0.41), "tile"),
+		make_room(split_x, top + rh, right - split_x, rh, Color(0.25, 0.16, 0.18), "carpet"),
+		make_room(split_x, top + rh * 2, right - split_x, rh, Color(0.18, 0.22, 0.30), "carpet")
+	]
+	add_outer_walls(left, top, w, bottom - top)
+	add_vwall(split_x - 10, top, bottom, [top + 110, -45.0, bottom - 200])
+	add_hwall(top + rh - 10, split_x + 10, right, [])
+	add_hwall(top + rh * 2 - 10, split_x + 10, right, [])
+
+	for px in [left + 270, left + 560]:
+		for py in [-220.0, 164.0]:
+			add_prop(px, py, 56, 56, Color(0.28, 0.22, 0.25), "pillar")
+	add_prop(left + 390, top + 30, 150, 68, Color(0.28, 0.31, 0.35), "crate")
+	add_prop(left + 390, bottom - 100, 150, 68, Color(0.28, 0.31, 0.35), "crate")
+	add_prop(split_x + 40, top + 25, 52, 42, Color(0.92, 0.94, 0.98), "sink")
+	add_prop(right - 65, top + 25, 42, 52, Color(0.95, 0.96, 1.0), "toilet")
+	add_prop(split_x + 180, -120, 145, 68, Color(0.42, 0.21, 0.10), "desk")
+	add_prop(split_x + 180, bottom - 110, 145, 68, Color(0.42, 0.21, 0.10), "desk")
+
+	max_toilet_pos = Vector2((split_x + right) * 0.5, top + 110)
+	clue_pos = Vector2(right - 110, 70)
+
+# Планування 1: класичний будинок
+func build_layout_classic():
 	var house_w = randi_range(1260, 1420)
 	var house_h = randi_range(860, 960)
 	var left = -260.0
