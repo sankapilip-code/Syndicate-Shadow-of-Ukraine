@@ -26,14 +26,14 @@ var current_gun = "pistol"
 var melee_weapon = "knuckles"
 
 # Обойми та запас патронів
-var pistol_mag = 5
-var pistol_reserve = 30
-var uzi_mag = 10
-var uzi_reserve = 70
-var shotgun_mag = 2
-var shotgun_reserve = 10
-var ak_mag = 20
-var ak_reserve = 200
+var pistol_mag = 12
+var pistol_reserve = 60
+var uzi_mag = 30
+var uzi_reserve = 120
+var shotgun_mag = 6
+var shotgun_reserve = 24
+var ak_mag = 30
+var ak_reserve = 120
 
 var reload_timer = 0.0
 var shoot_cooldown = 0.0
@@ -46,10 +46,10 @@ const WEAPON_STATS = {
 	"knuckles": {"type": "melee", "damage": 20, "rate": 0.5, "range": 52.0},
 	"bat":      {"type": "melee", "damage": 30, "rate": 1.0, "range": 74.0},
 	"knife":    {"type": "melee", "damage": 50, "rate": 1.5, "range": 62.0},
-	"pistol":   {"type": "gun",   "damage": 25, "rate": 0.5, "mag": 5,  "reload": 7.5},
-	"uzi":      {"type": "gun",   "damage": 25, "rate": 0.1, "mag": 10, "reload": 5.0},
-	"shotgun":  {"type": "gun",   "damage": 100,"rate": 0.5, "mag": 2,  "reload": 10.0},
-	"ak47":     {"type": "gun",   "damage": 75, "rate": 0.3, "mag": 20, "reload": 5.0}
+	"pistol":   {"type": "gun",   "damage": 25, "rate": 0.3, "mag": 12, "reload": 1.5},
+	"uzi":      {"type": "gun",   "damage": 25, "rate": 0.1, "mag": 30, "reload": 1.8},
+	"shotgun":  {"type": "gun",   "damage": 100,"rate": 0.8, "mag": 6,  "reload": 2.5},
+	"ak47":     {"type": "gun",   "damage": 35, "rate": 0.15, "mag": 30, "reload": 2.2}
 }
 func _ready():
 	add_to_group("player")

@@ -3,6 +3,7 @@ extends Area2D
 const SPEED = 750.0
 var direction = Vector2.RIGHT
 var is_enemy_bullet = false
+var damage: int = 25
 
 func _ready():
 	body_entered.connect(_on_body_entered)
@@ -19,17 +20,8 @@ func _physics_process(delta):
 	rotation = direction.angle()
 
 func _on_body_entered(body):
-	if is_enemy_bullet:
-		if body.name == "Player" and body.has_method("die"):
-			body.die(true)
-			queue_free()
-		elif body is StaticBody2D:
-			queue_free()
-	else:
-		if body.name == "Player":
-			return
-		if body.has_method("die"):
-			body.die(true)
-			queue_free()
-		elif body is StaticBody2D:
-			queue_free()
+	if (body.name == "Player") == is_enemy_bullet and body.has_method("take_damage"):
+		body.take_damage(damage)
+		queue_free()
+	elif body is StaticBody2D:
+		queue_free()

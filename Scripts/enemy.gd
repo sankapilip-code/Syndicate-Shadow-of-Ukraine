@@ -18,9 +18,21 @@ var slam_cooldown = 4.0
 var walk_time = 0.0
 var alert_timer = 0.0
 var enemy_visual: Node2D = null
+var last_seen_pos = Vector2.ZERO
+var see_time = 0.0
+var strafe_dir = 1.0
+var strafe_timer = 0.0
 
 func _ready():
 	add_to_group("enemies")
+	# Частина бандитів стає "танками" (15%) або "бігунами" (15%)
+	if enemy_role == "bandit":
+		var roll = randf()
+		if roll < 0.15:
+			enemy_role = "tank"
+		elif roll < 0.30:
+			enemy_role = "runner"
+			weapon_type = "knife"
 	collision_layer = 1
 	collision_mask = 1
 	if has_node("Sprite2D"): $Sprite2D.visible = false
@@ -30,6 +42,10 @@ func _ready():
 		max_hp = 100; speed = 215.0
 	elif enemy_role == "boss":
 		max_hp = 1000; speed = 230.0
+	elif enemy_role == "tank":
+		max_hp = 200; speed = 100.0
+	elif enemy_role == "runner":
+		max_hp = 30; speed = 270.0
 	else:
 		max_hp = 50; speed = 190.0
 	hp = max_hp
@@ -37,7 +53,7 @@ func _ready():
 	for child in get_children():
 		if child is CollisionShape2D:
 			var rect = RectangleShape2D.new()
-			rect.size = Vector2(30, 46) if enemy_role == "boss" else Vector2(22, 36)
+			rect.size = Vector2(30, 46) if enemy_role in ["boss", "tank"] else Vector2(22, 36)
 			child.shape = rect
 			child.position = Vector2(0, 4)
 			
@@ -48,7 +64,8 @@ func _ready():
 
 func stun(sec: float):
 	stun_timer = sec
-	alert_timer = 6.0
+	see_time = 0.0
+	notice_player()
 
 func apply_stun(sec: float):
 	stun(sec)
@@ -61,6 +78,24 @@ func can_see_target(target: Node2D) -> bool:
 	query.collision_mask = 1
 	var result = space_state.intersect_ray(query)
 	return result.is_empty() or result.collider == target
+
+# Ворог дізнається, де зараз гравець
+func alert(pos: Vector2):
+	last_seen_pos = pos
+	alert_timer = 6.0
+
+func notice_player():
+	var players = get_tree().get_nodes_in_group("player")
+	if players.size() > 0:
+		alert(players[0].global_position)
+
+# Якщо прямо стіна, шукаємо обхід збоку
+func steer(dir: Vector2) -> Vector2:
+	for ang in [0.0, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9]:
+		var test_dir = dir.rotated(ang * strafe_dir)
+		if not test_move(global_transform, test_dir * 28.0):
+			return test_dir
+	return -dir
 
 func _physics_process(delta):
 	if is_dead: return
@@ -75,6 +110,10 @@ func _physics_process(delta):
 	if punch_timer > 0: punch_timer -= delta
 	if slam_cooldown > 0: slam_cooldown -= delta
 	if alert_timer > 0: alert_timer -= delta
+	strafe_timer -= delta
+	if strafe_timer <= 0:
+		strafe_timer = randf_range(0.6, 1.6)
+		strafe_dir = 1.0 if randf() < 0.5 else -1.0
 	
 	var players = get_tree().get_nodes_in_group("player")
 	var target = players[0] if players.size() > 0 else get_parent().get_node_or_null("Player")
@@ -83,51 +122,79 @@ func _physics_process(delta):
 	var to_player = target.global_position - global_position
 	var dist = to_player.length()
 	var dir = to_player.normalized()
-	var has_los = (dist < 1150.0) and can_see_target(target)
+	var has_los = (dist < 750.0) and can_see_target(target)
 	
 	if has_los:
-		alert_timer = 5.0
+		see_time += delta
+		alert(target.global_position)
+		# Кличе друзів поруч
+		for other in get_tree().get_nodes_in_group("enemies"):
+			if other != self and other.has_method("alert") and global_position.distance_to(other.global_position) < 350.0:
+				other.alert(target.global_position)
+	else:
+		see_time = 0.0
 		
-	if not has_los and alert_timer <= 0.0:
+	if alert_timer <= 0.0:
 		velocity = Vector2.ZERO
 		walk_time = 0.0
 		if enemy_visual: enemy_visual.queue_redraw()
 		return
 		
-	var stop_dist = 240.0 if (weapon_type in ["pistol", "ak47", "uzi", "shotgun"] and enemy_role != "boss") else 46.0
-	if dist > stop_dist and dist < 1200.0:
-		velocity = dir * speed
+	var is_shooter = weapon_type in ["pistol", "ak47", "uzi", "shotgun"] and enemy_role != "boss"
+	var move_dir = Vector2.ZERO
+	if not has_los:
+		# Біжить туди, де бачив гравця востаннє
+		if global_position.distance_to(last_seen_pos) > 24.0:
+			move_dir = global_position.direction_to(last_seen_pos)
+	elif is_shooter:
+		var keep = 140.0 if weapon_type == "shotgun" else 260.0
+		if dist > keep + 60.0:
+			move_dir = dir
+		elif dist < keep - 90.0:
+			move_dir = -dir
+		else:
+			move_dir = dir.orthogonal() * strafe_dir
+	elif dist > 46.0:
+		move_dir = dir
+		
+	if move_dir != Vector2.ZERO:
+		if not (has_los and dist < 90.0):
+			move_dir = steer(move_dir)
+		velocity = move_dir * speed
 		walk_time += delta * 15.0
 	else:
 		velocity = Vector2.ZERO
 		walk_time = 0.0
 	move_and_slide()
 	
-	if has_los:
+	# 0.35 секунди на реакцію, щоб гра була чесною
+	if has_los and see_time > 0.35:
+		# Стріляє на випередження
+		var target_vel = target.velocity if target is CharacterBody2D else Vector2.ZERO
+		var aim = global_position.direction_to(target.global_position + target_vel * (dist / 750.0) * 0.8)
 		if enemy_role == "boss":
 			if dist <= 68.0 and punch_timer <= 0:
 				punch_timer = 1.1
-				if target.has_method("take_damage"): target.take_damage(50)
+				if target.has_method("take_damage"): target.take_damage(35)
 				if slam_cooldown <= 0 and target.has_method("stun"):
 					slam_cooldown = 7.5
-					target.stun(5.0)
+					target.stun(2.0)
 		elif weapon_type == "pistol" and shoot_timer <= 0:
-			shoot_timer = 0.85
-			spawn_bullet(dir, 50 if enemy_role == "guard" else 25)
+			shoot_timer = 0.7
+			spawn_bullet(aim, 18 if enemy_role == "guard" else 12)
 		elif weapon_type == "uzi" and shoot_timer <= 0:
-			shoot_timer = 0.35
-			spawn_bullet(dir, 50 if enemy_role == "guard" else 25)
+			shoot_timer = 0.3
+			spawn_bullet(aim, 10 if enemy_role == "guard" else 7)
 		elif weapon_type == "shotgun" and shoot_timer <= 0:
 			shoot_timer = 1.35
 			for ang in [-0.14, 0.0, 0.14]:
-				spawn_bullet(dir.rotated(ang), 35)
+				spawn_bullet(aim.rotated(ang), 14)
 		elif weapon_type == "ak47" and shoot_timer <= 0:
-			shoot_timer = 0.28
-			spawn_bullet(dir, 50 if enemy_role == "guard" else 25)
-		elif dist <= 58.0 and punch_timer <= 0:
+			shoot_timer = 0.3
+			spawn_bullet(aim, 14 if enemy_role == "guard" else 10)
+		elif not is_shooter and dist <= 58.0 and punch_timer <= 0:
 			punch_timer = 0.85
-			if target.has_method("take_damage"): target.take_damage(50)
-			elif target.has_method("die"): target.die(weapon_type == "bat")
+			if target.has_method("take_damage"): target.take_damage(18 if enemy_role == "runner" else 25)
 			
 	if enemy_visual: enemy_visual.queue_redraw()
 
@@ -147,6 +214,12 @@ func _on_enemy_draw():
 	var steel = Color(0.88, 0.94, 1.0)
 	var jacket = Color(0.75, 0.08, 0.14) if enemy_role == "boss" else (Color(0.12, 0.14, 0.2) if enemy_role == "guard" else Color(0.95, 0.72, 0.1))
 	var sc = 1.35 if enemy_role == "boss" else 1.0
+	if enemy_role == "tank":
+		jacket = Color(0.2, 0.55, 0.25)
+		sc = 1.3
+	elif enemy_role == "runner":
+		jacket = Color(0.55, 0.2, 0.85)
+		sc = 0.85
 	
 	var players = get_tree().get_nodes_in_group("player")
 	var target = players[0] if players.size() > 0 else null
@@ -228,7 +301,7 @@ func _on_enemy_draw():
 func take_damage(amount: int):
 	if is_dead: return
 	hp -= amount
-	alert_timer = 6.0
+	notice_player()
 	if enemy_role == "boss" and hp <= 1:
 		hp = 1
 		if get_parent().has_method("trigger_boss_finale"):
