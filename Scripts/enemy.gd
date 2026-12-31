@@ -614,12 +614,13 @@ func build_look():
 	var bank = get_parent().bank
 	if bank == null: return # заготовки зі сцени: рівень одразу їх прибирає
 	var role = enemy_role
+	var look = variant
 	var leg_key = "%s %s" % [role, legs]
 	add_part("shadow", bank.sprite("shadow %s" % wide, Vector2(36, 8), Vector2(18, 4), func(v): v.draw_rect(Rect2(-wide - 8, -2.5, wide * 2 + 16, 5), Color(0, 0, 0, 0.35))))
 	for i in range(2):
 		add_part("shin%d" % i, bank.sprite("shin " + leg_key, Vector2(20, 26), Vector2(9, 7), func(v): draw_shin(v, role, legs)))
 		add_part("thigh%d" % i, bank.sprite("thigh " + leg_key, Vector2(16, 20), Vector2(8, 7), func(v): draw_thigh(v, role, legs)))
-	add_part("body", bank.sprite("body %s %d" % [role, variant], Vector2(64, 66), Vector2(32, 45), func(v): draw_body(v, coat, skin)))
+	add_part("body", bank.sprite("body %s %d" % [role, variant], Vector2(64, 66), Vector2(32, 45), func(v): draw_body(v, role, look, wide, coat, skin)))
 	var held = held_weapon()
 	var glove = Color(0.12, 0.12, 0.14) if role in ["guard", "tank", "shield", "brute", "hawk"] else skin
 	add_part("gun", bank.sprite("gun %s %s %s" % [held, coat, glove], Vector2(110, 56), Vector2(10, 28), func(v):
@@ -781,17 +782,17 @@ static func draw_shin(v: CanvasItem, role: String, col: Color):
 		v.draw_line(Vector2(-3.4, 10.7), Vector2(5.4, 10.7), Color(0.36, 0.33, 0.32), 1.3)
 
 # Одяг і голова (дивиться праворуч). Кожна роль має своє спорядження
-func draw_body(v: CanvasItem, coat: Color, skin: Color):
+# Статична, бо малюнок на аркуші живе довше за ворога, який його замовив
+static func draw_body(v: CanvasItem, role: String, look: int, wide: float, coat: Color, skin: Color):
 	var flip = 1.0
 	var black = Hero.BLACK
 	var gold = Color(1.0, 0.82, 0.2)
-	var wide = body_width()
 	var shade = coat.darkened(0.35)
 	Hero.capsule(v, Vector2(-wide, -2), Vector2(wide, -2), 9.0, coat)
 	v.draw_line(Vector2(-flip * (wide + 6.0), -6), Vector2(-flip * (wide + 6.0), 4), shade, 2.6)
 	v.draw_line(Vector2(-wide - 7, 7.4), Vector2(wide + 7, 7.4), Color(0.1, 0.08, 0.07), 2.4)
 	v.draw_rect(Rect2(-2.2, 6, 4.4, 3), gold.darkened(0.25))
-	match enemy_role:
+	match role:
 		"shield": # щитоносець: чорний жилет із написом
 			Hero.capsule(v, Vector2(-5, -1), Vector2(5, -1), 6.4, Color(0.08, 0.09, 0.12))
 			v.draw_rect(Rect2(-8, -5, 16, 4.6), Color(0.9, 0.92, 0.95))
@@ -850,9 +851,9 @@ func draw_body(v: CanvasItem, coat: Color, skin: Color):
 				v.draw_line(Vector2(s * 5.0, 1), Vector2(s * 9.0, 3), shade, 1.5)
 
 	var head = Vector2(0, -19)
-	var hair = Hero.HAIRS[variant / 7 % Hero.HAIRS.size()].darkened(0.2)
+	var hair = Hero.HAIRS[look / 7 % Hero.HAIRS.size()].darkened(0.2)
 	Hero.face(v, head, skin, hair.darkened(0.4), flip, true)
-	match enemy_role:
+	match role:
 		"shield": # шолом із прозорим забралом
 			Hero.capsule(v, Vector2(-6, -28), Vector2(6, -28), 5.4, Color(0.12, 0.17, 0.28))
 			v.draw_line(Vector2(-11, -25), Vector2(11, -25), black, 2.2)
@@ -905,7 +906,7 @@ func draw_body(v: CanvasItem, coat: Color, skin: Color):
 			v.draw_line(Vector2(-flip * 11.0, -24), Vector2(-flip * 18.0, -20), Color(0.9, 0.2, 0.35), 2.4)
 			v.draw_arc(head, 8.8, PI * 0.1, PI * 0.9, 14, Color(0.9, 0.2, 0.35), 4.4)
 		_:
-			match variant / 5 % 4:
+			match look / 5 % 4:
 				0: # чорна шапка
 					Hero.capsule(v, Vector2(-6, -27), Vector2(6, -27), 4.8, Color(0.12, 0.12, 0.15))
 					v.draw_line(Vector2(-10, -24.4), Vector2(10, -24.4), Color(0.26, 0.26, 0.31), 2.8)
