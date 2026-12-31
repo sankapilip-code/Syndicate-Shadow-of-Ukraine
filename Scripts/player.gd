@@ -1,5 +1,6 @@
 extends CharacterBody2D
 
+const Loc = preload("res://Scripts/loc.gd")
 const SPEED = 310.0
 const BLOCK_SPEED = 145.0
 const Hero = preload("res://Scripts/hero_draw.gd")
@@ -96,6 +97,8 @@ func _ready():
 			child.position = Vector2(0, 4)
 			
 	apply_saved_loadout()
+	max_hp += 3 * skill_level()
+	hp = max_hp
 	var ammo_mult = 1.0 + 0.25 * bonus("max_ammo")
 	for key in AMMO_BOX: set(key + "_reserve", int(get(key + "_reserve") * ammo_mult))
 	
@@ -121,7 +124,28 @@ func bonus(key: String) -> int:
 func reload_time() -> float:
 	return WEAPON_STATS[current_weapon].get("reload", 2.0) * (1.0 - 0.1 * bonus("reload"))
 
+func skill_level() -> int:
+	var g = get_node_or_null("/root/Global")
+	return g.skill()[0] if g else 0
+
+# Досвід за вбитого: у броні вороги сильніші, тож і вчишся швидше
+func learn(role: String):
+	var g = get_node_or_null("/root/Global")
+	if not g: return
+	var xp = {"boss": 100, "brute": 60, "hawk": 60, "guard": 8, "tank": 8, "shield": 8}.get(role, 5) * (3 if has_armor else 1)
+	if not g.add_xp(xp): return
+	max_hp += 3
+	hp = mini(max_hp, hp + 25)
+	get_tree().call_group("sfx", "play", "win")
+	get_tree().call_group("fx", "number", global_position + Vector2(0, -30), "%s %d!" % [Loc.t("skill"), g.skill()[0]], Color(0.75, 0.55, 1.0))
+
+# Досвід не губиться, навіть якщо рівень не пройдено
+func _exit_tree():
+	var g = get_node_or_null("/root/Global")
+	if g: g.save_game()
+
 func with_crit(dmg: int) -> int:
+	dmg = int(round(dmg * (1.0 + 0.03 * skill_level())))
 	return dmg * 2 if randf() < 0.07 * bonus("crit") else dmg
 
 func on_enemy_killed():
@@ -366,7 +390,7 @@ func try_melee():
 					en.alert(global_position)
 					continue
 				get_tree().call_group("sfx", "play", "hit_" + current_weapon)
-				var dmg = stats["damage"] * (1.0 + 0.2 * bonus("melee_dmg"))
+				var dmg = stats["damage"] * (1.0 + 0.2 * bonus("melee_dmg")) * (1.0 + 0.03 * skill_level())
 				# Удар зі спини: ніж убиває одразу й тихо, решта б'є втричі сильніше
 				if en.is_unaware(global_position):
 					if current_weapon == "knife" and not en.is_boss(): dmg = en.hp

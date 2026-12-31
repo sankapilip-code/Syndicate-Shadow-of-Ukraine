@@ -64,7 +64,8 @@ var endings_lbl: Label = null
 var money_lbl: Label = null
 var tab_btns = {}
 
-const MENU_KEYS = ["upgrades_lvl", "cars", "car_id", "quests", "race_best", "owned_decor", "skin_idx", "mustache_idx", "glasses_idx", "chain_idx", "hoodie_idx", "pants_idx", "hair_idx", "hat_idx", "owned_hoodies", "owned_hats", "owned_glasses", "owned_chains"]
+var armor_off = false # куплений бронежилет можна зняти
+const MENU_KEYS = ["armor_off", "upgrades_lvl", "cars", "car_id", "quests", "race_best", "owned_decor", "skin_idx", "mustache_idx", "glasses_idx", "chain_idx", "hoodie_idx", "pants_idx", "hair_idx", "hat_idx", "owned_hoodies", "owned_hats", "owned_glasses", "owned_chains"]
 
 func load_menu():
 	var g = get_node_or_null("/root/Global")
@@ -92,7 +93,7 @@ func save_menu():
 	g.money = money
 	g.owned_weapons = owned_weapons.keys()
 	g.equipped_weapon = selected_gun
-	g.has_armor = upgrades_lvl["armor"] > 0
+	g.has_armor = upgrades_lvl["armor"] > 0 and not armor_off
 	g.hoodie_color = skin_colors[skin_idx] if hoodie_idx == 0 else hoodie_colors[hoodie_idx]
 	g.save_game()
 
@@ -809,7 +810,8 @@ func _on_preview_draw():
 	var look = Hero.make_look({
 		"skin_idx": skin_idx, "hair_idx": hair_idx, "pants_idx": pants_idx, "hoodie_idx": hoodie_idx,
 		"hat_idx": hat_idx, "glasses_idx": glasses_idx, "chain_idx": chain_idx, "mustache_idx": mustache_idx,
-		"upgrades_lvl": upgrades_lvl
+		"upgrades_lvl": upgrades_lvl,
+		"armor_off": armor_off
 	})
 	var y = sin(clock * 2.2) * 0.45 # дихає
 	Hero.body(preview_node, look, look["body"], Vector3.ZERO, y, 1.0)
@@ -896,6 +898,15 @@ func switch_tab(tab_name: String):
 		"lobby":
 			add_btn(Loc.t("bank_open" if money >= 2000 else "bank_closed"), 300, 588, 390, spawn_gold_splash)
 			var g = get_node_or_null("/root/Global")
+			var sk = g.skill()
+			var worn = upgrades_lvl["armor"] > 0 and not armor_off
+			add_info(Rect2(PANEL_X + 8, 364, 392, 74), func(c):
+				var violet = Color(0.75, 0.55, 1.0)
+				say(c, Vector2(16, 24), "%s %d" % [Loc.t("skill"), sk[0]], 17, violet, 110)
+				say(c, Vector2(130, 24), Loc.t("skill_gain") % [sk[0] * 3, sk[0] * 3], 13, Color.WHITE, 246, HORIZONTAL_ALIGNMENT_RIGHT)
+				c.draw_rect(Rect2(16, 33, 360, 7), Color(0, 0, 0, 0.7))
+				c.draw_rect(Rect2(16, 33, 360.0 * clampf(float(sk[1]) / sk[2], 0.0, 1.0), 7), violet)
+				say(c, Vector2(16, 60), Loc.t("skill_vest" if worn else "skill_bare"), 12, AMBER if worn else Color(0.7, 0.74, 0.82), 362))
 			var eb = add_btn("%s   •   %s" % [Loc.t("endless"), Loc.t("wave_best") % Waves.best(g)], PANEL_X + 8, 446, 392, start_endless, false)
 			eb.size.y = 50
 			Loc.fit(eb, 380, 18)
@@ -960,13 +971,15 @@ func switch_tab(tab_name: String):
 				var cost = list[i][2] * maxi(cur, 1)
 				var full = cur >= top
 				add_card(Rect2(x + (i % 2) * 195, y + int(i / 2.0) * 58, 189, 53), func():
-					if full: return
+					if full:
+						if key == "armor": armor_off = not armor_off
+						return
 					if money >= cost: money -= cost; upgrades_lvl[key] += 1
 					else: deny()
 					, full, func(c):
 						say(c, Vector2(12, 21), Loc.t("u_" + key), 13, Color.WHITE, 168)
 						draw_pips(c, Vector2(12, 33), cur, top, 88.0)
-						say(c, Vector2(106, 43), Loc.t("max").strip_edges() if full else "$%d" % cost, 13, AMBER if full else price_color(cost), 74, HORIZONTAL_ALIGNMENT_RIGHT))
+						say(c, Vector2(106, 43), Loc.t("vest_off" if armor_off else "vest_on") if full and key == "armor" else Loc.t("max").strip_edges() if full else "$%d" % cost, 13, AMBER if full else price_color(cost), 74, HORIZONTAL_ALIGNMENT_RIGHT))
 		"settings":
 			var panel = SettingsPanel.new()
 			panel.position = Vector2(628, PANEL_Y + 46)

@@ -121,6 +121,13 @@ func _draw():
 		var mood = Color(1.0, 0.35, 0.35) if world.alarm else Color(0.45, 0.85, 1.0)
 		box(tag, mood)
 		text(tag.position + Vector2(0, 17), Loc.t("alarm" if world.alarm else "quiet"), 13, mood, tag.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+	var sk = get_node("/root/Global").skill()
+	var plate = Rect2(152, 124, 162, 24)
+	var violet = Color(0.75, 0.55, 1.0)
+	box(plate, violet)
+	draw_rect(Rect2(plate.position + Vector2(76, 9), Vector2(76, 6)), Color(0, 0, 0, 0.7))
+	draw_rect(Rect2(plate.position + Vector2(76, 9), Vector2(76.0 * clampf(float(sk[1]) / sk[2], 0.0, 1.0), 6)), violet)
+	text(plate.position + Vector2(8, 17), "%s %d" % [Loc.t("skill"), sk[0]], 12, violet, 66)
 	draw_boss_bar()
 	map_base.visible = get_node("/root/Global").settings["minimap"]
 	if map_base.visible: draw_minimap(p)

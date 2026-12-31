@@ -135,8 +135,16 @@ func _ready():
 		max_hp = int(max_hp * (1.0 + 0.05 * (level - 1)) * DIFF_HP[diff])
 		speed *= (0.88 + 0.015 * (level - 1)) * DIFF_SPEED[diff]
 	reset_ambush()
+	# Проти гравця в бронежилеті виходять краще озброєні люди
+	var tough = g != null and g.has_armor
+	if tough:
+		max_hp = int(max_hp * 1.25)
+		speed *= 1.04
 	damage_mult = (0.85 + 0.03 * (level - 1)) * DIFF_DAMAGE[diff]
 	reaction = max(0.3, 0.6 - 0.02 * (level - 1)) * DIFF_REACTION[diff]
+	if tough:
+		damage_mult *= 1.12
+		reaction *= 0.85
 	idle_dir = facing
 	hp = max_hp
 	
@@ -975,7 +983,9 @@ func die(_heavy_hit: bool = false):
 	get_tree().call_group("sfx", "play", "kill")
 	get_tree().call_group("fx", "burst", global_position, Color(0.6, 0.03, 0.08), 18)
 	for p in get_tree().get_nodes_in_group("player"):
-		if p.has_method("on_enemy_killed"): p.on_enemy_killed()
+		if p.has_method("on_enemy_killed"):
+			p.on_enemy_killed()
+			p.learn(enemy_role)
 	var cash = randi_range(8, 15)
 	if enemy_role == "guard": cash = randi_range(15, 25)
 	elif enemy_role == "tank": cash = randi_range(22, 35)

@@ -16,6 +16,8 @@ var has_armor: bool = false
 var max_saved_with_us: bool = false
 var endings: Array = [] # відкриті кінцівки: "good", "sad"
 var best_wave: int = 0 # рекорд нескінченного режиму
+var skill_xp: int = 0 # досвід за вбивства, у броні росте втричі швидше
+const MAX_SKILL = 20
 
 var hoodie_color: Color = Color(0.11, 0.11, 0.14)
 var owned_weapons: Array = ["pistol"]
@@ -68,6 +70,7 @@ func save_game():
 		"max_saved_with_us": max_saved_with_us,
 		"endings": endings,
 		"best_wave": best_wave,
+		"skill_xp": skill_xp,
 		"hoodie_r": hoodie_color.r,
 		"hoodie_g": hoodie_color.g,
 		"hoodie_b": hoodie_color.b,
@@ -97,6 +100,7 @@ func load_game():
 	money = max(0, int(data.get("money", 0)))
 	has_armor = bool(data.get("has_armor", false))
 	best_wave = maxi(0, int(data.get("best_wave", 0)))
+	skill_xp = maxi(0, int(data.get("skill_xp", 0)))
 	max_saved_with_us = bool(data.get("max_saved_with_us", false))
 	var saved_endings = data.get("endings", [])
 	if typeof(saved_endings) == TYPE_ARRAY:
@@ -131,6 +135,25 @@ func load_settings(data: Dictionary):
 	settings["volume"] = clampi(settings["volume"], 0, 10)
 	settings["zoom"] = clampi(settings["zoom"], 80, 140)
 
+func skill_cost(lvl: int) -> int:
+	return 150 + 60 * lvl
+
+# [рівень скілу, досвід на цьому рівні, скільки треба до наступного]
+func skill() -> Array:
+	var lvl = 0
+	var left = skill_xp
+	while lvl < MAX_SKILL and left >= skill_cost(lvl):
+		left -= skill_cost(lvl)
+		lvl += 1
+	return [lvl, left, skill_cost(lvl)]
+
+# Чи відкрився новий рівень скілу
+func add_xp(amount: int) -> bool:
+	var before = skill()[0]
+	if before >= MAX_SKILL: return false
+	skill_xp += amount
+	return skill()[0] > before
+
 func add_ending(id: String):
 	if not endings.has(id): endings.append(id)
 	save_game()
@@ -144,6 +167,7 @@ func reset_progress():
 	max_saved_with_us = false
 	endings = []
 	best_wave = 0
+	skill_xp = 0
 	hoodie_color = Color(0.11, 0.11, 0.14)
 	owned_weapons = ["pistol"]
 	equipped_weapon = "pistol"

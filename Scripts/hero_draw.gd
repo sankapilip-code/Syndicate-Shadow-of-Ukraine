@@ -10,7 +10,7 @@ const HOODIES = [Color.TRANSPARENT, Color(0.11, 0.11, 0.14), Color(0.9, 0.9, 0.9
 static func make_look(data: Dictionary) -> Dictionary:
 	var skin = SKINS[int(data.get("skin_idx", 0))]
 	var hoodie_idx = int(data.get("hoodie_idx", 1))
-	var armor = data.get("upgrades_lvl", {}).get("armor", 0) > 0
+	var armor = data.get("upgrades_lvl", {}).get("armor", 0) > 0 and not data.get("armor_off", false)
 	return {
 		"skin": skin,
 		"hair": HAIRS[int(data.get("hair_idx", 0))],
