@@ -24,10 +24,26 @@ var wan_state = ""      # "", "wait", "ok", "fail": чи відкрито пор
 var wan_ip = ""
 var wan_thread: Thread = null
 
+# Вхід за кодом, без VPN і без налаштувань роутера (подробиці в docs/online.md)
+const CODE_ABC = "0123456789ABCDEFGHJKMNPQRSTVWXYZ" # без схожих літер I, L, O, U
+const CODE_WAIT = 600000 # мс, скільки друзі мають на обмін кодами
+var stun_list = [["stun.l.google.com", 19302], ["stun.cloudflare.com", 3478], ["stun1.l.google.com", 19302]]
+# "", "wait", "ok", "silent" - сервер не відповів (фаєрвол), "fail" - роутер міняє порт для кожного
+var code_state = ""
+var my_code = ""
+var allow_local = false # лише для перевірок на одному комп'ютері
+var targets = []        # господар: [адреса друга, порт, доки пробувати]
+var goal = {}           # гість: куди заходимо
+var stun_addr = []      # кому нагадуємо про себе, щоб роутер не закрив шлях
+var knock_timer = 0.0
+var keep_timer = 0.0
+var retry_timer = 0.0
+var attempt = 0         # скасовує застарілі запити
+
 func _ready():
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	multiplayer.connected_to_server.connect(_on_connected)
-	multiplayer.connection_failed.connect(func(): stop("on_fail"))
+	multiplayer.connection_failed.connect(func(): if goal.is_empty(): stop("on_fail")) # за кодом пробуємо далі
 	multiplayer.server_disconnected.connect(_on_host_lost)
 	multiplayer.peer_disconnected.connect(_on_peer_left)
 
@@ -63,6 +79,7 @@ func host() -> bool:
 func join(ip: String) -> bool:
 	stop()
 	ip = ip.strip_edges()
+	if is_code(ip): return join_code(ip)
 	if not ip.is_valid_ip_address():
 		stop("on_bad_ip")
 		return false
@@ -78,6 +95,11 @@ func join(ip: String) -> bool:
 func stop(why: String = ""):
 	if wan_state == "ok": close_port()
 	wan_state = ""
+	attempt += 1
+	code_state = ""
+	my_code = ""
+	targets = []
+	goal = {}
 	playing = false
 	if multiplayer.multiplayer_peer is ENetMultiplayerPeer: multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
@@ -89,6 +111,7 @@ func stop(why: String = ""):
 	changed.emit()
 
 func _on_connected():
+	goal = {}
 	connecting = false
 	active = true
 	hello.rpc_id(1, VERSION, my_profile())
@@ -219,6 +242,201 @@ func my_address() -> String:
 	if wan_state == "ok": return wan_ip
 	var list = my_addresses()
 	return list[0] if not list.is_empty() else "127.0.0.1"
+
+# --- Вхід за кодом ---
+# Кожен дізнається в публічного STUN-сервера, який порт дав йому роутер, і ховає адресу в код.
+# Потім обидва водночас шлють пакети один одному: кожен роутер бачить, що його власник почав
+# розмову першим, і пропускає відповідь.
+static func make_code(ip: String, port: int, lan: String) -> String:
+	var b = PackedByteArray()
+	for part in ip.split("."): b.append(int(part))
+	b.append(port >> 8)
+	b.append(port & 255)
+	for part in lan.split("."): b.append(int(part))
+	b.append(code_sum(b))
+	var out = ""
+	var bits = 0
+	var have = 0
+	for v in b:
+		bits = (bits << 8) | v
+		have += 8
+		while have >= 5:
+			have -= 5
+			out += CODE_ABC[(bits >> have) & 31]
+			bits &= (1 << have) - 1
+	out += CODE_ABC[(bits << (5 - have)) & 31]
+	return "SH-%s-%s-%s" % [out.substr(0, 6), out.substr(6, 6), out.substr(12, 6)]
+
+static func code_sum(b: PackedByteArray) -> int:
+	var sum = 77
+	for v in b: sum = (sum * 31 + v) & 255
+	return sum
+
+static func find_code(text: String) -> RegExMatch:
+	return RegEx.create_from_string("SH[- ]*([0-9A-Z]{6})[- ]*([0-9A-Z]{6})[- ]*([0-9A-Z]{6})(?![0-9A-Z])").search(text.to_upper())
+
+static func is_code(text: String) -> bool:
+	return find_code(text) != null
+
+# Код може бути й посеред повідомлення. Порожньо, якщо в ньому помилка
+static func read_code(text: String) -> Dictionary:
+	var m = find_code(text)
+	if m == null: return {}
+	var b = PackedByteArray()
+	var bits = 0
+	var have = 0
+	for ch in (m.get_string(1) + m.get_string(2) + m.get_string(3)).replace("O", "0").replace("I", "1").replace("L", "1"):
+		var v = CODE_ABC.find(ch)
+		if v < 0: return {}
+		bits = (bits << 5) | v
+		have += 5
+		if have >= 8:
+			have -= 8
+			b.append((bits >> have) & 255)
+			bits &= (1 << have) - 1
+	if b.size() != 11 or b[10] != code_sum(b.slice(0, 10)): return {}
+	return {"ip": "%d.%d.%d.%d" % [b[0], b[1], b[2], b[3]], "port": b[4] * 256 + b[5], "lan": "%d.%d.%d.%d" % [b[6], b[7], b[8], b[9]]}
+
+# Стукаємо лише на справжні адреси в інтернеті
+func good_target(c: Dictionary) -> bool:
+	return not c.is_empty() and c["port"] >= 1024 and (is_public(c["ip"]) or allow_local)
+
+func home_address() -> String:
+	for ip in my_addresses(): if ip.begins_with("192.168.") or ip.begins_with("10."): return ip
+	return "0.0.0.0"
+
+static func stun_request(id: PackedByteArray) -> PackedByteArray:
+	return PackedByteArray([0, 1, 0, 0, 0x21, 0x12, 0xA4, 0x42]) + id
+
+# Відповідь STUN: наша адреса й порт, якими їх видно з інтернету
+static func stun_answer(p: PackedByteArray, id: PackedByteArray) -> Array:
+	if p.size() < 20 or p[0] != 1 or p[1] != 1 or p.slice(8, 20) != id: return []
+	var i = 20
+	while i + 4 <= p.size():
+		var kind = p[i] * 256 + p[i + 1]
+		var length = p[i + 2] * 256 + p[i + 3]
+		if kind == 0x20 and length == 8 and i + 12 <= p.size() and p[i + 5] == 1:
+			return ["%d.%d.%d.%d" % [p[i + 8] ^ 0x21, p[i + 9] ^ 0x12, p[i + 10] ^ 0xA4, p[i + 11] ^ 0x42], (p[i + 6] * 256 + p[i + 7]) ^ 0x2112]
+		i += 4 + length + (4 - length % 4) % 4
+	return []
+
+# Питаємо два різні сервери з того самого порту, яким потім піде гра.
+# Різні відповіді означають, що роутер дає кожному новий порт: тоді код не допоможе
+func ask_stun(port: int) -> Array:
+	var udp = PacketPeerUDP.new()
+	if udp.bind(port) != OK: return []
+	var asks = []
+	for s in stun_list: asks.append([IP.resolve_hostname_queue_item(s[0], IP.TYPE_IPV4), s[1], Crypto.new().generate_random_bytes(12), ""])
+	var got = {}
+	var t0 = Time.get_ticks_msec()
+	var next = 0
+	while got.size() < 2 and Time.get_ticks_msec() - t0 < 3500:
+		if Time.get_ticks_msec() >= next:
+			next = Time.get_ticks_msec() + 350
+			for a in asks:
+				if a[3] == "" and IP.get_resolve_item_status(a[0]) == IP.RESOLVER_STATUS_DONE: a[3] = IP.get_resolve_item_address(a[0])
+				if a[3] != "" and not got.has(a[3] + ":" + str(a[1])):
+					udp.set_dest_address(a[3], a[1])
+					udp.put_packet(stun_request(a[2]))
+		while udp.get_available_packet_count() > 0:
+			var p = udp.get_packet()
+			for a in asks:
+				var r = stun_answer(p, a[2])
+				if not r.is_empty(): got[a[3] + ":" + str(a[1])] = r
+		await get_tree().process_frame
+	udp.close()
+	for a in asks: IP.erase_resolve_item(a[0])
+	if got.is_empty(): return []
+	var all = got.values()
+	stun_addr = [got.keys()[0].get_slice(":", 0), int(got.keys()[0].get_slice(":", 1))]
+	return all[0] if all[0] == all[-1] else ["", 0]
+
+# Господар: дістати код для друга. Поки кімната порожня, порт можна на мить звільнити
+func open_code():
+	if not is_host() or players.size() > 1 or code_state in ["wait", "ok"]: return
+	attempt += 1
+	var mine = attempt
+	code_state = "wait"
+	changed.emit()
+	multiplayer.multiplayer_peer.close()
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	var r = await ask_stun(PORT)
+	if mine != attempt: return
+	var peer = ENetMultiplayerPeer.new()
+	if peer.create_server(PORT, MAX_PLAYERS - 1) != OK:
+		stop("on_fail")
+		return
+	multiplayer.multiplayer_peer = peer
+	if r.is_empty(): code_state = "silent"
+	elif r[1] == 0: code_state = "fail"
+	else:
+		code_state = "ok"
+		my_code = make_code(r[0], r[1], home_address())
+	changed.emit()
+
+# Господар вставив код друга: пробиваємо шлях йому назустріч
+func add_friend(text: String) -> bool:
+	var c = read_code(text)
+	if not is_host() or code_state != "ok" or not good_target(c): return false
+	targets = targets.filter(func(t): return t[0] != c["ip"] or t[1] != c["port"]).slice(-5)
+	targets.append([c["ip"], c["port"], Time.get_ticks_msec() + CODE_WAIT])
+	knock_timer = 0.0
+	return true
+
+func join_code(text: String) -> bool:
+	var c = read_code(text)
+	if not good_target(c):
+		stop("on_bad_code")
+		return false
+	connecting = true
+	code_state = "wait"
+	changed.emit()
+	find_way(c)
+	return true
+
+func find_way(c: Dictionary):
+	var mine = attempt
+	var port = 24600 + randi() % 1000
+	var r = await ask_stun(port)
+	if mine != attempt: return
+	if r.is_empty() or r[1] == 0:
+		stop("on_silent" if r.is_empty() else "on_no_code")
+		return
+	my_code = make_code(r[0], r[1], home_address())
+	code_state = "ok"
+	goal = {"ip": c["ip"], "port": c["port"], "local": port, "until": Time.get_ticks_msec() + CODE_WAIT}
+	# Обоє за одним роутером: йдемо напряму домашньою мережею
+	if c["ip"] == r[0] and not allow_local and c["lan"] != "0.0.0.0" and not is_public(c["lan"]):
+		goal["ip"] = c["lan"]
+		goal["port"] = PORT
+	knock_door()
+	changed.emit()
+
+# Нова спроба кожні 5 секунд, поки господар не вставить наш код
+func knock_door():
+	retry_timer = 5.0
+	if multiplayer.multiplayer_peer is ENetMultiplayerPeer: multiplayer.multiplayer_peer.close()
+	var peer = ENetMultiplayerPeer.new()
+	if peer.create_client(goal["ip"], goal["port"], 0, 0, 0, goal["local"]) == OK: multiplayer.multiplayer_peer = peer
+
+func _process(delta):
+	if not goal.is_empty() and connecting:
+		retry_timer -= delta
+		if Time.get_ticks_msec() > goal["until"]: stop("on_fail")
+		elif retry_timer <= 0.0: knock_door()
+		return
+	if code_state != "ok" or not is_host(): return
+	var socket = multiplayer.multiplayer_peer.host
+	if socket == null: return
+	knock_timer -= delta
+	if knock_timer <= 0.0:
+		knock_timer = 0.4
+		targets = targets.filter(func(t): return Time.get_ticks_msec() < t[2])
+		for t in targets: socket.socket_send(t[0], t[1], PackedByteArray([255, 255, 0, 0]))
+	keep_timer -= delta
+	if keep_timer <= 0.0:
+		keep_timer = 12.0
+		socket.socket_send(stun_addr[0], stun_addr[1], stun_request(Crypto.new().generate_random_bytes(12)))
 
 # --- Гра через інтернет без VPN: просимо роутер пропустити порт гри. Лише за натиском кнопки ---
 func open_port():
