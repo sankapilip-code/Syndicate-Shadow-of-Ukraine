@@ -22,6 +22,21 @@ func text(pos: Vector2, value: String, px: int, col: Color = Color.WHITE, width:
 	draw_string_outline(font, pos, value, align, width, px, 5, Color(0, 0, 0, 0.9))
 	draw_string(font, pos, value, align, width, px, col)
 
+# Підказка на 5 рівні: напис зверху і стрілка від гравця до зачиненого туалету
+func draw_find_max(p):
+	var blue = Color(0.35, 0.75, 1.0)
+	var w = 440.0
+	var r = Rect2(max(326.0, (size.x - w) * 0.5), 14, w, 50)
+	box(r, blue)
+	text(r.position + Vector2(0, 21), "ВОРОГІВ БІЛЬШЕ НЕМАЄ", 14, Color(1.0, 0.8, 0.3), w, HORIZONTAL_ALIGNMENT_CENTER)
+	text(r.position + Vector2(0, 41), "Хтось плаче в туалеті. Іди за стрілкою!", 16, Color.WHITE, w, HORIZONTAL_ALIGNMENT_CENTER)
+	var canvas = world.get_viewport().get_canvas_transform()
+	var from = canvas * p.global_position
+	var dir = (canvas * world.max_toilet_pos - from).normalized()
+	var tip = from + dir * 95.0
+	var side = dir.orthogonal() * 15.0
+	draw_colored_polygon(PackedVector2Array([tip, tip - dir * 30.0 + side, tip - dir * 30.0 - side]), blue)
+
 func _draw():
 	if not world or not world.has_node("Player"): return
 	var p = world.get_node("Player")
@@ -37,6 +52,8 @@ func _draw():
 	text(Vector2(28, 65), "%d HP" % p.hp, 15, Color.WHITE, 270, HORIZONTAL_ALIGNMENT_CENTER)
 	text(Vector2(28, 100), "$%d" % p.money, 20, Color(0.3, 1.0, 0.5))
 	text(Vector2(150, 100), "[G] Гранати: %d" % world.flashbang_ammo, 14, Color(0.4, 0.85, 1.0))
+
+	if world.need_find_max: draw_find_max(p)
 
 	# Знизу по центру: три слоти зброї
 	var w = 130.0
