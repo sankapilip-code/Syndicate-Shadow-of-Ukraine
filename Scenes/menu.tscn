@@ -438,6 +438,7 @@ func switch_tab(tab_name: String):
 			var u = up_list[i]
 			var key = u.get(0); var title = u.get(1); var max_l = u.get(2); var cost = u.get(3)
 			var cur = upgrades_lvl[key]
+			cost = cost * max(cur, 1)
 			var col_x = 30 if i < 6 else 275
 			var row_y = 155 + (i % 6) * 40
 			var txt = title + \" (\" + str(cur) + \"/\" + str(max_l) + \")\" + (\" [МАКС]\" if cur >= max_l else \" - $\" + str(cost))

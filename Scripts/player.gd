@@ -41,6 +41,7 @@ var punch_cooldown = 0.0
 var swing_timer = 0.0
 var recoil_offset = 0.0
 var hero_visual: Node2D = null
+var temp_weapons: Array = [] # підібрана зброя тільки на один рівень
 
 const WEAPON_STATS = {
 	"knuckles": {"type": "melee", "damage": 20, "rate": 0.5, "range": 52.0},
@@ -67,11 +68,36 @@ func _ready():
 			child.position = Vector2(0, 4)
 			
 	apply_saved_loadout()
+	var ammo_mult = 1.0 + 0.25 * bonus("max_ammo")
+	pistol_reserve = int(pistol_reserve * ammo_mult)
+	uzi_reserve = int(uzi_reserve * ammo_mult)
+	shotgun_reserve = int(shotgun_reserve * ammo_mult)
+	ak_reserve = int(ak_reserve * ammo_mult)
 	
 	hero_visual = Node2D.new()
 	hero_visual.z_index = 60
 	hero_visual.draw.connect(_on_hero_draw)
 	add_child(hero_visual)
+
+# Рівень прокачки з меню
+func upgrade(key: String) -> int:
+	var g = get_node_or_null("/root/Global")
+	if not g: return 0
+	return int(g.menu_data.get("upgrades_lvl", {}).get(key, 0))
+
+# Скільки рівнів куплено понад перший
+func bonus(key: String) -> int:
+	return max(0, upgrade(key) - 1)
+
+func reload_time() -> float:
+	return WEAPON_STATS[current_weapon].get("reload", 2.0) * (1.0 - 0.1 * bonus("reload"))
+
+func with_crit(dmg: int) -> int:
+	return dmg * 2 if randf() < 0.07 * bonus("crit") else dmg
+
+func on_enemy_killed():
+	if upgrade("vampire") > 0 and hp > 0:
+		hp = min(max_hp, hp + 8)
 
 func apply_saved_loadout():
 	var g = get_node_or_null("/root/Global")
@@ -90,8 +116,8 @@ func save_loadout_to_global():
 	if not g: return
 	g.money = money
 	if g.get("has_armor") != null: g.has_armor = has_armor
-	if g.get("owned_weapons") != null: g.owned_weapons = owned_weapons.duplicate()
-	if g.get("equipped_weapon") != null: g.equipped_weapon = current_weapon
+	g.owned_weapons = owned_weapons.filter(func(w): return not temp_weapons.has(w))
+	if not temp_weapons.has(current_weapon): g.equipped_weapon = current_weapon
 	if g.has_method("save_game"): g.save_game()
 
 func equip_weapon(w_name: String):
@@ -142,7 +168,7 @@ func _physics_process(delta):
 	# Блок на праву кнопку миші
 	if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and block_broken_timer <= 0 and stamina > 5.0:
 		is_blocking = true
-		stamina = max(0.0, stamina - delta * 14.0)
+		stamina = max(0.0, stamina - delta * 14.0 * (1.0 - 0.12 * bonus("stamina")))
 		if stamina <= 0.0:
 			is_blocking = false
 			block_broken_timer = 2.5
@@ -156,7 +182,7 @@ func _physics_process(delta):
 		var ky = int(Input.is_key_pressed(KEY_S)) - int(Input.is_key_pressed(KEY_W))
 		input_dir = Vector2(kx, ky).normalized()
 		
-	var cur_speed = BLOCK_SPEED if is_blocking else SPEED
+	var cur_speed = BLOCK_SPEED if is_blocking else SPEED * (1.0 + 0.05 * bonus("speed"))
 	velocity = input_dir * cur_speed
 	if velocity.length() > 10.0:
 		walk_time += delta * 15.0
@@ -206,7 +232,7 @@ func start_reload():
 	if WEAPON_STATS[current_weapon]["type"] != "gun": return
 	var max_m = WEAPON_STATS[current_weapon]["mag"]
 	if get_current_mag() >= max_m or get_current_reserve() <= 0: return
-	reload_timer = WEAPON_STATS[current_weapon]["reload"]
+	reload_timer = reload_time()
 
 func finish_reload():
 	if WEAPON_STATS[current_weapon]["type"] != "gun": return
@@ -223,7 +249,7 @@ func try_shoot():
 		start_reload()
 		return
 	var stats = WEAPON_STATS[current_weapon]
-	shoot_cooldown = stats["rate"]
+	shoot_cooldown = stats["rate"] * (1.0 - 0.07 * bonus("fire_rate"))
 	set_current_mag(mag - 1)
 	recoil_offset = 6.0 if current_weapon == "shotgun" else 3.5
 	
@@ -232,10 +258,10 @@ func try_shoot():
 	
 	if current_weapon == "shotgun":
 		for ang in [-0.14, -0.05, 0.05, 0.14]:
-			spawn_player_bullet(dir.rotated(ang), int(stats["damage"] / 2))
+			spawn_player_bullet(dir.rotated(ang), with_crit(int(stats["damage"] / 2)))
 	else:
 		var spread = 0.08 if current_weapon == "uzi" else 0.03
-		spawn_player_bullet(dir.rotated(randf_range(-spread, spread)), stats["damage"])
+		spawn_player_bullet(dir.rotated(randf_range(-spread, spread)), with_crit(stats["damage"]))
 		
 	if get_current_mag() <= 0 and get_current_reserve() > 0:
 		start_reload()
@@ -267,9 +293,10 @@ func try_melee():
 		var to_en = en.global_position - global_position
 		if to_en.length() <= stats["range"] and dir.dot(to_en.normalized()) > 0.25 and not wall_between(en.global_position):
 			if en.has_method("take_damage"):
-				en.take_damage(stats["damage"])
+				en.take_damage(int(stats["damage"] * (1.0 + 0.2 * bonus("melee_dmg"))))
 func take_damage(amount: int, heavy_hit: bool = false):
 	if hp <= 0 or in_safe_zone: return
+	if upgrade("reflex") > 0 and randf() < 0.2: return # ухилення
 	
 	# Блок на ПКМ поглинає удар
 	if is_blocking and stamina > 10.0:
@@ -298,8 +325,19 @@ func pickup_loot(l_type: String, amt: int):
 	elif WEAPON_STATS.has(l_type):
 		if not owned_weapons.has(l_type):
 			owned_weapons.append(l_type)
+			temp_weapons.append(l_type)
 		equip_weapon(l_type)
 		save_loadout_to_global()
+# Округла частина тіла з чорним контуром
+func capsule(v: Node2D, a: Vector2, b: Vector2, r: float, col: Color):
+	var black = Color(0.05, 0.05, 0.07)
+	v.draw_line(a, b, black, (r + 1.6) * 2.0)
+	v.draw_circle(a, r + 1.6, black)
+	v.draw_circle(b, r + 1.6, black)
+	v.draw_line(a, b, col, r * 2.0)
+	v.draw_circle(a, r, col)
+	v.draw_circle(b, r, col)
+
 func _on_hero_draw():
 	var black = Color(0.05, 0.05, 0.07)
 	var skin = Color(0.95, 0.76, 0.62)
@@ -331,7 +369,7 @@ func _on_hero_draw():
 	
 	if reload_timer > 0:
 		hero_visual.draw_rect(Rect2(-20, -48 + bounce, 40, 5), Color(0.1, 0.1, 0.14, 0.9))
-		var max_r = WEAPON_STATS[current_weapon].get("reload", 5.0)
+		var max_r = reload_time()
 		var prog = clamp(1.0 - (reload_timer / max_r), 0.0, 1.0)
 		hero_visual.draw_rect(Rect2(-19, -47 + bounce, 38.0 * prog, 3), Color(1.0, 0.85, 0.2))
 	elif stamina < max_stamina or block_broken_timer > 0:
@@ -339,27 +377,52 @@ func _on_hero_draw():
 		var bar_col = Color(1.0, 0.2, 0.25) if block_broken_timer > 0 else Color(0.2, 0.85, 1.0)
 		hero_visual.draw_rect(Rect2(-17, -43 + bounce, 34.0 * (stamina / max_stamina), 3), bar_col)
 		
-	hero_visual.draw_rect(Rect2(-14, 24, 28, 6), Color(0, 0, 0, 0.35))
-	hero_visual.draw_rect(Rect2(-10 + step, 10, 8, 14), pants)
-	hero_visual.draw_rect(Rect2(-10 + step, 10, 8, 14), black, false, 1.5)
-	hero_visual.draw_rect(Rect2(-11 + step, 22, 10, 4), Color.WHITE)
-	hero_visual.draw_rect(Rect2(2 - step, 10, 8, 14), pants)
-	hero_visual.draw_rect(Rect2(2 - step, 10, 8, 14), black, false, 1.5)
-	hero_visual.draw_rect(Rect2(1 - step, 22, 10, 4), Color.WHITE)
-	
+	var look_data = g.menu_data if g else {}
 	var body_col = Color(0.3, 0.7, 1.0) if is_blocking else (Color(0.45, 0.75, 1.0) if stun_timer > 0 else hoodie)
-	hero_visual.draw_rect(Rect2(-14, -10 + bounce, 28, 22), body_col)
-	hero_visual.draw_rect(Rect2(-14, -10 + bounce, 28, 22), black, false, 2.0)
+	if g and int(look_data.get("hoodie_idx", 1)) == 0 and not is_blocking: body_col = skin
+	var y = bounce
+	hero_visual.draw_rect(Rect2(-13, 24, 26, 5), Color(0, 0, 0, 0.35))
+	# Ноги та кросівки
+	capsule(hero_visual, Vector2(-6, 10 + y), Vector2(-6 + step, 21), 3.5, pants)
+	capsule(hero_visual, Vector2(6, 10 + y), Vector2(6 - step, 21), 3.5, pants)
+	capsule(hero_visual, Vector2(-7 + step, 24), Vector2(-4 + step + flip * 2.0, 24), 2.5, Color.WHITE)
+	capsule(hero_visual, Vector2(5 - step, 24), Vector2(8 - step + flip * 2.0, 24), 2.5, Color.WHITE)
+	# Тулуб
+	capsule(hero_visual, Vector2(-4, -2 + y), Vector2(4, -2 + y), 9.0, body_col)
+	hero_visual.draw_rect(Rect2(-12, 7 + y, 24, 4), pants)
 	if has_armor and not is_blocking:
-		hero_visual.draw_rect(Rect2(-12, -8 + bounce, 24, 16), Color(0.2, 0.55, 0.25))
-		hero_visual.draw_rect(Rect2(-12, -8 + bounce, 24, 16), black, false, 1.5)
-		
-	hero_visual.draw_rect(Rect2(-11, -28 + bounce, 22, 18), skin)
-	hero_visual.draw_rect(Rect2(-11, -28 + bounce, 22, 18), black, false, 2.0)
-	var eye_x = 3.0 if flip > 0 else -8.0
-	hero_visual.draw_rect(Rect2(eye_x, -21 + bounce, 4, 4), black)
-	hero_visual.draw_rect(Rect2(-13, -33 + bounce, 26, 9), hair)
-	hero_visual.draw_rect(Rect2(-13, -33 + bounce, 26, 9), black, false, 1.5)
+		capsule(hero_visual, Vector2(-4, 0 + y), Vector2(4, 0 + y), 6.0, Color(0.2, 0.45, 0.25))
+		hero_visual.draw_rect(Rect2(-6, 1 + y, 5, 5), Color(0.14, 0.3, 0.17))
+		hero_visual.draw_rect(Rect2(1, 1 + y, 5, 5), Color(0.14, 0.3, 0.17))
+	var chain = int(look_data.get("chain_idx", 0))
+	if chain > 0:
+		var chain_col = Color(0.85, 0.88, 0.95) if chain == 1 else Color(1.0, 0.84, 0.15)
+		hero_visual.draw_polyline(PackedVector2Array([Vector2(-6, -10 + y), Vector2(0, -3 + y), Vector2(6, -10 + y)]), chain_col, 2.0)
+	# Голова
+	var head = Vector2(0, -19 + y)
+	hero_visual.draw_circle(head, 12.5, black)
+	hero_visual.draw_circle(head, 11.0, skin)
+	var hat = int(look_data.get("hat_idx", 0))
+	if hat == 2: # балаклава
+		hero_visual.draw_circle(head, 11.0, Color(0.1, 0.1, 0.13))
+		hero_visual.draw_rect(Rect2(-8 + flip * 2.0, -22 + y, 16, 6), skin)
+	elif hat == 1: # кепка
+		capsule(hero_visual, Vector2(-5, -28 + y), Vector2(5, -28 + y), 4.0, Color(0.85, 0.15, 0.2))
+		capsule(hero_visual, Vector2(flip * 6.0, -26 + y), Vector2(flip * 15.0, -26 + y), 1.5, Color(0.85, 0.15, 0.2))
+	else:
+		capsule(hero_visual, Vector2(-6, -27 + y), Vector2(6, -27 + y), 4.5, hair)
+		hero_visual.draw_circle(Vector2(-flip * 8.0, -22 + y), 4.0, hair)
+	for ex in [-3.0, 4.0]:
+		var eye = Vector2(ex + flip * 2.0, -19 + y)
+		hero_visual.draw_circle(eye, 2.6, Color.WHITE)
+		hero_visual.draw_circle(eye + Vector2(flip * 0.8, 0), 1.4, black)
+	var glasses = int(look_data.get("glasses_idx", 0))
+	if glasses > 0:
+		var gl_col = Color(0.06, 0.06, 0.08) if glasses == 1 else Color(1.0, 0.15, 0.25)
+		hero_visual.draw_rect(Rect2(-8 + flip * 2.0, -22 + y, 17, 5), gl_col)
+	var mustache = int(look_data.get("mustache_idx", 0))
+	if mustache > 0:
+		hero_visual.draw_rect(Rect2(-5 + flip * 2.0, -14 + y, 11, 3 if mustache == 1 else 6), Color(0.15, 0.1, 0.08))
 	
 	var swing_offset = sin(swing_timer * 25.0) * 1.2 if swing_timer > 0 else 0.0
 	hero_visual.draw_set_transform(Vector2(0, bounce), mouse_dir.angle() + swing_offset, Vector2(1.0, flip))

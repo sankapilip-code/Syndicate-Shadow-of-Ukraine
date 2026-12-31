@@ -58,6 +58,11 @@ func _process(delta):
 	bob_time += delta * 4.5
 	visual_node.position.y = sin(bob_time) * 3.0
 	visual_node.queue_redraw()
+	# Магніт баксів тягне гроші до гравця
+	if loot_type == "money":
+		for p in get_tree().get_nodes_in_group("player"):
+			if p.upgrade("magnet") > 0 and global_position.distance_to(p.global_position) < 160.0:
+				global_position = global_position.move_toward(p.global_position, 320.0 * delta)
 	if player_in_range and loot_type in ["money", "medkit", "ammo", "ammo_pistol", "ammo_ak"]:
 		collect()
 
@@ -69,7 +74,7 @@ func _input(event):
 func collect():
 	if not player_in_range: return
 	if loot_type == "money":
-		player_in_range.money += amount
+		player_in_range.money += int(round(amount * (1.0 + 0.1 * player_in_range.bonus("looting"))))
 		var g = get_node_or_null("/root/Global")
 		if g:
 			g.money = player_in_range.money
