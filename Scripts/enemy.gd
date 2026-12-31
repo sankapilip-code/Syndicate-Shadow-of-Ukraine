@@ -31,7 +31,7 @@ var steer_ang = 0.0
 var idle_dir = Vector2.RIGHT
 var alert_timer = 0.0
 var enemy_visual: Node2D = null
-var overlay: Node2D = null # смужка здоров'я, знаки й спалах пострілу
+var overlay: Node2D = null # смужка здоров'я й спалах пострілу
 var overlay_state = []
 var parts = {} # запечені частини тіла (sprite_bank.gd)
 var body_scale = 1.0
@@ -298,7 +298,7 @@ func _physics_process(delta):
 		var in_front = alert_timer > 0 or dist < 60.0 or facing.dot(dir) > 0.2
 		sees_player = in_front and dist < sight_range(target.global_position) and can_see_target(target)
 	var has_los = sees_player
-	# Спокійний ворог спершу придивляється (знак питання), а вже потім кидається в бій
+	# Спокійний ворог спершу придивляється, а вже потім кидається в бій
 	if has_los and alert_timer <= 0.0:
 		notice += delta * (2.0 if dist < 160.0 else 1.0)
 		if notice < 0.55 * DIFF_REACTION[diff]: has_los = false
@@ -511,7 +511,7 @@ func pose():
 	parts["body"].modulate = tint
 	parts["gun"].modulate = tint
 	# Смужку перемальовуємо, лише коли на ній щось змінилося
-	var state = [hp, max_hp, stun_timer > 0, notice > 0.05 and alert_timer <= 0, alert_timer > ALERT_TIME - 1.2, facing if muzzle_flash > 0 else null]
+	var state = [hp, max_hp, facing if muzzle_flash > 0 else null]
 	if state != overlay_state:
 		overlay_state = state
 		overlay.queue_redraw()
@@ -519,21 +519,11 @@ func pose():
 func draw_overlay():
 	var v = overlay
 	var sc = body_scale
-	var black = Color(0.05, 0.05, 0.07)
 	v.draw_set_transform(Vector2.ZERO, 0.0, Vector2(sc, sc))
 	v.draw_rect(Rect2(-18, -42, 36, 4), Color(0.1, 0.05, 0.05, 0.9))
 	var hp_col = Color(1.0, 0.78, 0.1) if enemy_role == "boss" else Color(1.0, 0.2, 0.25)
 	v.draw_rect(Rect2(-17, -41, 34.0 * (float(hp) / max_hp), 2.5), hp_col)
-	# Знак оклику: ворог помітив або почув гравця
-	if stun_timer > 0:
-		v.draw_circle(Vector2(-7, -49), 3.0, Color(1.0, 0.95, 0.2))
-		v.draw_circle(Vector2(7, -49), 3.0, Color(0.3, 0.85, 1.0))
-	elif notice > 0.05 and alert_timer <= 0:
-		v.draw_string_outline(ThemeDB.fallback_font, Vector2(-5, -46), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 4, black)
-		v.draw_string(ThemeDB.fallback_font, Vector2(-5, -46), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1.0, 0.95, 0.6))
-	elif alert_timer > ALERT_TIME - 1.2:
-		v.draw_rect(Rect2(-2, -60, 4, 9), Color(1.0, 0.85, 0.2))
-		v.draw_rect(Rect2(-2, -49, 4, 4), Color(1.0, 0.85, 0.2))
+
 	if muzzle_flash > 0:
 		v.draw_set_transform_matrix(gun_place())
 		Gun.flash(v, held_weapon())
