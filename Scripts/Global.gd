@@ -10,6 +10,7 @@ var max_saved_with_us: bool = false
 var hoodie_color: Color = Color(0.11, 0.11, 0.14)
 var owned_weapons: Array = ["knuckles", "pistol"]
 var equipped_weapon: String = "pistol"
+var menu_data: Dictionary = {}
 
 func _ready():
 	load_game()
@@ -24,7 +25,8 @@ func save_game():
 		"hoodie_g": hoodie_color.g,
 		"hoodie_b": hoodie_color.b,
 		"owned_weapons": owned_weapons,
-		"equipped_weapon": equipped_weapon
+		"equipped_weapon": equipped_weapon,
+		"menu_data": menu_data
 	}
 	var file = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if file:
@@ -57,6 +59,9 @@ func load_game():
 	var eq = str(data.get("equipped_weapon", "pistol"))
 	if owned_weapons.has(eq):
 		equipped_weapon = eq
+	var saved_menu = data.get("menu_data", {})
+	if typeof(saved_menu) == TYPE_DICTIONARY:
+		menu_data = saved_menu
 
 func reset_progress():
 	current_level = 1
@@ -66,4 +71,5 @@ func reset_progress():
 	hoodie_color = Color(0.11, 0.11, 0.14)
 	owned_weapons = ["knuckles", "pistol"]
 	equipped_weapon = "pistol"
+	menu_data = {}
 	save_game()
