@@ -1033,15 +1033,11 @@ func fill_online(x: float, y: float):
 				lb.text = Loc.t("on_link_ok" if ok else "on_link_bad")
 				Loc.fit(lb, 134, 15)
 				lb.add_theme_color_override("font_color", CASH if ok else Color(1.0, 0.45, 0.42)))
-		elif net.is_host() and (net.players.size() == 1 or net.wan_state != ""):
-			# Спершу пропонуємо код. Якщо він не для цього роутера, лишається відкритий порт
-			var by_code = net.code_state != "fail"
-			var key = ("on_code_wait" if net.code_state == "wait" else "on_get_code") if by_code else {"": "on_inet", "wait": "on_inet_wait", "ok": "on_inet_ok", "fail": "on_inet_fail"}[net.wan_state]
-			var ib = add_btn(Loc.t(key), x, y + 254, 384, func():
-				if by_code: net.open_code()
-				else: net.open_port(), false)
+		elif net.is_host() and net.players.size() == 1 and net.code_state != "fail":
+			var ib = add_btn(Loc.t("on_code_wait" if net.code_state == "wait" else "on_get_code"), x, y + 254, 384, func(): net.open_code(), false)
 			ib.size.y = 34
-			if by_code: ib.add_theme_color_override("font_color", CASH)
+			Loc.fit(ib, 370, 15)
+			ib.add_theme_color_override("font_color", CASH)
 			Loc.fit(ib, 370, 15)
 	else:
 		var hb = add_btn(Loc.t("on_host"), x, y + 66, 384, func():
