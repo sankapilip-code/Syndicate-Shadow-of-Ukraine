@@ -253,7 +253,8 @@ func _ready():
 	add_child(play_btn)
 
 	if net: net.changed.connect(_on_net_changed)
-	switch_tab("online" if net and net.active else "lobby")
+	if net: net.leave_level()
+	switch_tab("online" if net and (net.active or net.error != "") and tabs.has("online") else "lobby")
 	fit_screen()
 	get_viewport().size_changed.connect(fit_screen)
 	move_camera(1.0)
@@ -994,8 +995,13 @@ func fill_online(x: float, y: float):
 	nick.editable = not in_room() and not net.connecting
 	nick.text_changed.connect(func(v): g.settings["nick"] = v)
 	if in_room() or net.connecting:
-		add_info(Rect2(x, y + 62, 384, 44), func(c):
-			say(c, Vector2(16, 28), Loc.t("on_connect") if net.connecting else (Loc.t("on_addr") % net.my_address() if net.is_host() else Loc.t("on_wait")), 15, AMBER, 352))
+		if net.is_host():
+			var ab = add_btn((Loc.t("on_addr") % net.my_address()) + "   " + Loc.t("on_copy"), x, y + 62, 384, func(): DisplayServer.clipboard_set(net.my_address()), false)
+			ab.size.y = 44
+			Loc.fit(ab, 370, 16)
+			ab.add_theme_color_override("font_color", AMBER)
+		else:
+			add_info(Rect2(x, y + 62, 384, 44), func(c): say(c, Vector2(16, 28), Loc.t("on_connect") if net.connecting else Loc.t("on_wait"), 15, AMBER, 352))
 		var ids = net.players.keys()
 		for i in range(net.MAX_PLAYERS):
 			var nick_ = net.players[ids[i]]["nick"] if i < ids.size() else ""
@@ -1003,7 +1009,11 @@ func fill_online(x: float, y: float):
 				var here = nick_ != ""
 				c.draw_circle(Vector2(20, 22), 5, CASH if here else Color(0.25, 0.26, 0.33))
 				say(c, Vector2(34, 28), nick_ if here else "...", 15, Color.WHITE if here else Color(0.45, 0.47, 0.55), 146))
-		add_btn(Loc.t("on_leave"), x, y + 218, 384, func(): net.stop(), false)
+		add_btn(Loc.t("on_leave"), x, y + 214, 384, func(): net.stop(), false).size.y = 34
+		if net.is_host():
+			var ib = add_btn(Loc.t({"": "on_inet", "wait": "on_inet_wait", "ok": "on_inet_ok", "fail": "on_inet_fail"}[net.wan_state]), x, y + 254, 384, func(): net.open_port(), false)
+			ib.size.y = 34
+			Loc.fit(ib, 370, 15)
 	else:
 		var hb = add_btn(Loc.t("on_host"), x, y + 66, 384, func():
 			g.save_game()
@@ -1020,7 +1030,7 @@ func fill_online(x: float, y: float):
 		if net.error != "":
 			var why = Loc.t(net.error)
 			add_info(Rect2(x, y + 238, 384, 36), func(c): say(c, Vector2(16, 24), why, 14, Color(1.0, 0.45, 0.42), 352))
-	add_info(Rect2(x, y + 284, 384, 56), func(c):
+	add_info(Rect2(x, y + 294, 384, 50), func(c):
 		c.draw_multiline_string(ThemeDB.fallback_font, Vector2(16, 23), Loc.t("on_beta"), HORIZONTAL_ALIGNMENT_LEFT, 356, 13, 2, Color(0.75, 0.8, 0.88)))
 
 func add_field(caption: String, value: String, x: float, y: float, w: float, limit: int) -> LineEdit:

@@ -65,6 +65,8 @@ func draw_minimap(p):
 	for en in get_tree().get_nodes_in_group("enemies"):
 		if en.alert_timer > 0 or en.global_position.distance_to(p.global_position) < 330.0:
 			draw_circle(en.global_position * k + shift, 3.0, Color(1.0, 0.25, 0.25))
+	for m in get_tree().get_nodes_in_group("mates"):
+		draw_circle(m.global_position * k + shift, 3.6, Color(0.35, 0.85, 1.0) if m.hp > 0 else Color(1.0, 0.75, 0.2))
 	if world.current_level == 5 and not world.max_event_done:
 		draw_circle(world.max_toilet_pos * k + shift, 3.5, Color(0.3, 0.7, 1.0))
 	var me = (p.global_position * k + shift).clamp(frame.position + Vector2(6, 6), frame.end - Vector2(6, 6))
@@ -141,6 +143,10 @@ func _draw():
 		draw_rect(Rect2(mid - 60, 220, 120.0 * p.streak_timer / p.STREAK_TIME, 5), Color(1.0, 0.6, 0.2))
 
 	if world.need_find_max: draw_find_max(p)
+	if p.hp <= 0 and world.crew:
+		var note = Rect2((size.x - 520) * 0.5, size.y * 0.5 + 70, 520, 48)
+		box(note, Color(1.0, 0.3, 0.3))
+		text(note.position + Vector2(0, 31), Loc.t("you_down"), 17, Color.WHITE, 520, HORIZONTAL_ALIGNMENT_CENTER)
 
 	# Знизу по центру: три слоти зброї
 	var w = 130.0

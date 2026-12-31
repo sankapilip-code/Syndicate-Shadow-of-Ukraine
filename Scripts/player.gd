@@ -22,6 +22,7 @@ var has_armor = false
 var is_blocking = false
 var in_safe_zone = false
 var stun_timer = 0.0
+var frozen = false # відкрито меню в спільній грі
 
 var stamina = 100.0
 var max_stamina = 100.0
@@ -135,7 +136,7 @@ func learn(role: String):
 	var xp = {"boss": 100, "brute": 60, "hawk": 60, "guard": 8, "tank": 8, "shield": 8}.get(role, 5) * (3 if has_armor else 1)
 	if not g.add_xp(xp): return
 	max_hp += 3
-	hp = mini(max_hp, hp + 25)
+	if hp > 0: hp = mini(max_hp, hp + 25)
 	get_tree().call_group("sfx", "play", "win")
 	get_tree().call_group("fx", "number", global_position + Vector2(0, -30), "%s %d!" % [Loc.t("skill"), g.skill()[0]], Color(0.75, 0.55, 1.0))
 
@@ -227,7 +228,10 @@ func _unhandled_key_input(event):
 
 func _physics_process(delta):
 	streak_timer = maxf(0.0, streak_timer - delta)
-	if hp <= 0: return
+	if hp <= 0: # поранений лежить і чекає на друга
+		velocity = Vector2.ZERO
+		if hero_visual: hero_visual.rotation = move_toward(hero_visual.rotation, 1.45, delta * 7.0)
+		return
 	if shield_timer > 0: shield_timer -= delta
 	if shoot_cooldown > 0: shoot_cooldown -= delta
 	if punch_cooldown > 0: punch_cooldown -= delta
@@ -237,7 +241,7 @@ func _physics_process(delta):
 	if empty_click > 0: empty_click -= delta
 	recoil_offset = lerp(recoil_offset, 0.0, delta * 18.0)
 	
-	if stun_timer > 0:
+	if stun_timer > 0 or frozen:
 		stun_timer -= delta
 		velocity = Vector2.ZERO
 		pose()
@@ -289,6 +293,17 @@ func _physics_process(delta):
 			try_melee()
 			
 	pose()
+
+func aim_dir() -> Vector2:
+	return (get_global_mouse_position() - global_position).normalized()
+
+# Друг підняв або хвилю відбито
+func get_up(part: float):
+	hp = maxi(1, int(max_hp * part))
+	shield_timer = 2.0
+	stun_timer = 0.0
+	if hero_visual: hero_visual.rotation = 0.0
+	get_tree().call_group("sfx", "play", "heal")
 
 func ammo_key() -> String:
 	return "ak" if current_weapon == "ak47" else current_weapon
@@ -372,12 +387,14 @@ func spawn_player_bullet(dir: Vector2, dmg: int, speed: float = 750.0, pierce: i
 	b.pierce = pierce
 	b.set("damage", dmg)
 	get_parent().add_child(b)
+	if get_parent().get("crew"): get_parent().crew.send("shot", [b.global_position, dir, speed], 0, false)
 
 func try_melee():
 	if punch_cooldown > 0: return
 	var stats = WEAPON_STATS[current_weapon]
 	punch_cooldown = stats["rate"]
 	swing_timer = 0.25
+	get_tree().call_group("crew", "player_shot")
 	get_tree().call_group("sfx", "play", "swing_" + current_weapon)
 	var dir = (get_global_mouse_position() - global_position).normalized()
 	for en in get_tree().get_nodes_in_group("enemies"):

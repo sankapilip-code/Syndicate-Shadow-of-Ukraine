@@ -5,6 +5,7 @@ var pierce = 0 # скільки ворогів куля прошиває нас�
 var hit_list = []
 var direction = Vector2.RIGHT
 var is_enemy_bullet = false
+var ghost = false # куля друга: видно, але урон рахує його гра
 var damage: int = 25
 
 func _ready():
@@ -24,6 +25,9 @@ func _physics_process(delta):
 	rotation = direction.angle()
 
 func _on_body_entered(body):
+	if ghost:
+		if body is StaticBody2D or body.is_in_group("enemies"): queue_free()
+		return
 	if (body.name == "Player") == is_enemy_bullet and body.has_method("take_damage"):
 		if hit_list.has(body): return
 		if pierce == 0 and body.has_method("blocks") and body.blocks(direction):

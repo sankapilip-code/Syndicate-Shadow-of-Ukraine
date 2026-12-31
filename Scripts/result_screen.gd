@@ -22,7 +22,8 @@ void fragment() {
 
 var world = null
 var win = false
-var online = false # у кімнаті наступний рівень запускає господар
+var online = false
+var crew = null # у кімнаті наступний рівень запускає господар
 var title = ""
 var subtitle = ""
 var story = ""
@@ -57,13 +58,16 @@ func _ready():
 	for i in range(34): drips.append([(i + randf()) / 34.0, randf_range(12, 95), randf_range(3, 8), randf_range(0.0, 1.2)])
 	for i in range(60): bits.append([randf(), randf(), randf_range(0.05, 0.16), randf_range(0.0, TAU), randf_range(1.5, 4.0)])
 	if win:
-		if not online: add_button(Loc.t("next_level"), GOLD, func(): leave(""))
+		if not online or crew.is_host(): add_button(Loc.t("next_level"), GOLD, func(): leave(""))
 		add_button(Loc.t("lobby_btn"), Color(0.25, 0.8, 1.0), func(): leave("res://Scenes/menu.tscn"))
 	else:
-		add_button(Loc.t("retry"), RED, func(): leave(""))
+		if not online or crew.is_host(): add_button(Loc.t("retry"), RED, func(): leave(""))
 		add_button(Loc.t("lobby_btn"), Color(0.25, 0.8, 1.0), func(): leave("res://Scenes/menu.tscn"))
 
 func leave(scene: String):
+	if scene == "" and online:
+		if crew.is_host(): crew.net.start_level(mini(15, crew.world.current_level + int(win)), crew.world.waves != null)
+		return
 	get_tree().paused = false
 	if scene == "": get_tree().reload_current_scene()
 	else: get_tree().change_scene_to_file(scene)
@@ -97,7 +101,7 @@ func add_button(label: String, col: Color, action: Callable):
 	buttons.append(b)
 
 func _unhandled_key_input(event):
-	if win and not online and t > 1.0 and event.pressed and not event.echo and event.physical_keycode in [KEY_ENTER, KEY_KP_ENTER]: leave("")
+	if win and t > 1.0 and event.pressed and not event.echo and event.physical_keycode in [KEY_ENTER, KEY_KP_ENTER]: leave("")
 
 # Плавний вихід значення: 0 до моменту from, 1 після from + time
 func ease_in(from: float, time: float) -> float:

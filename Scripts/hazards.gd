@@ -21,27 +21,31 @@ func _ready():
 	z_index = 15
 
 # --- Що запускають інші скрипти ---
-func fire_shell(pos: Vector2, dir: Vector2, dmg: int):
-	shells.append({"pos": pos, "vel": dir * SHELL_SPEED, "time": 0.0, "damage": dmg})
+# mine: снаряд цього гравця. Чужі (онлайн) лише показуємо, урон рахує їхній власник
+func fire_shell(pos: Vector2, dir: Vector2, dmg: int, mine: bool = true):
+	shells.append({"pos": pos, "vel": dir * SHELL_SPEED, "time": 0.0, "damage": dmg, "mine": mine})
+	if mine and world.crew: world.crew.send("shell", [pos, dir])
 
-func throw_bottle(from: Vector2, to: Vector2):
+func throw_bottle(from: Vector2, to: Vector2, mine: bool = true):
+	if mine and world.crew: world.crew.send("bottle", [from, to])
 	var way = (to - from).limit_length(420.0)
 	var hit = world.wall_hit(from, from + way)
 	if not hit.is_empty(): way = hit["position"] + hit["normal"] * 14.0 - from
-	bottles.append({"from": from, "to": from + way, "time": 0.0, "long": clampf(way.length() / 620.0, 0.12, 0.7)})
+	bottles.append({"from": from, "to": from + way, "time": 0.0, "long": clampf(way.length() / 620.0, 0.12, 0.7), "mine": mine})
 
 # Бос б'є об землю: червоне коло попереджає, потім удар
-func add_slam(pos: Vector2, radius: float, delay: float, dmg: int):
+func add_slam(pos: Vector2, radius: float, delay: float, dmg: int, mine: bool = true):
+	if mine and world.crew: world.crew.tell("slam", [pos, radius, delay, dmg])
 	slams.append({"pos": pos, "radius": radius, "time": 0.0, "delay": delay, "damage": dmg, "area": world.blast_area(pos, radius)})
 
-func start_fire(pos: Vector2):
+func start_fire(pos: Vector2, mine: bool = true):
 	var area = world.blast_area(pos, FIRE_RADIUS)
 	var flames = []
 	for i in range(22):
 		var edge: Vector2 = area[randi() % area.size()]
 		flames.append([pos.lerp(edge, sqrt(randf()) * 0.9), randf_range(7.0, 14.0), randf() * TAU])
 	flames.sort_custom(func(a, b): return a[0].y < b[0].y)
-	fires.append({"pos": pos, "time": 0.0, "tick": 0.0, "area": area, "flames": flames})
+	fires.append({"pos": pos, "time": 0.0, "tick": 0.0, "area": area, "flames": flames, "mine": mine})
 	get_tree().call_group("sfx", "play", "glass")
 	get_tree().call_group("fx", "burst", pos, Color(1.0, 0.55, 0.12), 26)
 
@@ -62,7 +66,7 @@ func _physics_process(delta):
 	for i in range(bottles.size() - 1, -1, -1):
 		bottles[i]["time"] += delta
 		if bottles[i]["time"] >= bottles[i]["long"]:
-			start_fire(bottles[i]["to"])
+			start_fire(bottles[i]["to"], bottles[i]["mine"])
 			bottles.remove_at(i)
 	for i in range(fires.size() - 1, -1, -1):
 		var f = fires[i]
@@ -91,10 +95,11 @@ func move_shell(s: Dictionary, delta: float) -> bool:
 	else: s["pos"] = hit["position"] + hit["normal"] * 6.0
 	for e in get_tree().get_nodes_in_group("enemies"):
 		if e.global_position.distance_to(s["pos"]) < 30.0: boom = true
-	if boom: world.blast(s["pos"], BLAST, s["damage"], 30)
+	if boom: world.blast(s["pos"], BLAST, s["damage"], 30 if s["mine"] else 0, s["mine"])
 	return boom
 
 func burn(f: Dictionary):
+	if not f["mine"]: return
 	for v in people():
 		if not is_instance_valid(v) or v.global_position.distance_to(f["pos"]) > FIRE_RADIUS + 6.0: continue
 		if not world.wall_hit(f["pos"], v.global_position).is_empty(): continue

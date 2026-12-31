@@ -40,7 +40,11 @@ func show_page(is_settings: bool):
 		add_item(vbox, Loc.t("back"), func(): show_page(false))
 		return
 	add_item(vbox, Loc.t("resume"), toggle)
-	add_item(vbox, Loc.t("restart"), func():
+	var crew = get_parent().crew
+	if not crew or crew.is_host(): add_item(vbox, Loc.t("restart"), func():
+		if crew:
+			crew.net.start_level(get_parent().current_level, get_parent().waves != null)
+			return
 		get_tree().paused = false
 		get_tree().reload_current_scene())
 	add_item(vbox, Loc.t("tab_settings"), func(): show_page(true))
@@ -64,8 +68,13 @@ func add_item(box: VBoxContainer, label: String, action: Callable):
 func toggle():
 	# не відкриваємо поверх вікна смерті чи вибору
 	if not root.visible and get_tree().paused: return
+	var w = get_parent()
+	if w.crew and (w.is_dead or w.level_finished): return
 	root.visible = not root.visible
-	get_tree().paused = root.visible
+	# У спільній грі час не зупиняється: друг же грає далі
+	if w.crew:
+		if w.has_node("Player"): w.get_node("Player").frozen = root.visible
+	else: get_tree().paused = root.visible
 	if root.visible: show_page(false)
 	elif get_parent().has_node("Player"): get_parent().get_node("Player").apply_zoom()
 

@@ -40,6 +40,7 @@ var enemy_level = 1 # сила ворогів
 var alarm = false # чи хтось уже помітив гравця
 var silent_kills = 0
 var online = false
+var crew = null # спільна гра з друзями (crew.gd)
 var entered = false # чи гравець уже зайшов у будинок
 var choice_panel: PanelContainer
 var story_panel: PanelContainer
@@ -114,12 +115,14 @@ func _ready():
 	if g and g.endless:
 		waves = WAVES_SCRIPT.new()
 		waves.world = self
+		waves.remote = online and not get_node("/root/Net").is_host()
 		add_child(waves)
 	if online:
-		var crew = CREW_SCRIPT.new()
+		crew = CREW_SCRIPT.new()
 		crew.world = self
 		crew.net = get_node("/root/Net")
 		add_child(crew)
+		max_event_done = true # історія Макса лише для гри наодинці
 	# Усі предмети запікаємо одразу, щоб не було ривка, коли випаде перший
 	for kind in ["money", "medkit", "ammo"] + Gun.CENTER.keys(): LOOT_SCRIPT.make_sprite(bank, kind).free()
 	spawn_level_enemies()
@@ -135,12 +138,12 @@ func _ready():
 			cam.limit_left = int(arena.position.x) - 70; cam.limit_right = int(arena.end.x) + 70
 			cam.limit_top = int(arena.position.y) - 70; cam.limit_bottom = int(arena.end.y) + 70
 
-	if g and g.max_saved_with_us and current_level >= 13 and not waves:
+	if g and g.max_saved_with_us and current_level >= 13 and not waves and not online:
 		max_companion = MAX_SCRIPT.new()
 		max_companion.world = self
 		add_child(max_companion)
 		max_companion.start_at(Vector2(-440, 90))
-	if current_level == 5:
+	if current_level == 5 and not online:
 		crying_max = MAX_SCRIPT.new()
 		crying_max.world = self
 		crying_max.crying = true
@@ -171,6 +174,9 @@ func relocalize():
 func _unhandled_input(event):
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_R and is_dead:
+			if crew:
+				if crew.is_host(): crew.net.start_level(current_level, waves != null)
+				return
 			get_tree().paused = false
 			get_tree().reload_current_scene()
 			return
@@ -178,6 +184,7 @@ func _unhandled_input(event):
 
 		if level_finished or is_dead or finale_triggered:
 			return
+		if has_node("Player") and ($Player.hp <= 0 or $Player.frozen): return
 		if event.physical_keycode == KEY_G and flashbang_ammo > 0 and has_node("Player"):
 			throw_flashbang()
 		elif event.physical_keycode in [KEY_E, KEY_F] and has_node("Player"):
@@ -213,7 +220,11 @@ func throw_flashbang():
 	var dir = (get_global_mouse_position() - p_pos).normalized()
 	if dir == Vector2.ZERO: dir = Vector2.RIGHT
 	# Починає від гравця, а не за 24 пікселі попереду: інакше граната з'являлась уже за стіною
-	var fb = {"pos": p_pos, "vel": dir * 680.0, "timer": 1.35, "spin": 0.0}
+	add_flashbang(p_pos, dir * 680.0, true)
+	if crew: crew.send("flash", [p_pos, dir * 680.0])
+
+func add_flashbang(pos: Vector2, vel: Vector2, mine: bool):
+	var fb = {"pos": pos, "vel": vel, "timer": 1.35, "spin": 0.0, "mine": mine}
 	move_grenade(fb, 0.035)
 	flashbangs.append(fb)
 
@@ -245,8 +256,12 @@ func blast_area(pos: Vector2, radius: float) -> PackedVector2Array:
 # Граната ворога: летить у точку, де стояв гравець, і вибухає через 1.4 секунди
 func throw_frag(from: Vector2, to: Vector2, dmg: int) -> bool:
 	if frags.size() >= 2 or not wall_hit(from, to).is_empty(): return false
-	frags.append({"from": from, "to": to, "time": 0.0, "damage": dmg, "beeps": 0, "area": blast_area(to, FRAG_RADIUS)})
+	add_frag(from, to, dmg, true)
+	if crew: crew.tell("frag", [from, to, dmg])
 	return true
+
+func add_frag(from: Vector2, to: Vector2, dmg: int, mine: bool):
+	frags.append({"from": from, "to": to, "time": 0.0, "damage": dmg, "beeps": 0, "area": blast_area(to, FRAG_RADIUS), "mine": mine})
 
 func update_frags(delta: float):
 	for i in range(frags.size() - 1, -1, -1):
@@ -263,16 +278,17 @@ func frag_pos(f: Dictionary) -> Vector2:
 	return f["from"].lerp(f["to"], minf(1.0, f["time"] / 0.6))
 
 func explode_frag(f: Dictionary):
-	blast(f["to"], FRAG_RADIUS, f["damage"], f["damage"])
+	blast(f["to"], FRAG_RADIUS, f["damage"], f["damage"], f["mine"])
 
 # Вибух: усі поруч, кого не прикриває стіна, отримують урон. Гравець може мати окремий
-func blast(pos: Vector2, radius: float, dmg: int, hero_dmg: int):
+# mine = false: вибух друга чи господаря, по ворогах його рахує власник
+func blast(pos: Vector2, radius: float, dmg: int, hero_dmg: int, mine: bool = true):
 	get_tree().call_group("sfx", "play", "boom")
 	get_tree().call_group("fx", "shake", 11.0)
 	get_tree().call_group("fx", "burst", pos, Color(1.0, 0.6, 0.15), 40)
 	get_tree().call_group("fx", "burst", pos, Color(0.35, 0.35, 0.35), 25)
-	var victims = get_tree().get_nodes_in_group("enemies")
-	if has_node("Player"): victims.append($Player)
+	var victims = get_tree().get_nodes_in_group("enemies") if mine else []
+	if has_node("Player") and hero_dmg > 0: victims.append($Player)
 	for v in victims:
 		if not is_instance_valid(v) or v.global_position.distance_to(pos) > radius: continue
 		if wall_hit(pos, v.global_position).is_empty(): v.take_damage(hero_dmg if v.is_in_group("player") else dmg)
@@ -287,6 +303,7 @@ func kick_nearest_door():
 func open_door(door_data: Dictionary, pusher_pos: Vector2, is_kick: bool = false):
 	if door_data["is_open"]: return
 	door_data["is_open"] = true
+	if crew: crew.send("door", [doors.find(door_data), pusher_pos])
 	if is_instance_valid(door_data["col_shape"]):
 		door_data["col_shape"].set_deferred("disabled", true)
 	var vertical = door_data["vertical"]
@@ -665,7 +682,12 @@ func spawn_enemy(role: String, weapon: String, pos: Vector2) -> Node2D:
 	e.set("enemy_role", role)
 	e.set("weapon_type", {"brute": "bat", "hawk": "sniper", "dog": "bite", "medic": "pistol"}.get(role, weapon))
 	add_child(e)
+	if crew: crew.enemy_added(e)
 	return e
+
+# Скільки разів більше ворогів, коли грають кілька людей
+func crowd() -> float:
+	return 1.0 + 0.4 * (crew.net.players.size() - 1) if crew else 1.0
 
 # Хто трапляється на цьому рівні: [роль, зброя]
 func pick_enemy(lvl: int) -> Array:
@@ -703,23 +725,19 @@ func spawn_level_enemies():
 	for child in get_children():
 		if child.is_in_group("enemies") or child.name.begins_with("Enemy"):
 			child.queue_free()
-	if waves:
+	if waves or (crew and not crew.is_host()):
 		was_started = true
 		return
 	if current_level == 15:
 		for pos in [Vector2(120, -280), Vector2(120, 280), Vector2(580, -260), Vector2(580, 260)]:
-			var g_e = ENEMY_SCENE.instantiate()
-			g_e.global_position = pos; g_e.set("enemy_role", "guard"); g_e.set("weapon_type", "ak47")
-			add_child(g_e)
-		var boss = ENEMY_SCENE.instantiate()
-		boss.global_position = Vector2(680, 0); boss.set("enemy_role", "boss"); boss.set("weapon_type", "knuckles")
-		add_child(boss)
+			spawn_enemy("guard", "ak47", pos)
+		spawn_enemy("boss", "knuckles", Vector2(680, 0))
 		total_enemies = 5; was_started = true
 		return
 		
 
 	var diff = get_node("/root/Global").settings["difficulty"]
-	var cnt = int(round((5.0 + 1.25 * current_level) * [0.75, 1.15, 1.35, 1.55][diff]))
+	var cnt = int(round((5.0 + 1.25 * current_level) * [0.75, 1.15, 1.35, 1.55][diff] * crowd()))
 	var has_boss = BOSS_ROLES.has(current_level)
 	if has_boss:
 		cnt -= 3
@@ -778,24 +796,24 @@ func _process(delta):
 		fb["vel"] = fb["vel"].lerp(Vector2.ZERO, delta * 5.0)
 		fb["timer"] -= delta
 		if fb["timer"] <= 0.0:
-			explode_flashbang(fb["pos"])
+			explode_flashbang(fb["pos"], fb["mine"])
 			flashbangs.remove_at(i)
 	if start_grace_timer > 0.0:
 		start_grace_timer -= delta
 
 	if has_node("Player") and not is_dead and not level_finished and not finale_triggered:
-		if get_player_hp() <= 0:
+		if get_player_hp() <= 0 and not crew: # разом програють, лише коли лежать усі (crew.gd)
 			trigger_death()
 	if has_node("Player") and $Player.visible and not level_finished and not is_dead:
 		check_story_triggers()
-	if waves == null and was_started and start_grace_timer <= 0.0 and not level_finished and not is_dead and not finale_triggered:
+	if waves == null and not (crew and not crew.is_host()) and was_started and start_grace_timer <= 0.0 and not level_finished and not is_dead and not finale_triggered:
 		var alive_enemies = []
 		for en in get_tree().get_nodes_in_group("enemies"):
 			if is_instance_valid(en) and not en.is_queued_for_deletion():
 				var en_hp = en.get("hp") if en.get("hp") != null else en.get("health")
 				if en_hp == null or en_hp > 0:
 					alive_enemies.append(en)
-					if current_level == 15 and en.get("enemy_role") == "boss" and en_hp != null and en_hp <= 1:
+					if current_level == 15 and not crew and en.get("enemy_role") == "boss" and en_hp != null and en_hp <= 1:
 						trigger_boss_finale(en)
 						return
 		if alive_enemies.is_empty():
@@ -810,11 +828,12 @@ func _process(delta):
 		update_hud_text()
 		queue_redraw()
 
-func explode_flashbang(pos: Vector2):
+func explode_flashbang(pos: Vector2, mine: bool = true):
 	# Крізь стіну спалах ледь видно
-	flash_screen_alpha = 0.75 if has_node("Player") and wall_hit(pos, $Player.global_position).is_empty() else 0.2
+	flash_screen_alpha = (0.75 if mine else 0.35) if has_node("Player") and wall_hit(pos, $Player.global_position).is_empty() else 0.2
 	get_tree().call_group("sfx", "play", "boom")
 	get_tree().call_group("fx", "shake", 12.0)
+	if not mine: return
 	for en in get_tree().get_nodes_in_group("enemies"):
 		if not is_instance_valid(en): continue
 		if en.global_position.distance_to(pos) <= 360.0:
@@ -862,6 +881,7 @@ func trigger_boss_finale(boss_node):
 func trigger_level_win():
 	if level_finished: return
 	level_finished = true
+	if crew and crew.is_host(): crew.tell("over", [true, alarm])
 	get_tree().call_group("sfx", "play", "win")
 	var g = get_node_or_null("/root/Global")
 	var found = []
@@ -883,7 +903,8 @@ func show_result(win: bool, guns: Array):
 	story_panel.visible = false
 	result = RESULT_SCRIPT.new()
 	result.win = win
-	result.online = online
+	result.online = crew != null
+	result.crew = crew
 	result.title = Loc.t("win" if win else "dead")
 	result.subtitle = level_title()
 	if win: result.story = get_level_story(current_level)

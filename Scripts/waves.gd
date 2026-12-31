@@ -10,6 +10,7 @@ var world = null
 var wave = 0
 var pause = 4.0 # скільки лишилося до наступної хвилі
 var fighting = false
+var remote = false # гість у кімнаті: хвилі веде господар
 var call_timer = 0.0
 
 func _ready():
@@ -22,7 +23,11 @@ func alive() -> Array:
 	return get_tree().get_nodes_in_group("enemies").filter(func(e): return not e.is_dead and not e.is_queued_for_deletion())
 
 func _physics_process(delta):
-	if world.is_dead or not world.has_node("Player") or world.get_node("Player").hp <= 0: return
+	if world.is_dead or not world.has_node("Player"): return
+	if remote:
+		pause = maxf(0.0, pause - delta)
+		return
+	if world.get_node("Player").hp <= 0 and not (world.crew and world.crew.friends_up()): return
 	if fighting:
 		if alive().is_empty(): finish_wave()
 		else: hunt(delta)
@@ -35,21 +40,28 @@ func hunt(delta: float):
 	call_timer -= delta
 	if call_timer > 0.0: return
 	call_timer = 3.0
-	for e in alive(): e.alert(world.get_node("Player").global_position)
+	for e in alive(): e.notice_player()
 
 func start_wave():
-	wave += 1
 	fighting = true
+	wave += 1
 	call_timer = 0.0
 	world.enemy_level = mini(wave + 1, 30)
 	var boss = wave % 5 == 0
 	if boss: world.spawn_enemy("brute" if wave % 10 == 5 else "hawk", "", far_pos())
 	var more = [0.8, 1.0, 1.2, 1.4][get_node("/root/Global").settings["difficulty"]]
-	var count = maxi(2, mini(int((4 + wave * 2) * more), MAX_ENEMIES) - (4 if boss else 0))
+	var count = maxi(2, mini(int((4 + wave * 2) * more * world.crowd()), MAX_ENEMIES) - (4 if boss else 0))
+	world.total_enemies += count + int(boss)
+	if world.crew: world.crew.tell("wave", [wave, world.total_enemies])
 	for i in range(count):
 		var kit = world.pick_enemy(mini(wave + 1, 15))
 		world.spawn_enemy(kit[0], kit[1], far_pos())
-	world.total_enemies += count + int(boss)
+	announce(wave)
+
+func announce(n: int):
+	wave = n
+	fighting = true
+	var boss = n % 5 == 0
 	world.show_story_msg("%s %d" % [Loc.t("wave"), wave] + ("\n" + Loc.t("boss_come") if boss else ""))
 	get_tree().call_group("sfx", "play", "bell")
 
@@ -65,11 +77,17 @@ func far_pos() -> Vector2:
 	return found
 
 func finish_wave():
+	if world.crew: world.crew.tell("wave_end", [wave])
+	reward(wave)
+
+func reward(n: int):
+	wave = n
 	fighting = false
 	pause = BREAK_TIME
 	var p = world.get_node("Player")
 	var pay = 20 + wave * 10
 	p.money += pay
+	if p.hp <= 0: p.get_up(0.4) # поранений встає сам, коли хвилю відбито
 	p.hp = mini(p.max_hp, p.hp + 30)
 	p.pickup_loot("ammo", 1)
 	world.flashbang_ammo = mini(5, world.flashbang_ammo + 1)

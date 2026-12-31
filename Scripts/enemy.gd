@@ -72,6 +72,16 @@ var call_timer = 0.0
 var sees_player = false
 const GUNS = ["pistol", "ak47", "uzi", "shotgun", "mg"]
 const TURN_SPEED = {"shield": 3.6, "brute": 2.6} # зі щитом повертається повільно, його можна обійти
+# Спільна гра (crew.gd). Копія чужого ворога нічого не вирішує сама, лише повторює за господарем
+var puppet = false
+var net_id = 0
+var last_hitter = 1 # хто влучив останнім: йому й зарахують
+var snap_pos = Vector2.ZERO
+var snap_vel = Vector2.ZERO
+var snap_ang = 0.0
+var snap_age = 0.0
+var prey: Node2D = null # на кого полює
+var prey_timer = 0.0
 var tired = 0.0 # бос відсапується: щит опущено
 var charging = false
 var busy_timer = 0.0 # готує удар і стоїть на місці
@@ -93,7 +103,7 @@ func _ready():
 		level = get_parent().enemy_level if "enemy_level" in get_parent() else g.current_level
 		diff = g.settings["difficulty"]
 	# Частина бандитів стає "танками" (15%) або "бігунами" (15%)
-	if enemy_role == "bandit":
+	if enemy_role == "bandit" and not puppet:
 		var roll = randf()
 		if roll < 0.15:
 			enemy_role = "tank"
@@ -180,6 +190,9 @@ func is_unaware(from: Vector2) -> bool:
 	return alert_timer <= 0.0 and facing.dot(global_position.direction_to(from)) < 0.35
 
 func stun(sec: float):
+	if puppet:
+		crew().send("stun", [net_id, float(sec)], 1)
+		return
 	if is_boss(): sec *= 0.35
 	stun_timer = sec
 	aim_time = 0.0
@@ -198,8 +211,86 @@ func can_see_target(target: Node2D) -> bool:
 	var result = space_state.intersect_ray(query)
 	return result.is_empty() or result.collider == target
 
+func crew():
+	return get_parent().get("crew")
+
+# Усі, на кого можна полювати: свій гравець і друзі по кімнаті
+func people() -> Array:
+	var list = get_tree().get_nodes_in_group("player")
+	if crew(): list = (list + get_tree().get_nodes_in_group("mates")).filter(func(p): return p.hp > 0)
+	return list
+
+func nearest_player() -> Node2D:
+	var best = null
+	for p in people():
+		if best == null or global_position.distance_to(p.global_position) < global_position.distance_to(best.global_position): best = p
+	return best
+
+# Тримається однієї цілі, поки інша не стане помітно ближчою
+func choose_prey(delta: float) -> Node2D:
+	if not crew(): return nearest_player()
+	prey_timer -= delta
+	if prey_timer <= 0.0 or not is_instance_valid(prey) or prey.hp <= 0:
+		prey_timer = 0.4
+		var other = nearest_player()
+		if not is_instance_valid(prey) or prey.hp <= 0 or other == null or global_position.distance_to(other.global_position) < global_position.distance_to(prey.global_position) - 70.0: prey = other
+	return prey
+
+# Знімок від господаря: x, y, швидкість, кут, здоров'я, прапорці, приціл боса, удар
+func apply_snap(d: PackedFloat32Array):
+	snap_pos = Vector2(d[0], d[1])
+	snap_vel = Vector2(d[2], d[3])
+	snap_ang = d[4]
+	snap_age = 0.0
+	hp = int(d[5])
+	var flags = int(d[6])
+	alert_timer = 1.0 if flags & 1 else 0.0
+	stun_timer = 1.0 if flags & 2 else 0.0
+	tired = 1.0 if flags & 4 else 0.0
+	aim_time = d[7]
+	aim_dir = Vector2.from_angle(d[8])
+	punch_timer = d[9]
+	if alert_timer > 0.0: get_parent().alarm = true
+
+func follow_host(delta: float):
+	snap_age += delta
+	if muzzle_flash > 0: muzzle_flash -= delta
+	# Господар його вже не згадує, хоча знімки йдуть
+	if snap_age > 2.0 and Time.get_ticks_msec() - crew().last_snap < 300:
+		queue_free()
+		return
+	var goal = snap_pos + snap_vel * minf(snap_age, 0.15)
+	if global_position.distance_to(goal) > 220.0: # бос зник у диму
+		if enemy_role == "hawk":
+			for at in [global_position, goal]: get_tree().call_group("fx", "burst", at, Color(0.75, 0.75, 0.8), 45)
+			get_tree().call_group("sfx", "play", "smoke")
+		global_position = goal
+	else: global_position = global_position.lerp(goal, 1.0 - exp(-16.0 * delta))
+	velocity = snap_vel
+	walk_power = move_toward(walk_power, minf(1.0, velocity.length() / 110.0), delta * 6.0)
+	walk_time += delta * velocity.length() * 0.06
+	facing = Vector2.from_angle(lerp_angle(facing.angle(), snap_ang, 1.0 - exp(-16.0 * delta)))
+	if absf(facing.x) > 0.15: face_flip = signf(facing.x)
+	redraw()
+
+func puppet_die(by_me: bool):
+	if is_dead: return
+	is_dead = true
+	get_tree().call_group("sfx", "play", "kill")
+	get_tree().call_group("fx", "burst", global_position, Color(0.6, 0.03, 0.08), 18)
+	reward(by_me)
+	queue_free()
+
+# Серія й гроші тому, хто добив, а досвіду вчаться всі
+func reward(mine: bool):
+	for p in get_tree().get_nodes_in_group("player"):
+		if not p.has_method("on_enemy_killed"): continue
+		if mine: p.on_enemy_killed()
+		p.learn(enemy_role)
+
 # Ворог дізнається, де зараз гравець
 func alert(pos: Vector2):
+	if puppet: return
 	if pos.distance_to(last_seen_pos) > 120.0: checked_spot = false
 	if alert_timer <= 0.0:
 		if get_parent().has_method("raise_alarm"): get_parent().raise_alarm()
@@ -209,7 +300,7 @@ func alert(pos: Vector2):
 
 # Постріл гравця чути поруч, а за стіною набагато гірше
 func hear(pos: Vector2):
-	if wake_timer > 0: return
+	if wake_timer > 0 or puppet: return
 	var far = global_position.distance_to(pos)
 	if far > 420.0 + level * 12.0: return
 	if far < 340.0 + level * 6.0 or not wall_to(pos): alert(pos)
@@ -224,9 +315,8 @@ func sight_range(pos: Vector2) -> float:
 	return far
 
 func notice_player():
-	var players = get_tree().get_nodes_in_group("player")
-	if players.size() > 0:
-		alert(players[0].global_position)
+	var p = nearest_player()
+	if p: alert(p.global_position)
 
 # Якщо прямо стіна, шукаємо обхід збоку
 func steer(dir: Vector2) -> Vector2:
@@ -317,12 +407,16 @@ func patrol(delta: float) -> Vector2:
 
 # Чи цілиться гравець саме в цього ворога і чи стріляє
 func in_crosshair(target: Node2D, from_player: Vector2) -> bool:
+	if target.is_in_group("mates"): return target.firing > 0.0 and Vector2.from_angle(target.info["aim"]).dot(from_player) > 0.985
 	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT): return false
 	var aim = (get_global_mouse_position() - target.global_position).normalized()
 	return aim.dot(from_player) > 0.985
 
 func _physics_process(delta):
 	if is_dead: return
+	if puppet:
+		follow_host(delta)
+		return
 	if muzzle_flash > 0: muzzle_flash -= delta
 	if stun_timer > 0:
 		stun_timer -= delta
@@ -357,8 +451,7 @@ func _physics_process(delta):
 		strafe_timer = randf_range(1.2, 2.6)
 		strafe_dir = [-1.0, 0.0, 1.0].pick_random() # 0 - стоїть і цілиться
 
-	var players = get_tree().get_nodes_in_group("player")
-	var target = players[0] if players.size() > 0 else get_parent().get_node_or_null("Player")
+	var target = choose_prey(delta)
 	if not target or not target.visible: return
 	if wake_timer > 0:
 		wake_timer -= delta
@@ -554,7 +647,7 @@ func attack(target: Node2D, dist: float, is_shooter: bool):
 	if enemy_role == "brute": return brute_attack(target, dist)
 	if enemy_role == "medic" and is_instance_valid(patient): return
 	# Стріляє на випередження
-	var target_vel = target.velocity if target is CharacterBody2D else Vector2.ZERO
+	var target_vel: Vector2 = target.velocity
 	var aim = global_position.direction_to(target.global_position + target_vel * (dist / 750.0) * 0.8)
 	if enemy_role == "hawk": return hawk_attack(global_position.direction_to(target.global_position + target_vel * (dist / 1300.0) * 0.6), dist)
 	var is_guard = enemy_role == "guard"
@@ -622,6 +715,7 @@ func spawn_bullet(dir: Vector2, dmg: int):
 	b.is_enemy_bullet = true
 	b.set("damage", int(round(dmg * damage_mult)))
 	get_parent().add_child(b)
+	if crew(): crew().tell("bullet", [b.global_position, b.direction, float(b.speed), b.damage, weapon_type, net_id], false)
 
 
 # Малюнок ворога запікається один раз, далі частини тіла лише рухаються
@@ -955,12 +1049,15 @@ static func draw_body(v: CanvasItem, role: String, look: int, wide: float, coat:
 				_: # ірокез
 					for i in range(5): Hero.capsule(v, Vector2(-7 + i * 3.5, -29), Vector2(-7.6 + i * 3.8, -33 + abs(i - 2) * 1.2), 1.6, hair)
 
-func take_damage(amount: int):
+func take_damage(amount: int, by: int = 1):
 	if is_dead: return
+	last_hitter = by
 	hp -= amount
+	if puppet: crew().send("hit", [net_id, amount], 1)
 	get_tree().call_group("sfx", "play", "hit")
 	get_tree().call_group("fx", "burst", global_position, Color(0.85, 0.1, 0.15), 6)
 	get_tree().call_group("fx", "number", global_position, str(amount), Color(1.0, 0.85, 0.3))
+	if puppet: return # чи загинув, вирішить господар
 	if hp > 0: notice_player() # хто загинув одразу, той нікого не покличе
 	if enemy_role == "hawk" and hp > 0:
 		hurt_sum += amount
@@ -969,7 +1066,7 @@ func take_damage(amount: int):
 			for i in range(2): get_parent().spawn_enemy("dog", "bite", reachable(global_position + Vector2(40 - i * 80, 30))).notice_player()
 			if get_parent().get("total_enemies") != null: get_parent().total_enemies += 2
 		if hurt_sum > max_hp * 0.16 and blink_cooldown <= 0.0: blink()
-	if enemy_role == "boss" and hp <= 1:
+	if enemy_role == "boss" and hp <= 1 and not crew():
 		hp = 1
 		if get_parent().has_method("trigger_boss_finale"):
 			get_parent().trigger_boss_finale(self)
@@ -982,10 +1079,8 @@ func die(_heavy_hit: bool = false):
 	is_dead = true
 	get_tree().call_group("sfx", "play", "kill")
 	get_tree().call_group("fx", "burst", global_position, Color(0.6, 0.03, 0.08), 18)
-	for p in get_tree().get_nodes_in_group("player"):
-		if p.has_method("on_enemy_killed"):
-			p.on_enemy_killed()
-			p.learn(enemy_role)
+	reward(last_hitter == 1)
+	if crew(): crew().enemy_gone(self)
 	var cash = randi_range(8, 15)
 	if enemy_role == "guard": cash = randi_range(15, 25)
 	elif enemy_role == "tank": cash = randi_range(22, 35)
@@ -1011,4 +1106,5 @@ func spawn_drop(l_type: String, amt: int):
 	item.set("loot_type", l_type)
 	item.set("amount", amt)
 	item.global_position = global_position + Vector2(randf_range(-32, 32), randf_range(-26, 26))
+	if crew(): crew().tell("drop", [l_type, amt, item.global_position])
 	get_parent().add_child.call_deferred(item) # куля влучає посеред розрахунку фізики
