@@ -188,12 +188,46 @@ func _ready():
 	level_lbl.add_theme_font_size_override("font_size", 18)
 	level_lbl.add_theme_constant_override("outline_size", 5)
 	level_lbl.add_theme_color_override("font_outline_color", Color.BLACK)
+	add_child(level_lbl)
+	update_level_label()
+	for step in [-1, 1]:
+		var arrow = Button.new()
+		arrow.text = "◄" if step < 0 else "►"
+		arrow.position = Vector2(660 if step < 0 else 704, 504)
+		arrow.size = Vector2(40, 34)
+		arrow.pressed.connect(func(): change_level(step))
+		add_child(arrow)
+	
+	switch_tab("lobby")
+func update_level_label():
 	var g = get_node_or_null("/root/Global")
 	var lvl = g.current_level if g else 1
 	level_lbl.text = "РІВЕНЬ %d/15: %s" % [lvl, Levels.info(lvl)["name"]]
-	add_child(level_lbl)
-	
-	switch_tab("lobby")
+
+# Вибір серед уже відкритих рівнів
+func change_level(step: int):
+	var g = get_node_or_null("/root/Global")
+	if not g: return
+	g.current_level = clampi(g.current_level + step, 1, g.max_level)
+	g.save_game()
+	update_level_label()
+
+# Два натискання, щоб не стерти прогрес випадково
+func add_reset_btn():
+	var b = Button.new()
+	b.text = "ПОЧАТИ ГРУ ЗАНОВО"
+	b.position = Vector2(30, 280)
+	b.size = Vector2(310, 34)
+	b.add_theme_font_size_override("font_size", 13)
+	b.pressed.connect(func():
+		if b.text != "ТОЧНО СТЕРТИ ВСЕ?":
+			b.text = "ТОЧНО СТЕРТИ ВСЕ?"
+			return
+		var g = get_node_or_null("/root/Global")
+		if g: g.reset_progress()
+		get_tree().reload_current_scene())
+	tab_container.add_child(b)
+
 func spawn_gold_splash():
 	dive_timer = 0.7
 	for i in range(40):
@@ -474,6 +508,7 @@ func switch_tab(tab_name: String):
 	elif tab_name == "settings":
 		add_btn("МОВА: УКРАЇНСЬКА" if lang == "ua" else "LANGUAGE: ENGLISH", 30, 180, 310, func(): lang = "en" if lang == "ua" else "ua"; switch_tab("settings"))
 		add_btn("ВИХІД" if lang == "ua" else "QUIT", 30, 230, 310, func(): get_tree().quit())
+		add_reset_btn()
 
 func add_shop_btn(label_txt: String, prices: Dictionary, owned: Dictionary, cur_idx: int, x: float, y: float, w: float, setter: Callable):
 	var next_idx = (cur_idx + 1) % prices.size()

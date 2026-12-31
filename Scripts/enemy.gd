@@ -27,6 +27,7 @@ var path_timer = 0.0
 var level = 1
 var damage_mult = 1.0
 var reaction = 0.5
+var wake_timer = 2.5 # вороги не одразу помічають гравця
 
 func _ready():
 	add_to_group("enemies")
@@ -58,7 +59,7 @@ func _ready():
 	if enemy_role != "boss":
 		max_hp = int(max_hp * (1.0 + 0.05 * (level - 1)))
 		speed *= 0.88 + 0.015 * (level - 1)
-	damage_mult = 0.8 + 0.04 * (level - 1)
+	damage_mult = 0.65 + 0.025 * (level - 1)
 	reaction = max(0.18, 0.55 - 0.028 * (level - 1))
 	hp = max_hp
 	
@@ -144,6 +145,10 @@ func _physics_process(delta):
 	var players = get_tree().get_nodes_in_group("player")
 	var target = players[0] if players.size() > 0 else get_parent().get_node_or_null("Player")
 	if not target or not target.visible: return
+	if wake_timer > 0:
+		wake_timer -= delta
+		if enemy_visual: enemy_visual.queue_redraw()
+		return
 	
 	var to_player = target.global_position - global_position
 	var dist = to_player.length()

@@ -21,7 +21,7 @@ var block_broken_timer = 0.0
 var block_hit_cooldown = 0.0
 
 # Відкритий арсенал (завантажується з Global)
-var owned_weapons = ["knuckles", "pistol"]
+var owned_weapons = ["pistol"]
 var current_weapon = "pistol"
 var current_gun = "pistol"
 var melee_weapon = "knuckles"
@@ -42,6 +42,7 @@ var punch_cooldown = 0.0
 var swing_timer = 0.0
 var recoil_offset = 0.0
 var hero_visual: Node2D = null
+var shield_timer = 3.0 # захист на старті рівня
 var temp_weapons: Array = [] # підібрана зброя тільки на один рівень
 
 const WEAPON_STATS = {
@@ -135,6 +136,7 @@ func stun(sec: float):
 	stun_timer = max(stun_timer, sec)
 func _physics_process(delta):
 	if hp <= 0: return
+	if shield_timer > 0: shield_timer -= delta
 	if shoot_cooldown > 0: shoot_cooldown -= delta
 	if punch_cooldown > 0: punch_cooldown -= delta
 	if swing_timer > 0: swing_timer -= delta
@@ -296,7 +298,7 @@ func try_melee():
 			if en.has_method("take_damage"):
 				en.take_damage(int(stats["damage"] * (1.0 + 0.2 * bonus("melee_dmg"))))
 func take_damage(amount: int, heavy_hit: bool = false):
-	if hp <= 0 or in_safe_zone: return
+	if hp <= 0 or in_safe_zone or shield_timer > 0: return
 	if upgrade("reflex") > 0 and randf() < 0.2: return # ухилення
 	
 	# Блок на ПКМ поглинає удар
@@ -367,6 +369,8 @@ func _on_hero_draw():
 		
 	var body_col = Color(0.3, 0.7, 1.0) if is_blocking else (Color(0.45, 0.75, 1.0) if stun_timer > 0 else hoodie)
 	Hero.body(hero_visual, look, body_col, step, bounce, flip)
+	if shield_timer > 0:
+		hero_visual.draw_arc(Vector2(0, -3), 34.0, 0, TAU, 32, Color(0.3, 0.85, 1.0, 0.8), 2.5)
 	
 	var swing_offset = sin(swing_timer * 25.0) * 1.2 if swing_timer > 0 else 0.0
 	hero_visual.draw_set_transform(Vector2(0, bounce), mouse_dir.angle() + swing_offset, Vector2(1.0, flip))

@@ -422,14 +422,14 @@ func spawn_level_enemies():
 		if child.is_in_group("enemies") or child.name.begins_with("Enemy"):
 			child.queue_free()
 	if current_level == 15:
-		for pos in [Vector2(120, -280), Vector2(120, 280), Vector2(360, -140), Vector2(360, 140), Vector2(580, -260), Vector2(580, 260)]:
+		for pos in [Vector2(120, -280), Vector2(120, 280), Vector2(580, -260), Vector2(580, 260)]:
 			var g_e = ENEMY_SCENE.instantiate()
 			g_e.global_position = pos; g_e.set("enemy_role", "guard"); g_e.set("weapon_type", "ak47")
 			add_child(g_e)
 		var boss = ENEMY_SCENE.instantiate()
 		boss.global_position = Vector2(790, 0); boss.set("enemy_role", "boss"); boss.set("weapon_type", "knuckles")
 		add_child(boss)
-		total_enemies = 7; was_started = true
+		total_enemies = 5; was_started = true
 		return
 		
 	var available_weapons = ["pistol", "knife"]
@@ -591,6 +591,7 @@ func trigger_level_win():
 			if $Player.get("money") != null: g.money = $Player.money
 			if $Player.has_method("save_loadout_to_global"): $Player.save_loadout_to_global()
 		g.current_level = min(15, current_level + 1)
+		g.max_level = max(g.max_level, g.current_level)
 		if g.has_method("save_game"): g.save_game()
 	if win_stats_label:
 		win_stats_label.text = "%s\n\nЗнищено ворогів: %d" % [get_level_story(current_level), total_enemies]

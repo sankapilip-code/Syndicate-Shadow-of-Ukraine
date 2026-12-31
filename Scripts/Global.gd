@@ -3,12 +3,13 @@ extends Node
 const SAVE_PATH = "user://savegame.save"
 
 var current_level: int = 1
+var max_level: int = 1
 var money: int = 0
 var has_armor: bool = false
 var max_saved_with_us: bool = false
 
 var hoodie_color: Color = Color(0.11, 0.11, 0.14)
-var owned_weapons: Array = ["knuckles", "pistol"]
+var owned_weapons: Array = ["pistol"]
 var equipped_weapon: String = "pistol"
 var menu_data: Dictionary = {}
 
@@ -18,6 +19,7 @@ func _ready():
 func save_game():
 	var data = {
 		"current_level": current_level,
+		"max_level": max_level,
 		"money": money,
 		"has_armor": has_armor,
 		"max_saved_with_us": max_saved_with_us,
@@ -45,6 +47,7 @@ func load_game():
 		return
 		
 	current_level = clamp(int(data.get("current_level", 1)), 1, 15)
+	max_level = clamp(int(data.get("max_level", current_level)), current_level, 15)
 	money = max(0, int(data.get("money", 0)))
 	has_armor = bool(data.get("has_armor", false))
 	max_saved_with_us = bool(data.get("max_saved_with_us", false))
@@ -53,7 +56,7 @@ func load_game():
 		float(data.get("hoodie_g", 0.11)),
 		float(data.get("hoodie_b", 0.14))
 	)
-	var saved_w = data.get("owned_weapons", ["knuckles", "pistol"])
+	var saved_w = data.get("owned_weapons", ["pistol"])
 	if typeof(saved_w) == TYPE_ARRAY and saved_w.size() > 0:
 		owned_weapons = saved_w
 	var eq = str(data.get("equipped_weapon", "pistol"))
@@ -65,11 +68,12 @@ func load_game():
 
 func reset_progress():
 	current_level = 1
+	max_level = 1
 	money = 0
 	has_armor = false
 	max_saved_with_us = false
 	hoodie_color = Color(0.11, 0.11, 0.14)
-	owned_weapons = ["knuckles", "pistol"]
+	owned_weapons = ["pistol"]
 	equipped_weapon = "pistol"
 	menu_data = {}
 	save_game()
