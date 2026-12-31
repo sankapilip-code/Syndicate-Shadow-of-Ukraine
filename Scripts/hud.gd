@@ -104,12 +104,14 @@ func _draw():
 	text(Vector2(120, 108), "%s: %d" % [Loc.t("enemies"), get_tree().get_nodes_in_group("enemies").size()], 13, Color(1.0, 0.5, 0.5))
 	map_base.visible = get_node("/root/Global").settings["minimap"]
 	if map_base.visible: draw_minimap(p)
-	if world.is_arriving:
-		if world.manual_bike:
-			var hint = Rect2((size.x - 460) * 0.5, size.y - 74, 460, 44)
-			box(hint, Color(0.3, 1.0, 0.5))
-			text(hint.position + Vector2(0, 28), Loc.t("bike_hint"), 16, Color.WHITE, 460, HORIZONTAL_ALIGNMENT_CENTER)
-		return
+	if world.near_trunk():
+		var hint = Rect2((size.x - 460) * 0.5, size.y - 142, 460, 44)
+		box(hint, Color(0.3, 1.0, 0.5))
+		text(hint.position + Vector2(0, 28), Loc.t("trunk_hint"), 16, Color.WHITE, 460, HORIZONTAL_ALIGNMENT_CENTER)
+	if p.streak >= 2 and p.streak_timer > 0.0:
+		var mid = size.x * 0.5
+		text(Vector2(mid - 150, 210), "%s x%d" % [Loc.t("combo"), p.streak], 28, Color(1.0, 0.6, 0.2), 300, HORIZONTAL_ALIGNMENT_CENTER)
+		draw_rect(Rect2(mid - 60, 220, 120.0 * p.streak_timer / p.STREAK_TIME, 5), Color(1.0, 0.6, 0.2))
 
 	if world.need_find_max: draw_find_max(p)
 

@@ -3,6 +3,8 @@ extends Control
 const Hero = preload("res://Scripts/hero_draw.gd")
 const Gun = preload("res://Scripts/gun_draw.gd")
 const Sfx = preload("res://Scripts/sfx.gd")
+const Cars = preload("res://Scripts/cars.gd")
+const Quests = preload("res://Scripts/quests.gd")
 const Loc = preload("res://Scripts/loc.gd")
 const SettingsPanel = preload("res://Scripts/settings_panel.gd")
 var current_tab = "lobby"
@@ -21,8 +23,11 @@ var owned_weapons = {"pistol": true}
 var selected_gun = "pistol"
 var weapon_shop = [["pistol", 0], ["knuckles", 250], ["bat", 400], ["knife", 550], ["uzi", 1100], ["shotgun", 1800], ["ak47", 2800]]
 
-var car_level = 0
-var car_prices = {1: 450, 2: 850, 3: 1400, 4: 2200, 5: 3500}
+var cars = {} # куплені машини та їхня прокачка
+var car_id = "zhuk"
+var view_car = 0 # яку машину показує гараж
+var quests = {}
+var race_best = 0.0
 
 # Декор для бази у Звягелі!
 var owned_decor = {"plant": false, "neon": false, "statue": false, "aquarium": false, "chandelier": false}
@@ -56,7 +61,7 @@ var endings_lbl: Label = null
 var money_lbl: Label = null
 var tab_btns = {}
 
-const MENU_KEYS = ["upgrades_lvl", "car_level", "owned_decor", "skin_idx", "mustache_idx", "glasses_idx", "chain_idx", "hoodie_idx", "pants_idx", "hair_idx", "hat_idx", "owned_hoodies", "owned_hats", "owned_glasses", "owned_chains"]
+const MENU_KEYS = ["upgrades_lvl", "cars", "car_id", "quests", "race_best", "owned_decor", "skin_idx", "mustache_idx", "glasses_idx", "chain_idx", "hoodie_idx", "pants_idx", "hair_idx", "hat_idx", "owned_hoodies", "owned_hats", "owned_glasses", "owned_chains"]
 
 func load_menu():
 	var g = get_node_or_null("/root/Global")
@@ -64,6 +69,11 @@ func load_menu():
 	g.load_game()
 	for key in MENU_KEYS:
 		if g.menu_data.has(key): set(key, g.menu_data[key])
+	if cars.is_empty(): cars = Cars.from_old_level(int(g.menu_data.get("car_level", 0)))
+	if not cars.has(car_id): car_id = "zhuk"
+	if not cars.has("zhuk"): cars["zhuk"] = Cars.new_conf()
+	view_car = Cars.index(car_id)
+	quests = Quests.ready(quests)
 	money = g.money
 	owned_weapons = {}
 	for w in g.owned_weapons: owned_weapons[w] = true
@@ -96,6 +106,7 @@ const SHOTS = {
 	"locker": [Vector2(0, -75), Vector2(500, 350), 1.7],
 	"weapons": [Vector2(0, -70), Vector2(500, 370), 1.35],
 	"garage": [Vector2(530, -40), Vector2(505, 390), 1.25],
+	"contracts": [Vector2(-10, -60), Vector2(450, 395), 1.0],
 	"decor": [Vector2(95, -120), Vector2(500, 350), 0.86],
 	"upgrades": [Vector2(0, -70), Vector2(500, 370), 1.35],
 	"settings": [Vector2(-10, -60), Vector2(450, 395), 1.0]
@@ -191,13 +202,13 @@ func _ready():
 	name_lbl = make_label(Vector2(38, 76), Vector2(420, 26), 17, AMBER)
 	money_lbl = make_label(Vector2(916, 25), Vector2(196, 40), 26, CASH, HORIZONTAL_ALIGNMENT_RIGHT)
 
-	var tabs = ["lobby", "locker", "weapons", "garage", "decor", "upgrades", "settings"]
+	var tabs = ["lobby", "contracts", "garage", "weapons", "upgrades", "locker", "decor", "settings"]
 	for i in range(tabs.size()):
 		var t = tabs[i]
-		tab_btns[t] = nav_button(136 + i * 50, func(): switch_tab(t))
+		tab_btns[t] = nav_button(136 + i * 45, func(): switch_tab(t))
 	# У браузері quit() лише зупиняє гру
 	if not OS.has_feature("web"):
-		quit_btn = nav_button(136 + tabs.size() * 50 + 22, func(): get_tree().quit())
+		quit_btn = nav_button(136 + tabs.size() * 45 + 16, func(): get_tree().quit())
 
 	tab_container = Control.new()
 	tab_container.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -246,7 +257,7 @@ func nav_button(y: float, cb: Callable) -> Button:
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.clip_text = true
 	b.position = Vector2(34, y)
-	b.size = Vector2(226, 43)
+	b.size = Vector2(226, 39)
 	b.pressed.connect(cb)
 	wire_sound(b)
 	add_child(b)
@@ -315,7 +326,15 @@ func spawn_gold_splash():
 
 func _on_play():
 	save_menu()
-	get_tree().change_scene_to_file("res://Scenes/world.tscn")
+	var g = get_node("/root/Global")
+	g.race_mode = false
+	g.on_foot = false
+	get_tree().change_scene_to_file("res://Scenes/drive.tscn" if g.settings["bike"] else "res://Scenes/world.tscn")
+
+func start_race():
+	save_menu()
+	get_node("/root/Global").race_mode = true
+	get_tree().change_scene_to_file("res://Scenes/drive.tscn")
 
 func move_camera(part: float):
 	var shot = SHOTS[current_tab]
@@ -353,7 +372,7 @@ func _process(delta):
 	preview_node.queue_redraw()
 	live_node.queue_redraw()
 	rain_node.queue_redraw()
-	var key = "%d %d %.3f %s" % [money, car_level, vault_open_progress, owned_decor]
+	var key = "%d %d %.3f %s %s" % [money, view_car, vault_open_progress, owned_decor, cars]
 	if key != scene_key:
 		scene_key = key
 		bg_node.queue_redraw()
@@ -419,7 +438,8 @@ func _on_bg_draw():
 	draw_puddles(gold)
 	draw_gold(gold)
 	draw_decor(gold)
-	draw_car(gold)
+	var shown = Cars.LIST[view_car]["id"]
+	Cars.side(bg_node, Vector2(395, -2), shown, cars.get(shown, {}))
 
 func _on_live_draw():
 	var gold = Color(1.0, 0.82, 0.24)
@@ -620,50 +640,6 @@ func draw_decor(gold: Color):
 			var drop = at + Vector2(-32 + i * 16, 22 + 17.0 * sin((i + 0.5) / 5.0 * PI))
 			bg_node.draw_colored_polygon(PackedVector2Array([drop, drop + Vector2(4, 7), drop + Vector2(0, 14), drop + Vector2(-4, 7)]), Color(0.8, 0.95, 1.0, 0.85))
 
-func draw_car(gold: Color):
-	var o = Vector2(395, -2)
-	var body = [Color(0.43, 0.25, 0.16), Color(0.12, 0.13, 0.17), Color(0.12, 0.13, 0.17), Color(0.62, 0.07, 0.12), Color(0.1, 0.16, 0.3), gold][clampi(car_level, 0, 5)]
-	ellipse(o + Vector2(142, 6), Vector2(158, 11), Color(0, 0, 0, 0.5))
-	if car_level >= 4:
-		for i in range(4): ellipse(o + Vector2(142, 6), Vector2(140 + i * 12, 7 + i * 4), Color(0.2, 0.9, 1.0, 0.13))
-	if car_level >= 3:
-		bg_node.draw_line(o + Vector2(20, -52), o + Vector2(16, -70), INK, 5.0)
-		Gun.part(bg_node, o.x - 6, o.y - 75, 46, 6, INK if car_level < 5 else gold.darkened(0.2))
-	var hull = PackedVector2Array([Vector2(0, -14), Vector2(1, -44), Vector2(12, -52), Vector2(62, -56), Vector2(100, -86), Vector2(172, -86), Vector2(212, -56), Vector2(266, -46), Vector2(284, -34), Vector2(286, -14)])
-	for i in range(hull.size()): hull[i] += o
-	Gun.shape(bg_node, hull, body)
-	bg_node.draw_polyline(hull + PackedVector2Array([hull[0]]), INK, 2.6)
-	var glass = Color(0.09, 0.13, 0.19) if car_level >= 3 else Color(0.35, 0.47, 0.55)
-	for win in [[Vector2(74, -57), Vector2(103, -81), Vector2(134, -81), Vector2(134, -57)], [Vector2(140, -57), Vector2(140, -81), Vector2(169, -81), Vector2(199, -57)]]:
-		var pts = PackedVector2Array(win)
-		for i in range(4): pts[i] += o
-		Gun.shape(bg_node, pts, glass)
-		bg_node.draw_line(pts[0] + Vector2(16, -3), pts[1] + Vector2(12, 3), Color(1, 1, 1, 0.25), 3.0)
-	bg_node.draw_line(o + Vector2(14, -48), o + Vector2(262, -44), body.lightened(0.35), 2.2)
-	bg_node.draw_line(o + Vector2(3, -22), o + Vector2(284, -22), body.darkened(0.35), 3.0)
-	for x in [72, 137, 203]: bg_node.draw_line(o + Vector2(x, -55), o + Vector2(x, -18), body.darkened(0.45), 1.6)
-	for x in [118, 180]: Gun.part(bg_node, o.x + x, o.y - 45, 12, 2.6, Color(0.7, 0.73, 0.8))
-	Gun.part(bg_node, o.x + 204, o.y - 63, 9, 7, body.darkened(0.2))
-	bg_node.draw_rect(Rect2(o + Vector2(1, -42), Vector2(8, 11)), Color(1.0, 0.16, 0.14))
-	var beam = Color(0.75, 0.93, 1.0) if car_level >= 4 else Color(1.0, 0.88, 0.6)
-	if car_level > 0:
-		bg_node.draw_colored_polygon(PackedVector2Array([o + Vector2(284, -38), o + Vector2(284, -30), o + Vector2(440, 26), o + Vector2(440, -52)]), Color(beam, 0.1))
-	Gun.part(bg_node, o.x + 271, o.y - 39, 12, 8, beam if car_level > 0 else Color(0.5, 0.48, 0.42))
-	Gun.part(bg_node, o.x + 246, o.y - 17, 42, 6, Color(0.17, 0.18, 0.22))
-	if car_level == 0: # іржа й латки
-		for r in [[36, -36, 13], [92, -30, 9], [156, -28, 14], [232, -40, 11]]: ellipse(o + Vector2(r[0], r[1]), Vector2(r[2], r[2] * 0.55), Color(0.6, 0.31, 0.12))
-		bg_node.draw_line(o + Vector2(148, -78), o + Vector2(162, -62), Color(0.9, 0.95, 1.0, 0.7), 1.4)
-	elif car_level >= 3:
-		for y in [-37, -31]: bg_node.draw_line(o + Vector2(10, y), o + Vector2(266, y + 2), Color(0.95, 0.95, 0.97) if car_level < 5 else INK, 2.4)
-	var rim = Color(0.36, 0.36, 0.4) if car_level < 2 else (gold if car_level == 5 else Color(0.8, 0.84, 0.92))
-	for x in [58, 228]:
-		var c = o + Vector2(x, -14)
-		bg_node.draw_circle(c, 25, INK)
-		bg_node.draw_circle(c, 21, Color(0.13, 0.13, 0.15))
-		bg_node.draw_circle(c, 14, rim.darkened(0.5))
-		for i in range(5): bg_node.draw_line(c, c + Vector2.from_angle(i * TAU / 5.0 + 0.3) * 13.5, rim, 4.0)
-		bg_node.draw_arc(c, 14, 0, TAU, 24, rim, 2.4)
-		bg_node.draw_circle(c, 3.6, rim.lightened(0.3))
 
 func _on_preview_draw():
 	var look = Hero.make_look({
@@ -726,6 +702,7 @@ func panel_rect() -> Rect2:
 func switch_tab(tab_name: String):
 	update_endings_label()
 	current_tab = tab_name
+	if tab_name != "garage": view_car = Cars.index(car_id)
 	for child in tab_container.get_children():
 		child.queue_free()
 	money_lbl.text = "$" + str(money)
@@ -783,20 +760,9 @@ func switch_tab(tab_name: String):
 						var state = Loc.t("equipped") if held else (Loc.t("owned") if own else "$%d" % cost)
 						say(c, Vector2(104, 73), state.strip_edges(), 12, AMBER if held else (ICE if own else price_color(cost)), 78, HORIZONTAL_ALIGNMENT_RIGHT))
 		"garage":
-			add_info(Rect2(x, y, 384, 92), func(c):
-				say(c, Vector2(16, 28), Loc.t("car") + "%d/5" % car_level, 14, ICE, 350)
-				say(c, Vector2(16, 54), Loc.t("car%d" % car_level), 19, Color.WHITE, 352)
-				draw_pips(c, Vector2(16, 70), car_level, 5, 352.0))
-			var next = car_level + 1
-			if car_level < 5:
-				add_card(Rect2(x, y + 104, 384, 70), func():
-					if money >= car_prices[next]: money -= car_prices[next]; car_level = next; spawn_gold_splash()
-					else: deny()
-					, false, func(c):
-						say(c, Vector2(16, 29), Loc.t("car%d" % next), 15, Color.WHITE, 350)
-						say(c, Vector2(16, 54), Loc.t("car_up") + str(car_prices[next]), 15, price_color(car_prices[next]), 350))
-			else:
-				add_info(Rect2(x, y + 104, 384, 56), func(c): say(c, Vector2(16, 35), Loc.t("car_max"), 16, AMBER, 352))
+			fill_garage(x, y)
+		"contracts":
+			fill_contracts(x, y)
 		"decor":
 			for i in range(decor_list.size()):
 				var id = decor_list[i][0]
@@ -835,6 +801,86 @@ func switch_tab(tab_name: String):
 			panel.lang_changed.connect(func(): switch_tab("settings"))
 			tab_container.add_child(panel)
 			add_reset_btn()
+
+func browse_car(step: int):
+	view_car = posmod(view_car + step, Cars.LIST.size())
+	# Куплена машина вибирається одразу
+	if cars.has(Cars.LIST[view_car]["id"]): car_id = Cars.LIST[view_car]["id"]
+
+func fill_garage(x: float, y: float):
+	var id: String = Cars.LIST[view_car]["id"]
+	var own = cars.has(id)
+	var part_lvl = cars.get(id, Cars.new_conf())
+	for step in [-1, 1]:
+		add_card(Rect2(x if step < 0 else x + 340, y, 44, 40), browse_car.bind(step), false, func(c):
+			say(c, Vector2(2, 28), "<" if step < 0 else ">", 20, AMBER, 42, HORIZONTAL_ALIGNMENT_CENTER))
+	add_info(Rect2(x + 50, y, 284, 40), func(c):
+		say(c, Vector2(14, 27), Cars.car_name(id), 18, Color.WHITE, 196)
+		say(c, Vector2(214, 27), "%d/%d" % [view_car + 1, Cars.LIST.size()], 13, ICE, 58, HORIZONTAL_ALIGNMENT_RIGHT))
+	# Смужки: яскрава - зараз, бліда - після повної прокачки
+	var full = Cars.new_conf()
+	for p in Cars.PARTS: full[p] = Cars.MAX_LVL
+	var now = Cars.stats(id, part_lvl)
+	var best = Cars.stats(id, full)
+	add_info(Rect2(x, y + 46, 384, 86), func(c):
+		var row = 0
+		for s in [["speed", 1530.0], ["accel", 1050.0], ["grip", 665.0], ["hp", 400.0]]:
+			var top = 19 + row * 19
+			say(c, Vector2(14, top + 3), Loc.t("s_" + s[0]), 12, Color(0.8, 0.83, 0.9), 116)
+			c.draw_rect(Rect2(136, top - 7, 234, 9), Color(0.2, 0.21, 0.27))
+			c.draw_rect(Rect2(136, top - 7, 234 * minf(1.0, best[s[0]] / s[1]), 9), Color(AMBER, 0.28))
+			c.draw_rect(Rect2(136, top - 7, 234 * minf(1.0, now[s[0]] / s[1]), 9), AMBER)
+			row += 1)
+	if own:
+		for i in range(Cars.PARTS.size()):
+			var part = Cars.PARTS[i]
+			var lvl = part_lvl[part]
+			var cost = Cars.part_price(id, lvl)
+			add_card(Rect2(x + (i % 2) * 195, y + 138 + int(i / 2.0) * 52, 189, 47), func():
+				if lvl >= Cars.MAX_LVL: return
+				if money >= cost: money -= cost; cars[id][part] += 1; get_tree().call_group("sfx", "play", "ding")
+				else: deny()
+				, lvl >= Cars.MAX_LVL, func(c):
+					say(c, Vector2(12, 19), Loc.t("c_" + part), 13, Color.WHITE, 168)
+					draw_pips(c, Vector2(12, 29), lvl, Cars.MAX_LVL, 88.0)
+					say(c, Vector2(106, 39), Loc.t("max").strip_edges() if lvl >= Cars.MAX_LVL else "$%d" % cost, 13, AMBER if lvl >= Cars.MAX_LVL else price_color(cost), 74, HORIZONTAL_ALIGNMENT_RIGHT))
+	else:
+		var price: int = Cars.LIST[view_car]["price"]
+		add_card(Rect2(x, y + 138, 384, 150), func():
+			if money >= price: money -= price; cars[id] = Cars.new_conf(); car_id = id; spawn_gold_splash()
+			else: deny()
+			, false, func(c):
+				say(c, Vector2(12, 66), Loc.t("buy_car"), 22, Color.WHITE, 360, HORIZONTAL_ALIGNMENT_CENTER)
+				say(c, Vector2(12, 106), "$%d" % price, 30, price_color(price), 360, HORIZONTAL_ALIGNMENT_CENTER))
+	if own:
+		add_card(Rect2(x, y + 296, 189, 46), func(): cars[id]["paint"] = (cars[id]["paint"] + 1) % Cars.PAINTS.size(), false, func(c):
+			say(c, Vector2(12, 29), Loc.t("paint"), 14, Color.WHITE, 128)
+			c.draw_circle(Vector2(166, 23), 12, Color.WHITE)
+			c.draw_circle(Vector2(166, 23), 10, Cars.paint(id, part_lvl)))
+	add_race_button(Rect2(x + 195 if own else x, y + 296, 189 if own else 384, 46))
+
+func add_race_button(r: Rect2):
+	var b = add_btn(Loc.t("race"), r.position.x, r.position.y, r.size.x, start_race, false)
+	b.size.y = r.size.y
+	b.add_theme_stylebox_override("normal", slab(Color(0.55, 0.3, 0.03, 0.97), AMBER))
+	b.tooltip_text = Loc.t("race_tip")
+
+func fill_contracts(x: float, y: float):
+	for i in range(3):
+		var q = quests["list"][i]
+		var ready = q["have"] >= q["goal"]
+		add_card(Rect2(x, y + i * 88, 384, 80), func():
+			var pay = Quests.claim(quests, i)
+			if pay > 0: money += pay; spawn_gold_splash()
+			, ready, func(c):
+				say(c, Vector2(16, 26), Loc.t("q_" + q["kind"]) % int(q["goal"]), 15, Color.WHITE, 352)
+				c.draw_rect(Rect2(16, 38, 352, 8), Color(0.23, 0.24, 0.31))
+				c.draw_rect(Rect2(16, 38, 352.0 * q["have"] / q["goal"], 8), CASH if ready else AMBER)
+				say(c, Vector2(16, 67), Loc.t("claim") if ready else "%d / %d" % [int(q["have"]), int(q["goal"])], 14, CASH if ready else Color(0.75, 0.78, 0.86), 230)
+				say(c, Vector2(250, 67), "$%d" % int(q["pay"]), 17, CASH, 118, HORIZONTAL_ALIGNMENT_RIGHT))
+	add_info(Rect2(x, y + 268, 384, 74), func(c):
+		say(c, Vector2(16, 30), Loc.t("q_done") % int(quests["done"]), 15, Color.WHITE, 352)
+		say(c, Vector2(16, 56), "%s: %.1f" % [Loc.t("race_rec"), float(race_best)], 14, AMBER, 352))
 
 func price_color(cost: int) -> Color:
 	return CASH if money >= cost else Color(1.0, 0.45, 0.42)

@@ -4,6 +4,10 @@ const SPEED = 310.0
 const BLOCK_SPEED = 145.0
 const Hero = preload("res://Scripts/hero_draw.gd")
 const Gun = preload("res://Scripts/gun_draw.gd")
+const Quests = preload("res://Scripts/quests.gd")
+const STREAK_TIME = 4.0
+var streak = 0 # вбивства поспіль
+var streak_timer = 0.0
 const BULLET_SCENE = preload("res://Scenes/bullet.tscn")
 const LOOT_SCENE = preload("res://Scenes/loot.tscn")
 
@@ -108,6 +112,15 @@ func with_crit(dmg: int) -> int:
 	return dmg * 2 if randf() < 0.07 * bonus("crit") else dmg
 
 func on_enemy_killed():
+	var g = get_node_or_null("/root/Global")
+	streak = streak + 1 if streak_timer > 0.0 else 1
+	streak_timer = STREAK_TIME
+	Quests.add(g, "kill")
+	if streak == 3: Quests.add(g, "streak")
+	if streak >= 2:
+		var pay = 2 * mini(streak, 6)
+		money += pay
+		get_tree().call_group("fx", "number", global_position, "x%d  +$%d" % [streak, pay], Color(1.0, 0.65, 0.2))
 	if upgrade("vampire") > 0 and hp > 0:
 		hp = min(max_hp, hp + 8)
 
@@ -168,6 +181,7 @@ func _unhandled_key_input(event):
 		save_loadout_to_global()
 
 func _physics_process(delta):
+	streak_timer = maxf(0.0, streak_timer - delta)
 	if hp <= 0: return
 	if shield_timer > 0: shield_timer -= delta
 	if shoot_cooldown > 0: shoot_cooldown -= delta

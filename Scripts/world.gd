@@ -11,13 +11,12 @@ var total_enemies = 0
 var finale_triggered = false
 var start_grace_timer = 0.5
 
-var is_arriving = true
-var bike_pos = Vector2(-1080, 485)
-var bike_vel = Vector2.ZERO
-var bike_face = 1.0
-var bike_phase = 0.0
-var manual_bike = true
-const BIKE_SPEED = 430.0
+# Машина Давіда біля будинку: у багажнику патрони й аптечка
+const CAR_SPOT = Vector2(-505, 130)
+var has_car = true
+var trunk_used = false
+var car_id = "zhuk"
+var car_conf = {}
 
 var win_panel: PanelContainer
 var death_panel: PanelContainer
@@ -41,6 +40,8 @@ const Hero = preload("res://Scripts/hero_draw.gd")
 const Gun = preload("res://Scripts/gun_draw.gd")
 const WALL_LAYER = 2 # окремий шар стін, зачинених дверей і колон: гранати й вибухи крізь них не проходять
 const Levels = preload("res://Scripts/levels.gd")
+const Cars = preload("res://Scripts/cars.gd")
+const Quests = preload("res://Scripts/quests.gd")
 var theme_info = {}
 var nav: AStarGrid2D
 var walls = []
@@ -71,7 +72,11 @@ func _ready():
 	if g:
 		if g.has_method("load_game"): g.load_game()
 		current_level = g.current_level
+		has_car = not g.on_foot
+		car_id = str(g.menu_data.get("car_id", "zhuk"))
+		car_conf = g.menu_data.get("cars", {}).get(car_id, {})
 	theme_info = Levels.info(current_level)
+	if has_car: add_car_body()
 	build_detailed_house_level()
 	var map = MAP_SCRIPT.new()
 	map.world = self
@@ -79,17 +84,16 @@ func _ready():
 	spawn_level_enemies()
 	spawn_map_pickups()
 	if has_node("Player"):
-		$Player.visible = false
-		$Player.set_physics_process(false)
-		$Player.global_position = bike_pos
+		$Player.global_position = Vector2(-425, 40)
 		if g:
 			if $Player.get("money") != null: $Player.money = g.money
 			if $Player.has_method("apply_saved_loadout"): $Player.apply_saved_loadout()
-	if g: manual_bike = g.settings["bike"]
+
 	if g and g.max_saved_with_us and current_level >= 13:
 		max_companion = MAX_SCRIPT.new()
 		max_companion.world = self
 		add_child(max_companion)
+		max_companion.start_at(Vector2(-440, 90))
 	if current_level == 5:
 		crying_max = MAX_SCRIPT.new()
 		crying_max.world = self
@@ -128,15 +132,37 @@ func _unhandled_input(event):
 			get_tree().reload_current_scene()
 			return
 		if get_tree().paused: return
-		if is_arriving:
-			if manual_bike and event.physical_keycode == KEY_E: get_off_bike()
-			return
+
 		if level_finished or is_dead or finale_triggered:
 			return
 		if event.physical_keycode == KEY_G and flashbang_ammo > 0 and has_node("Player"):
 			throw_flashbang()
 		elif event.physical_keycode in [KEY_E, KEY_F] and has_node("Player"):
-			kick_nearest_door()
+			if near_trunk(): open_trunk()
+			else: kick_nearest_door()
+
+func add_car_body():
+	var body = StaticBody2D.new()
+	body.position = CAR_SPOT
+	var col = CollisionShape2D.new()
+	var shape = RectangleShape2D.new()
+	var half = Cars.half_size(car_id)
+	shape.size = Vector2(half.y, half.x) * 2.0
+	col.shape = shape
+	body.add_child(col)
+	add_child(body)
+
+func near_trunk() -> bool:
+	return has_car and not trunk_used and has_node("Player") and $Player.global_position.distance_to(CAR_SPOT) < 125.0
+
+# Один раз за рівень: патрони, аптечка й граната
+func open_trunk():
+	trunk_used = true
+	$Player.pickup_loot("ammo", 1)
+	$Player.hp = mini($Player.max_hp, $Player.hp + 50)
+	flashbang_ammo += 1
+	get_tree().call_group("sfx", "play", "ding")
+	get_tree().call_group("fx", "number", $Player.global_position, Loc.t("trunk_done"), Color(0.4, 1.0, 0.5))
 
 func throw_flashbang():
 	flashbang_ammo -= 1
@@ -470,6 +496,7 @@ func build_nav():
 	var solids = walls.duplicate()
 	for f in furniture:
 		if f["kind"] != "rug": solids.append(f["rect"])
+	if has_car: solids.append(Rect2(CAR_SPOT - Vector2(32, 72), Vector2(64, 144)))
 	for s in solids:
 		# Запас під розмір тіла ворога
 		var big: Rect2 = s.grow_individual(13, 24, 13, 16)
@@ -608,40 +635,6 @@ func get_player_hp() -> int:
 	for prop in ["hp", "health", "current_hp", "player_hp"]:
 		if p.get(prop) != null: return int(p.get(prop))
 	return 100
-# Гравець сам кермує велосипедом (або їде автоматично, якщо так вибрано в опціях)
-func ride_bike(delta: float):
-	var front = -340.0 if current_level == 15 else -280.0 # стіна будинку
-	var stop = Vector2(front - 65.0, 0)
-	if manual_bike:
-		var dir = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
-		if dir == Vector2.ZERO:
-			dir = Vector2(
-				int(Input.is_physical_key_pressed(KEY_D)) - int(Input.is_physical_key_pressed(KEY_A)),
-				int(Input.is_physical_key_pressed(KEY_S)) - int(Input.is_physical_key_pressed(KEY_W))).normalized()
-		bike_vel = bike_vel.lerp(dir * BIKE_SPEED, minf(1.0, delta * (3.5 if dir != Vector2.ZERO else 2.0)))
-		bike_pos += bike_vel * delta
-		for t in trees:
-			if bike_pos.distance_to(t) < 44.0: bike_pos = t + t.direction_to(bike_pos) * 44.0
-		bike_pos = bike_pos.clamp(Vector2(-1350, -620), Vector2(front - 45.0, 620))
-	else:
-		var goal = Vector2(-505, 485) if bike_pos.x < -510 else (Vector2(-505, 0) if bike_pos.y > 5 else stop)
-		var before = bike_pos
-		bike_pos = bike_pos.move_toward(goal, delta * BIKE_SPEED)
-		bike_vel = (bike_pos - before) / maxf(delta, 0.001)
-	bike_phase += bike_vel.length() * delta * 0.045
-	if absf(bike_vel.x) > 15.0: bike_face = signf(bike_vel.x)
-	if has_node("Player"): $Player.global_position = bike_pos
-	if max_companion: max_companion.start_at(bike_pos + Vector2(-24.0 * bike_face, -24))
-	if bike_pos.distance_to(stop) < 26.0: get_off_bike()
-
-func get_off_bike():
-	is_arriving = false
-	bike_vel = Vector2.ZERO
-	if max_companion: max_companion.start_at(bike_pos + Vector2(-30.0 * bike_face, 0))
-	if has_node("Player"):
-		$Player.global_position = bike_pos + Vector2(30, 0)
-		$Player.visible = true
-		$Player.set_physics_process(true)
 
 func _process(delta):
 	if get_tree().paused: return # раніше гранати й двері рухались навіть на паузі
@@ -662,11 +655,6 @@ func _process(delta):
 		if fb["timer"] <= 0.0:
 			explode_flashbang(fb["pos"])
 			flashbangs.remove_at(i)
-	if is_arriving:
-		ride_bike(delta)
-		update_hud_text()
-		queue_redraw()
-		return
 	if start_grace_timer > 0.0:
 		start_grace_timer -= delta
 
@@ -751,6 +739,7 @@ func trigger_level_win():
 		if has_node("Player"):
 			if $Player.get("money") != null: g.money = $Player.money
 			if $Player.has_method("save_loadout_to_global"): $Player.save_loadout_to_global()
+		Quests.add(g, "level")
 		g.current_level = min(15, current_level + 1)
 		g.max_level = max(g.max_level, g.current_level)
 		if g.has_method("save_game"): g.save_game()
@@ -794,7 +783,7 @@ func _draw():
 		draw_line(p1 + along * 8, p1 + along * (d["length"] * 0.45), Color(0.52, 0.28, 0.11), 3.5)
 		draw_line(p1 + along * (d["length"] * 0.55), p2 - along * 14, Color(0.52, 0.28, 0.11), 3.5)
 		draw_circle(p2 - along * 8, 3.5, Color(1.0, 0.82, 0.3))
-	draw_david_bicycle(bike_pos, 0.0, is_arriving)
+	if has_car: draw_parked_car()
 	for f in frags:
 		var landed = f["time"] >= 0.6
 		var blink = fmod(f["time"], 0.2) < 0.1
@@ -819,52 +808,14 @@ func draw_grenade(kind: String, pos: Vector2, height: float, spin: float, lit: b
 	Gun.grenade(self, kind, lit)
 	draw_set_transform(Vector2.ZERO)
 
-func draw_david_bicycle(pos: Vector2, ang: float, with_rider: bool):
-	var g = get_node_or_null("/root/Global")
-	var black = Color(0.05, 0.05, 0.08)
-	var frame_col = Color(0.90, 0.16, 0.22)
-	var chrome = Color(0.88, 0.92, 0.98)
-	var look = Hero.make_look(g.menu_data if g else {})
-	var skin = look["skin"]
-	var hoodie = look["body"]
-	var pants = look["pants"]
-	var pedal_phase = bike_phase if with_rider else 0.0
-	var bounce = sin(pedal_phase * 2.0) * 1.2 if with_rider else 0.0
-	draw_set_transform(pos, ang, Vector2(bike_face, 1.0))
-	draw_rect(Rect2(-42, 14, 84, 6), Color(0, 0, 0, 0.45))
-	if max_companion: # багажник для Макса
-		draw_line(Vector2(-36, -10), Vector2(-12, -10), chrome, 4.0)
-	for wx in [-26, 26]:
-		draw_circle(Vector2(wx, 4), 14, black)
-		draw_circle(Vector2(wx, 4), 10, Color(0.24, 0.26, 0.30))
-		draw_circle(Vector2(wx, 4), 4, chrome)
-		for sp in range(4):
-			var sa = pedal_phase + sp * (PI * 0.25)
-			draw_line(Vector2(wx, 4) - Vector2.from_angle(sa) * 9, Vector2(wx, 4) + Vector2.from_angle(sa) * 9, Color(0.65, 0.7, 0.78), 1.2)
-	draw_line(Vector2(-26, 4), Vector2(-3, 4), frame_col, 4.0)
-	draw_line(Vector2(-26, 4), Vector2(-11, -13), frame_col, 4.0)
-	draw_line(Vector2(-11, -13), Vector2(15, -13), frame_col, 4.0)
-	draw_line(Vector2(-3, 4), Vector2(-11, -13), frame_col, 4.0)
-	draw_line(Vector2(-3, 4), Vector2(15, -13), frame_col, 4.0)
-	draw_line(Vector2(15, -13), Vector2(26, 4), chrome, 4.0)
-	draw_line(Vector2(13, -19), Vector2(19, -19), black, 4.0)
-	draw_circle(Vector2(21, -13), 3.0, Color(1.0, 0.92, 0.35))
-	draw_rect(Rect2(-17, -17, 11, 4), black)
-	if with_rider:
-		var foot_off = Vector2(cos(pedal_phase) * 7.0, sin(pedal_phase) * 6.0)
-		var back_foot = -foot_off
-		draw_line(Vector2(-11, -15 + bounce), Vector2(-3, 4) + back_foot, pants.darkened(0.25), 5.0)
-		draw_rect(Rect2(-7 + back_foot.x, 2 + back_foot.y, 9, 4), Color(0.75, 0.75, 0.78))
-		var torso = PackedVector2Array([Vector2(-18, -15 + bounce), Vector2(-4, -15 + bounce), Vector2(1, -34 + bounce), Vector2(-14, -35 + bounce)])
-		draw_colored_polygon(torso, hoodie)
-		draw_polyline(torso + PackedVector2Array([Vector2(-18, -15 + bounce)]), black, 1.8)
-		Hero.head(self, Vector2(-4, -44 + bounce), look, 1.0)
-		draw_line(Vector2(-4, -30 + bounce), Vector2(15, -19), hoodie, 5.5)
-		draw_circle(Vector2(15, -19), 3.5, skin)
-		draw_line(Vector2(-11, -15 + bounce), Vector2(-3, 4) + foot_off, pants, 5.5)
-		draw_rect(Rect2(-7 + foot_off.x, 2 + foot_off.y, 10, 4.5), Color.WHITE)
-		draw_rect(Rect2(-7 + foot_off.x, 2 + foot_off.y, 10, 4.5), black, false, 1.2)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+func draw_parked_car():
+	draw_set_transform(CAR_SPOT + Vector2(7, 9), -PI * 0.5)
+	draw_rect(Rect2(-68, -28, 136, 56), Color(0, 0, 0, 0.35))
+	draw_set_transform(CAR_SPOT, -PI * 0.5)
+	Cars.top(self, car_id, Cars.paint(car_id, car_conf), car_conf)
+	if not trunk_used:
+		draw_arc(Vector2(-58, 0), 24, 0, TAU, 24, Color(0.4, 1.0, 0.5, 0.45 + 0.3 * sin(Time.get_ticks_msec() * 0.005)), 3.0)
+	draw_set_transform(Vector2.ZERO)
 
 func style_hud():
 	if has_node("HUD"):

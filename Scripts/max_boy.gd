@@ -23,7 +23,7 @@ func start_at(pos: Vector2):
 
 func _process(delta):
 	time += delta
-	if not crying and not world.finale_triggered and not world.is_arriving and not get_tree().paused:
+	if not crying and not world.finale_triggered and not get_tree().paused:
 		follow(delta)
 	var moved = global_position - last_pos
 	last_pos = global_position

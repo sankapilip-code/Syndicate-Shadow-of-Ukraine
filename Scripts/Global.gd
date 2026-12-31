@@ -22,6 +22,9 @@ var equipped_weapon: String = "pistol"
 var menu_data: Dictionary = {}
 var settings: Dictionary = DEFAULT_SETTINGS.duplicate()
 var fps_label: Label = null
+# Лише на час гри, у збереження не потрапляє
+var race_mode = false # вільна гонка замість шляху до рівня
+var on_foot = false # машину розбито дорогою, на рівень прийшли пішки
 
 func _ready():
 	process_mode = Node.PROCESS_MODE_ALWAYS
