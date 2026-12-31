@@ -250,6 +250,7 @@ func start_reload():
 	var max_m = WEAPON_STATS[current_weapon]["mag"]
 	if get_current_mag() >= max_m or get_current_reserve() <= 0: return
 	reload_timer = reload_time()
+	get_tree().call_group("sfx", "play", "reload")
 
 func finish_reload():
 	if WEAPON_STATS[current_weapon]["type"] != "gun": return
@@ -268,6 +269,8 @@ func try_shoot():
 	var stats = WEAPON_STATS[current_weapon]
 	shoot_cooldown = stats["rate"] * (1.0 - 0.07 * bonus("fire_rate"))
 	set_current_mag(mag - 1)
+	get_tree().call_group("sfx", "play", "shotgun" if current_weapon == "shotgun" else "shot")
+	get_tree().call_group("fx", "shake", 6.0 if current_weapon == "shotgun" else 2.0)
 	recoil_offset = 6.0 if current_weapon == "shotgun" else 3.5
 	
 	var dir = (get_global_mouse_position() - global_position).normalized()
@@ -326,6 +329,9 @@ func take_damage(amount: int, heavy_hit: bool = false):
 	# Бронежилет зменшує вхідний урон на 35%
 	var final_dmg = int(amount * 0.65) if has_armor else amount
 	hp = max(0, hp - max(5, final_dmg))
+	get_tree().call_group("sfx", "play", "hurt")
+	get_tree().call_group("fx", "burst", global_position, Color(0.85, 0.1, 0.15), 8)
+	get_tree().call_group("fx", "shake", 7.0)
 
 func die(_heavy: bool = false):
 	# Захист: якщо старий скрипт викличе die(), знімаємо 25 HP замість миттєвої смерті

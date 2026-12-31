@@ -73,6 +73,7 @@ func _input(event):
 
 func collect():
 	if not player_in_range: return
+	get_tree().call_group("sfx", "play", "coin")
 	if loot_type == "money":
 		player_in_range.money += int(round(amount * (1.0 + 0.1 * player_in_range.bonus("looting"))))
 		var g = get_node_or_null("/root/Global")

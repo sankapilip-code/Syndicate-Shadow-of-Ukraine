@@ -240,6 +240,7 @@ func wall_between(to: Vector2) -> bool:
 func spawn_bullet(dir: Vector2, dmg: int):
 	muzzle_flash = 0.08
 	if wall_between(global_position + dir * 42.0): return
+	get_tree().call_group("sfx", "play", "enemy_shot")
 	var b = BULLET_SCENE.instantiate()
 	b.global_position = global_position + dir * 42.0
 	b.direction = dir.rotated(randf_range(-0.05, 0.05))
@@ -373,6 +374,9 @@ func _on_enemy_draw():
 func take_damage(amount: int):
 	if is_dead: return
 	hp -= amount
+	get_tree().call_group("sfx", "play", "hit")
+	get_tree().call_group("fx", "burst", global_position, Color(0.85, 0.1, 0.15), 6)
+	get_tree().call_group("fx", "number", global_position, str(amount), Color(1.0, 0.85, 0.3))
 	notice_player()
 	if enemy_role == "boss" and hp <= 1:
 		hp = 1
@@ -385,6 +389,8 @@ func take_damage(amount: int):
 func die(_heavy_hit: bool = false):
 	if is_dead: return
 	is_dead = true
+	get_tree().call_group("sfx", "play", "kill")
+	get_tree().call_group("fx", "burst", global_position, Color(0.6, 0.03, 0.08), 18)
 	for p in get_tree().get_nodes_in_group("player"):
 		if p.has_method("on_enemy_killed"): p.on_enemy_killed()
 	var cash = randi_range(2, 5)

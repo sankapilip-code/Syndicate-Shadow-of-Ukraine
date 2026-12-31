@@ -1,0 +1,47 @@
+extends Node2D
+# Іскри, цифри урону та тряска камери
+
+var parts = []
+var texts = []
+var shake_power = 0.0
+
+func _ready():
+	add_to_group("fx")
+	process_mode = Node.PROCESS_MODE_PAUSABLE
+	z_index = 100
+
+func burst(pos: Vector2, col: Color, count: int):
+	for i in range(count):
+		var vel = Vector2.from_angle(randf() * TAU) * randf_range(60.0, 260.0)
+		parts.append({"pos": pos, "vel": vel, "life": randf_range(0.2, 0.5), "col": col, "size": randf_range(1.5, 4.0)})
+
+func number(pos: Vector2, value: String, col: Color):
+	texts.append({"pos": pos + Vector2(randf_range(-14, 14), -34), "text": value, "col": col, "life": 0.7})
+
+func shake(power: float):
+	shake_power = maxf(shake_power, power)
+
+func _process(delta):
+	for i in range(parts.size() - 1, -1, -1):
+		var p = parts[i]
+		p["pos"] += p["vel"] * delta
+		p["vel"] *= 0.9
+		p["life"] -= delta
+		if p["life"] <= 0: parts.remove_at(i)
+	for i in range(texts.size() - 1, -1, -1):
+		texts[i]["pos"].y -= 40.0 * delta
+		texts[i]["life"] -= delta
+		if texts[i]["life"] <= 0: texts.remove_at(i)
+	var cam = get_viewport().get_camera_2d()
+	if cam:
+		shake_power = move_toward(shake_power, 0.0, delta * 30.0)
+		cam.offset = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * shake_power
+	queue_redraw()
+
+func _draw():
+	for p in parts:
+		draw_circle(p["pos"], p["size"], p["col"])
+	var font = ThemeDB.fallback_font
+	for t in texts:
+		draw_string_outline(font, t["pos"], t["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, 17, 5, Color.BLACK)
+		draw_string(font, t["pos"], t["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, 17, t["col"])

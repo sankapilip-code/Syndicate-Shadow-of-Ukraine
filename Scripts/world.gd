@@ -23,6 +23,9 @@ var win_stats_label: Label
 var death_stats_label: Label
 var story_label: Label
 const HUD_SCRIPT = preload("res://Scripts/hud.gd")
+const SFX_SCRIPT = preload("res://Scripts/sfx.gd")
+const FX_SCRIPT = preload("res://Scripts/fx.gd")
+const PAUSE_SCRIPT = preload("res://Scripts/pause.gd")
 var hud: Control = null
 
 const NAV_CELL = 24.0
@@ -71,6 +74,9 @@ func _ready():
 		max_companion.z_index = 58
 		max_companion.draw.connect(_on_max_draw)
 		add_child(max_companion)
+	add_child(SFX_SCRIPT.new())
+	add_child(FX_SCRIPT.new())
+	add_child(PAUSE_SCRIPT.new())
 	style_hud()
 	create_win_menu()
 	create_death_menu()
@@ -537,6 +543,8 @@ func _process(delta):
 
 func explode_flashbang(pos: Vector2):
 	flash_screen_alpha = 0.75
+	get_tree().call_group("sfx", "play", "boom")
+	get_tree().call_group("fx", "shake", 12.0)
 	var space_state = get_world_2d().direct_space_state
 	for en in get_tree().get_nodes_in_group("enemies"):
 		if not is_instance_valid(en): continue
@@ -586,6 +594,7 @@ func trigger_boss_finale(_boss_node = null):
 func trigger_level_win():
 	if level_finished: return
 	level_finished = true
+	get_tree().call_group("sfx", "play", "win")
 	var g = get_node_or_null("/root/Global")
 	if g:
 		if has_node("Player"):
@@ -601,6 +610,7 @@ func trigger_level_win():
 func trigger_death():
 	if is_dead: return
 	is_dead = true
+	get_tree().call_group("sfx", "play", "death")
 	var g = get_node_or_null("/root/Global")
 	if g and has_node("Player") and $Player.get("money") != null:
 		g.money = $Player.money
