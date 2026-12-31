@@ -115,6 +115,7 @@ const SHOTS = {
 var skyline: Array = [] # три шари будинків для ефекту глибини
 var sky_node: Node2D = null
 var rain_node: Node2D = null
+var face_tex: Texture2D = null
 var live_node: Node2D = null # усе, що рухається; решту сцени малюємо лише після змін
 var scene_key = ""
 var coin_tex: Texture2D = null
@@ -177,6 +178,7 @@ func _ready():
 	load_menu()
 	theme = make_theme()
 	coin_tex = make_coin()
+	face_tex = make_coin_face()
 	add_child(Sfx.new())
 	sky_node = layer(_on_sky_draw)
 	for i in range(3): skyline.append(layer(draw_skyline.bind(i)))
@@ -461,8 +463,9 @@ func _on_live_draw():
 	if owned_decor["neon"]: draw_neon()
 	if owned_decor["aquarium"]: draw_fish()
 	for c in coins:
-		live_node.draw_circle(c["pos"], 7, gold.darkened(0.4))
-		live_node.draw_circle(c["pos"], 5.6, gold)
+		# Монета крутиться в польоті
+		var w = 16.0 * (0.3 + 0.7 * absf(cos(clock * 7.0 + c["vel"].x)))
+		live_node.draw_texture_rect(face_tex, Rect2(c["pos"] - Vector2(w * 0.5, 8), Vector2(w, 16)), false)
 
 func draw_neon():
 	var on = 1.0 if fposmod(clock + 2.0, 5.0) > 0.16 else 0.35
@@ -501,39 +504,136 @@ func draw_building(gold: Color):
 	bg_node.draw_rect(Rect2(75, -44, 285, 18), Color(0.12, 0.12, 0.15))
 	bg_node.draw_line(Vector2(348, -296), Vector2(348, -26), Color(0.09, 0.1, 0.12), 9.0)
 	bg_node.draw_line(Vector2(346, -296), Vector2(346, -26), Color(0.32, 0.35, 0.4), 2.5)
+	for y in [-250, -160, -70]: Gun.part(bg_node, 341, y, 14, 5, Color(0.24, 0.26, 0.31))
+	for i in range(46): # вищерблена й закопчена цегла
+		var at = Vector2(82 + (i * 97) % 262, -290 + (i * 61) % 240)
+		bg_node.draw_line(at, at + Vector2(7 + i % 9, 0), Color(0.42, 0.24, 0.21, 0.55) if i % 2 else Color(0.09, 0.05, 0.05, 0.5), 1.4)
+	for path in [[Vector2(84, -262), Vector2(96, -244), Vector2(91, -228), Vector2(104, -212)], [Vector2(326, -92), Vector2(314, -78), Vector2(320, -62), Vector2(309, -46)]]:
+		bg_node.draw_polyline(PackedVector2Array(path), Color(0.06, 0.03, 0.03), 2.2)
+	# Камера спостереження
+	bg_node.draw_line(Vector2(80, -286), Vector2(92, -278), INK, 5.0)
+	Gun.part(bg_node, 88, -284, 24, 11, Color(0.62, 0.65, 0.71))
+	Gun.part(bg_node, 112, -282, 5, 7, Color(0.12, 0.13, 0.17))
+	bg_node.draw_circle(Vector2(93, -276), 1.8, RED)
 	# Сейф
 	var c = Vector2(215, -128)
 	bg_node.draw_circle(c, 91, Color(0.09, 0.09, 0.12))
 	bg_node.draw_circle(c, 80, Color(0.17, 0.12, 0.05))
 	if vault_open_progress > 0.05:
 		bg_node.draw_circle(c, 78, Color(1.0, 0.8, 0.3, 0.3 * vault_open_progress))
-		for shelf in range(3):
-			var sy = c.y - 40 + shelf * 33
-			bg_node.draw_line(Vector2(c.x - 54, sy + 15), Vector2(c.x + 54, sy + 15), Color(0.4, 0.28, 0.08), 3.0)
-			for item in range(4):
-				Gun.part(bg_node, c.x - 49 + item * 26, sy + 2, 20, 11, gold if (shelf + item) % 2 == 0 else Color(0.18, 0.62, 0.3))
-	bg_node.draw_arc(c, 85, 0, TAU, 48, Color(0.42, 0.45, 0.52), 9.0)
-	for i in range(16): bg_node.draw_circle(c + Vector2.from_angle(i * TAU / 16.0) * 85, 2.4, Color(0.16, 0.17, 0.2))
+		draw_treasure(c, gold)
+	# Рама: шліфована сталь, болти й отвори під засуви
+	bg_node.draw_arc(c, 85, 0, TAU, 64, Color(0.36, 0.39, 0.46), 11.0)
+	bg_node.draw_arc(c, 88.5, 0, TAU, 64, Color(0.6, 0.64, 0.72), 2.0)
+	bg_node.draw_arc(c, 80.5, 0, TAU, 64, Color(0.16, 0.17, 0.21), 2.5)
+	bg_node.draw_arc(c, 85, PI * 1.1, PI * 1.6, 24, Color(0.72, 0.76, 0.84, 0.7), 3.0)
+	for i in range(24):
+		var at = c + Vector2.from_angle(i * TAU / 24.0) * 85
+		bg_node.draw_circle(at, 3.0, Color(0.12, 0.13, 0.16))
+		bg_node.draw_circle(at - Vector2(0.6, 0.6), 2.0, Color(0.55, 0.58, 0.66))
+		bg_node.draw_line(at - Vector2(1.4, 0), at + Vector2(1.4, 0), Color(0.16, 0.17, 0.2), 0.8)
 	# Двері відкочуються вбік
 	var door = c - Vector2(vault_open_progress * 118.0, 0)
 	var turn = vault_open_progress * -1.6
 	bg_node.draw_circle(door, 79, Color(0.05, 0.05, 0.07))
 	bg_node.draw_circle(door, 76, Color(0.3, 0.33, 0.39))
+	for i in range(48): # насічка по краю
+		var d = Vector2.from_angle(i * TAU / 48.0 + turn)
+		bg_node.draw_line(door + d * 73, door + d * 78, Color(0.17, 0.19, 0.23), 2.2)
 	bg_node.draw_arc(door, 71, PI * 1.05, PI * 1.7, 24, Color(0.56, 0.6, 0.68), 4.0)
 	bg_node.draw_circle(door, 60, Color(0.22, 0.245, 0.29))
+	for i in range(5): bg_node.draw_arc(door, 56 - i * 7.5, 0, TAU, 48, Color(0.31, 0.34, 0.4, 0.55), 1.2) # коло шліфування
+	for i in range(16):
+		var at = door + Vector2.from_angle(i * TAU / 16.0 + 0.2 + turn) * 66
+		bg_node.draw_circle(at, 2.8, Color(0.1, 0.11, 0.14))
+		bg_node.draw_circle(at - Vector2(0.6, 0.6), 1.8, Color(0.62, 0.66, 0.74))
+	for i in range(9): # подряпини
+		var at = door + Vector2.from_angle(i * 2.1 + turn) * (24 + (i * 13) % 28)
+		bg_node.draw_line(at, at + Vector2(9, -4).rotated(i * 0.7), Color(0.6, 0.65, 0.73, 0.4), 1.0)
 	bg_node.draw_arc(door, 60, 0, TAU, 40, Color(0.11, 0.12, 0.15), 3.0)
 	for i in range(8): # засуви
 		var d = Vector2.from_angle(i * TAU / 8.0 + turn)
 		bg_node.draw_line(door + d * 49, door + d * 72, Color(0.1, 0.11, 0.14), 11.0)
 		bg_node.draw_line(door + d * 50, door + d * 71, Color(0.62, 0.66, 0.73), 7.0)
+		bg_node.draw_line(door + d * 51 + d.orthogonal() * 1.8, door + d * 70 + d.orthogonal() * 1.8, Color(0.88, 0.92, 0.98), 1.6)
+		bg_node.draw_line(door + d * 58 - d.orthogonal() * 3.4, door + d * 58 + d.orthogonal() * 3.4, Color(0.3, 0.32, 0.38), 1.6)
+	for i in range(40): # кодовий диск навколо штурвала
+		var d = Vector2.from_angle(i * TAU / 40.0 + turn * 2.0)
+		bg_node.draw_line(door + d * (17.0 if i % 5 else 15.0), door + d * 20, Color(0.88, 0.9, 0.95), 1.0)
 	for i in range(3): # штурвал
 		var d = Vector2.from_angle(i * PI / 3.0 + turn * 2.0)
 		bg_node.draw_line(door - d * 36, door + d * 36, Color(0.09, 0.07, 0.03), 8.0)
 		bg_node.draw_line(door - d * 35, door + d * 35, gold.darkened(0.12), 4.5)
-		for s in [-1.0, 1.0]: bg_node.draw_circle(door + d * 36 * s, 5.0, gold)
+		bg_node.draw_line(door - d * 33 + d.orthogonal(), door + d * 33 + d.orthogonal(), Color(1.0, 0.95, 0.65, 0.8), 1.2)
+		for s in [-1.0, 1.0]:
+			bg_node.draw_circle(door + d * 36 * s, 6.2, Color(0.09, 0.07, 0.03))
+			bg_node.draw_circle(door + d * 36 * s, 5.0, gold)
+			bg_node.draw_circle(door + d * 36 * s - Vector2(1.5, 1.5), 1.6, Color(1.0, 0.97, 0.75))
 	bg_node.draw_circle(door, 13, Color(0.09, 0.07, 0.03))
 	bg_node.draw_circle(door, 10.5, gold)
 	bg_node.draw_circle(door - Vector2(3, 3), 3.5, Color(1.0, 0.95, 0.7))
+
+func draw_ingot(at: Vector2, w: float, gold: Color):
+	Gun.shape(bg_node, PackedVector2Array([at + Vector2(-w * 0.5, 0), at + Vector2(-w * 0.38, -8), at + Vector2(w * 0.38, -8), at + Vector2(w * 0.5, 0)]), gold.darkened(0.12))
+	bg_node.draw_line(at + Vector2(-w * 0.36, -7), at + Vector2(w * 0.36, -7), Color(1.0, 0.96, 0.7), 1.6)
+	bg_node.draw_rect(Rect2(at + Vector2(-w * 0.2, -5), Vector2(w * 0.4, 2.8)), gold.darkened(0.35), false, 0.8)
+
+func draw_cash(at: Vector2, w: float):
+	Gun.part(bg_node, at.x - w * 0.5, at.y - 7, w, 7, Color(0.17, 0.55, 0.28))
+	bg_node.draw_line(at + Vector2(-w * 0.5, -2), at + Vector2(w * 0.5, -2), Color(0.75, 0.92, 0.75, 0.6), 0.8)
+	bg_node.draw_rect(Rect2(at.x - 3, at.y - 7, 6, 7), Color(0.95, 0.9, 0.72))
+
+func draw_gem(at: Vector2, k: float, col: Color):
+	var pts = PackedVector2Array([at + Vector2(-6, -7) * k, at + Vector2(-3.4, -10) * k, at + Vector2(3.4, -10) * k, at + Vector2(6, -7) * k, at])
+	Gun.shape(bg_node, pts, col)
+	bg_node.draw_colored_polygon(PackedVector2Array([pts[1], pts[2], at + Vector2(1.6, -7) * k, at + Vector2(-1.6, -7) * k]), col.lightened(0.55))
+	bg_node.draw_line(at + Vector2(-1.6, -7) * k, at, col.lightened(0.35), 0.9)
+	bg_node.draw_line(pts[0], pts[3], col.lightened(0.45), 0.9)
+
+func draw_crown(at: Vector2, gold: Color):
+	Gun.shape(bg_node, PackedVector2Array([at + Vector2(-11, 0), at + Vector2(-13, -13), at + Vector2(-6, -7), at + Vector2(0, -16), at + Vector2(6, -7), at + Vector2(13, -13), at + Vector2(11, 0)]), gold)
+	bg_node.draw_line(at + Vector2(-10.5, -2), at + Vector2(10.5, -2), gold.darkened(0.35), 2.2)
+	for i in range(3): bg_node.draw_circle(at + Vector2(-7 + i * 7, -2), 1.7, [RED, ICE, RED][i])
+	for p in [Vector2(-13, -13), Vector2(0, -16), Vector2(13, -13)]: bg_node.draw_circle(at + p, 2.0, Color(1.0, 0.95, 0.7))
+
+# Нутро сейфа: депозитні скриньки, полиці, зливки, гроші, мішок, корона, каміння
+func draw_treasure(c: Vector2, gold: Color):
+	for bx in range(8):
+		for by in range(10):
+			var b = Rect2(c + Vector2(-72 + bx * 18, -70 + by * 14), Vector2(16, 12))
+			if b.get_center().distance_to(c) > 68: continue
+			bg_node.draw_rect(b, Color(0.42, 0.3, 0.13))
+			bg_node.draw_line(b.position, b.position + Vector2(16, 0), Color(0.68, 0.51, 0.24), 1.2)
+			bg_node.draw_rect(b, Color(0.17, 0.11, 0.04), false, 1.0)
+			bg_node.draw_circle(b.get_center() + Vector2(4, 0), 1.3, Color(0.12, 0.08, 0.03))
+			bg_node.draw_rect(Rect2(b.position + Vector2(2.5, 4), Vector2(5, 3)), Color(0.85, 0.75, 0.5, 0.7))
+	for k in range(4): bg_node.draw_circle(c - Vector2(0, 14), 66 - k * 14, Color(1.0, 0.84, 0.42, 0.09))
+	for row in range(3):
+		var y = c.y - 20 + row * 32
+		var half = sqrt(76.0 * 76.0 - pow(y - c.y + 2, 2)) - 1.0
+		bg_node.draw_rect(Rect2(c.x - half, y + 2.5, half * 2, 4), Color(0, 0, 0, 0.4))
+		bg_node.draw_rect(Rect2(c.x - half, y, half * 2, 3.6), Color(0.52, 0.55, 0.62))
+		bg_node.draw_line(Vector2(c.x - half, y + 0.6), Vector2(c.x + half, y + 0.6), Color(0.85, 0.88, 0.95), 1.0)
+	for i in range(3): draw_ingot(c + Vector2(-32 + i * 21, -20), 20, gold)
+	for i in range(2): draw_ingot(c + Vector2(-21.5 + i * 21, -28), 20, gold)
+	draw_crown(c + Vector2(40, -20), gold)
+	for col in range(4):
+		for k in range(3 - col % 2): draw_cash(c + Vector2(-54 + col * 23, 12 - k * 7.6), 21)
+	draw_gem(c + Vector2(38, 12), 1.0, Color(0.2, 0.75, 1.0))
+	draw_gem(c + Vector2(50, 12), 1.0, Color(0.95, 0.15, 0.3))
+	draw_gem(c + Vector2(62, 12), 1.0, Color(0.2, 0.85, 0.4))
+	# Мішок
+	var sack = c + Vector2(-34, 44)
+	bg_node.draw_circle(sack - Vector2(0, 10), 11.5, INK)
+	bg_node.draw_circle(sack - Vector2(0, 10), 10.2, Color(0.72, 0.57, 0.34))
+	Gun.shape(bg_node, PackedVector2Array([sack + Vector2(-6, -26), sack + Vector2(6, -26), sack + Vector2(3, -19), sack + Vector2(-3, -19)]), Color(0.72, 0.57, 0.34))
+	bg_node.draw_line(sack + Vector2(-4, -19.5), sack + Vector2(4, -19.5), Color(0.4, 0.27, 0.12), 2.2)
+	bg_node.draw_string(ThemeDB.fallback_font, sack + Vector2(-8, -5), "$", HORIZONTAL_ALIGNMENT_CENTER, 16, 14, Color(0.25, 0.16, 0.05))
+	for i in range(3): draw_ingot(c + Vector2(-4 + i * 21, 44), 20, gold)
+	for i in range(2): draw_ingot(c + Vector2(6.5 + i * 21, 36), 20, gold)
+	draw_ingot(c + Vector2(17, 28), 20, gold)
+	for i in range(13): # розсипані внизу монети
+		bg_node.draw_texture_rect(coin_tex, Rect2(c + Vector2(-34 + i * 5, 60 - (i * 7) % 6), Vector2(12, 8)), false, gold)
 
 func draw_lamp():
 	var x = -128.0
@@ -548,6 +648,26 @@ func draw_lamp():
 	bg_node.draw_circle(Vector2(-55, -286), 8, Color(1.0, 0.93, 0.72))
 	bg_node.draw_circle(Vector2(-55, -286), 26, Color(1.0, 0.83, 0.5, 0.12))
 	Gun.part(bg_node, x - 9, 4, 18, 18, Color(0.17, 0.18, 0.22))
+
+# Монета спереду: рубчик, обідок і тризуб
+func make_coin_face() -> Texture2D:
+	var img = Image.create(48, 48, false, Image.FORMAT_RGBA8)
+	for y in range(48):
+		for x in range(48):
+			var p = Vector2(x - 23.5, y - 23.5)
+			var d = p.length()
+			if d > 23.0: continue
+			var col = Color(1.0, 0.8, 0.22)
+			if d > 20.5: col = Color(0.42, 0.25, 0.03)
+			elif d > 17.5: col = Color(1.0, 0.88, 0.45) if int((p.angle() + PI) * 9.0) % 2 else Color(0.86, 0.62, 0.12)
+			elif d > 16.0: col = Color(0.62, 0.41, 0.06)
+			else:
+				var a = Vector2(absf(p.x), p.y)
+				if (a.x < 1.6 and a.y > -11 and a.y < 11) or (a.x > 6.0 and a.x < 9.0 and a.y > -9 and a.y < 5) or (a.x < 9.0 and a.y > 2.5 and a.y < 5.5): col = Color(0.6, 0.38, 0.05)
+				elif p.x + p.y < -13: col = Color(1.0, 0.94, 0.62)
+			img.set_pixel(x, y, col)
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
 
 # Одна картинка монети: сотні монет малюються за один виклик
 func make_coin() -> Texture2D:
@@ -594,8 +714,14 @@ func draw_gold(gold: Color):
 		bg_node.draw_texture_rect(coin_tex, Rect2(at - Vector2(7, 4), Vector2(14, 10)), false, gold if m % 3 else Color(1.0, 0.93, 0.55))
 	for m in range(mini(int(money / 150.0), 9)): # пачки доларів
 		var at = Vector2(-84 + (m * 47) % 168, -4 - (m % 3) * 7)
-		Gun.part(bg_node, at.x - 12, at.y - 5, 24, 9, Color(0.2, 0.58, 0.31))
-		bg_node.draw_rect(Rect2(at.x - 3.5, at.y - 5, 7, 9), Color(0.93, 0.88, 0.7))
+		draw_cash(at + Vector2(0, 4), 25)
+		if m % 2: draw_cash(at + Vector2(3, -4), 25)
+	# Скарби, що з'являються разом із багатством
+	if money >= 400:
+		for i in range(mini(int(money / 400.0), 6)): draw_ingot(Vector2(-70 + (i * 53) % 150, 5 - (i % 2) * 6), 24, gold)
+	if money >= 900: draw_gem(Vector2(-46, 2 - h * 0.12), 1.3, Color(0.95, 0.15, 0.3))
+	if money >= 1300: draw_gem(Vector2(58, 4 - h * 0.05), 1.3, Color(0.2, 0.75, 1.0))
+	if money >= 1800: draw_crown(Vector2(-78, 3), gold)
 
 func draw_decor(gold: Color):
 	if owned_decor["plant"]:

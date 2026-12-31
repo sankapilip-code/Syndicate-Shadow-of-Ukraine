@@ -574,6 +574,8 @@ func spawn_map_pickups():
 			item.set("loot_type", "ammo")
 		else:
 			item.set("loot_type", "money"); item.set("amount", randi_range(8, 20))
+		# На кожному рівні десь лежить зброя ближнього бою
+		if i == 0: item.set("loot_type", ["bat", "bat", "knife", "knuckles"].pick_random())
 		item.global_position = free_pos(pos)
 		add_child(item)
 
@@ -592,7 +594,7 @@ func spawn_level_enemies():
 		total_enemies = 5; was_started = true
 		return
 		
-	var available_weapons = ["pistol", "knife"]
+	var available_weapons = ["pistol", "knife", "bat"]
 	if current_level >= 3: available_weapons.append("uzi")
 	if current_level >= 5: available_weapons.append("shotgun")
 	if current_level >= 7: available_weapons.append("ak47")

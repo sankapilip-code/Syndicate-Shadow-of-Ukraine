@@ -5,6 +5,7 @@ extends CharacterBody2D
 
 const BULLET_SCENE = preload("res://Scenes/bullet.tscn")
 const LOOT_SCENE = preload("res://Scenes/loot.tscn")
+const WEAPON_DROP = 0.45 # шанс, що ворог впустить свою зброю
 const Hero = preload("res://Scripts/hero_draw.gd")
 const Gun = preload("res://Scripts/gun_draw.gd")
 const SKINS = [Color(0.95, 0.76, 0.6), Color(0.87, 0.66, 0.5), Color(0.7, 0.48, 0.34)]
@@ -69,7 +70,7 @@ func _ready():
 			enemy_role = "tank"
 		elif roll < 0.30:
 			enemy_role = "runner"
-			weapon_type = "knife"
+			weapon_type = "knife" if randf() < 0.6 else "bat"
 	collision_layer = 1
 	collision_mask = 1
 	if has_node("Sprite2D"): $Sprite2D.visible = false
@@ -377,7 +378,7 @@ func attack(target: Node2D, dist: float, is_shooter: bool):
 		spawn_bullet(aim, dmg + 3 if is_guard else dmg)
 	elif not is_shooter and dist <= 58.0 and punch_timer <= 0:
 		punch_timer = 0.75
-		get_tree().call_group("sfx", "play_at", "swing_knife", global_position)
+		get_tree().call_group("sfx", "play_at", "swing_bat" if weapon_type == "bat" else "swing_knife", global_position)
 		if target.has_method("take_damage"): target.take_damage(int((16 if enemy_role == "runner" else 22) * damage_mult))
 
 # Чи є стіна або двері між стрільцем і точкою
@@ -584,8 +585,8 @@ func die(_heavy_hit: bool = false):
 		spawn_drop("medkit", 25)
 	elif roll < 0.70:
 		spawn_drop("ammo", 20)
-	elif weapon_type != "fists" and enemy_role != "boss":
-		spawn_drop(weapon_type, 1)
+	# Зброя випадає окремо від аптечок і патронів
+	if enemy_role != "boss" and randf() < WEAPON_DROP: spawn_drop(weapon_type, 1)
 	queue_free()
 
 func spawn_drop(l_type: String, amt: int):
@@ -593,5 +594,5 @@ func spawn_drop(l_type: String, amt: int):
 	if ResourceLoader.exists("res://Scenes/loot.gd"): item.set_script(load("res://Scenes/loot.gd"))
 	item.set("loot_type", l_type)
 	item.set("amount", amt)
-	item.global_position = global_position + Vector2(randf_range(-22, 22), randf_range(-22, 22))
+	item.global_position = global_position + Vector2(randf_range(-32, 32), randf_range(-26, 26))
 	get_parent().add_child(item)

@@ -151,6 +151,17 @@ func draw_room(r: Dictionary):
 					draw_rect(plank, col.lightened(rng.randf() * 0.07) if rng.randf() < 0.5 else col.darkened(rng.randf() * 0.12))
 					draw_rect(plank, Color(0.1, 0.06, 0.03, 0.55), false, 1.0)
 					draw_line(plank.position + Vector2(12, 7), plank.position + Vector2(minf(plank.size.x, 80), 7), Color(0.1, 0.06, 0.03, 0.18), 1.0)
+					draw_line(plank.position + Vector2(minf(plank.size.x, 34), 13), plank.position + Vector2(minf(plank.size.x, 118), 13), Color(0.1, 0.06, 0.03, 0.15), 1.0)
+					draw_line(plank.position + Vector2(1, 1.5), plank.position + Vector2(plank.size.x - 1, 1.5), Color(1.0, 0.85, 0.65, 0.09), 1.0)
+					if plank.size.x > 60 and plank.size.y > 14:
+						for n in [5.0, plank.size.x - 5.0]: # цвяхи по краях дошки
+							for ny in [5.0, 15.0]: draw_circle(plank.position + Vector2(n, ny), 1.1, Color(0.06, 0.04, 0.03, 0.6))
+						if rng.randf() < 0.22: # сучок
+							var knot = plank.position + Vector2(rng.randf_range(24, plank.size.x - 24), 10)
+							draw_set_transform(knot, 0.0, Vector2(1.7, 1.0))
+							draw_circle(Vector2.ZERO, 3.2, Color(0.1, 0.05, 0.02, 0.45))
+							draw_arc(Vector2.ZERO, 5.0, 0, TAU, 14, Color(0.1, 0.05, 0.02, 0.3), 1.0)
+							draw_set_transform(Vector2.ZERO)
 					x += 130
 				row += 1
 		"tile", "tile_k":
@@ -159,6 +170,10 @@ func draw_room(r: Dictionary):
 					var tile = Rect2(x, y, 30, 30).intersection(rect)
 					if int(x / 30.0 + y / 30.0) % 2 == 0: draw_rect(tile, col.darkened(0.14))
 					draw_rect(tile, Color(0.12, 0.14, 0.17, 0.45), false, 1.0)
+					draw_line(tile.position + Vector2(2, 2), tile.position + Vector2(tile.size.x - 3, 2), Color(1, 1, 1, 0.13), 1.2)
+					draw_line(tile.position + Vector2(2, 2), tile.position + Vector2(2, tile.size.y - 3), Color(1, 1, 1, 0.1), 1.2)
+					if rng.randf() < 0.18 and tile.size.x > 24 and tile.size.y > 24: # відблиск
+						draw_line(tile.position + Vector2(7, 17), tile.position + Vector2(17, 7), Color(1, 1, 1, 0.12), 2.5)
 					if rng.randf() < 0.025: # розбита плитка
 						draw_line(tile.position, tile.get_center() + Vector2(6, -3), INK, 1.2)
 						draw_line(tile.get_center() + Vector2(6, -3), tile.end, INK, 1.2)
@@ -167,6 +182,9 @@ func draw_room(r: Dictionary):
 				for y in range(int(rect.position.y) + 20, int(rect.end.y), 40):
 					var s = 5.0
 					draw_colored_polygon(PackedVector2Array([Vector2(x, y - s), Vector2(x + s, y), Vector2(x, y + s), Vector2(x - s, y)]), Color(col.lightened(0.2), 0.45))
+			for i in range(int(rect.get_area() / 900.0)): # ворсинки
+				var h = rect.position + Vector2(rng.randf() * (rect.size.x - 6), rng.randf() * (rect.size.y - 6))
+				draw_line(h, h + Vector2(rng.randf_range(-3, 3), 5), Color(col.lightened(0.3) if i % 2 else col.darkened(0.3), 0.4), 1.2)
 			draw_rect(rect.grow(-16), Color(col.lightened(0.25), 0.5), false, 2.0)
 		"dance":
 			var neon = [Color(0.95, 0.2, 0.6), Color(0.2, 0.7, 1.0), Color(0.6, 0.25, 0.95), Color(0.2, 0.95, 0.6)]
@@ -178,6 +196,12 @@ func draw_room(r: Dictionary):
 		_:
 			for x in range(int(rect.position.x), int(rect.end.x), 110): draw_line(Vector2(x, rect.position.y), Vector2(x, rect.end.y), Color(0, 0, 0, 0.22), 2.0)
 			for y in range(int(rect.position.y), int(rect.end.y), 110): draw_line(Vector2(rect.position.x, y), Vector2(rect.end.x, y), Color(0, 0, 0, 0.22), 2.0)
+			for i in range(int(rect.get_area() / 700.0)): # зерно бетону
+				var h = rect.position + Vector2(rng.randf() * rect.size.x, rng.randf() * rect.size.y)
+				draw_rect(Rect2(h, Vector2.ONE * rng.randf_range(1.0, 2.6)), Color(1, 1, 1, 0.1) if i % 2 else Color(0, 0, 0, 0.2))
+			for i in range(4): # розводи
+				var h = rect.position + Vector2(rng.randf_range(50, rect.size.x - 50), rng.randf_range(50, rect.size.y - 50))
+				for k in range(3): draw_circle(h + Vector2(k * 13 - 13, (k * 7) % 11), rng.randf_range(10, 24), Color(0, 0, 0, 0.06))
 			for i in range(3):
 				var c = rect.position + Vector2(rng.randf_range(40, rect.size.x - 40), rng.randf_range(40, rect.size.y - 40))
 				draw_polyline(PackedVector2Array([c, c + Vector2(14, 9), c + Vector2(20, 26), c + Vector2(37, 31)]), Color(0, 0, 0, 0.35), 1.5)
@@ -189,25 +213,96 @@ func draw_room(r: Dictionary):
 # Дрібниці на підлозі: вони не заважають ходити
 func draw_clutter(r: Dictionary):
 	var rect: Rect2 = r["rect"].grow(-45)
-	for i in range(6):
+	for i in range(10):
 		var p = Vector2(rng.randf_range(rect.position.x, rect.end.x), rng.randf_range(rect.position.y, rect.end.y))
-		draw_set_transform(p, rng.randf() * TAU)
-		match rng.randi() % 7:
-			0: # папери
-				for k in range(3): draw_rect(Rect2(k * 7 - 9, k * 4 - 6, 10, 13), Color(0.9, 0.88, 0.8).darkened(k * 0.08))
-			1: # пляшка
-				draw_rect(Rect2(-8, -3, 12, 6), Color(0.15, 0.5, 0.25)); draw_rect(Rect2(4, -1.5, 6, 3), Color(0.2, 0.6, 0.3))
-			2: # гільзи
-				for k in range(5): draw_rect(Rect2(k * 6 - 14, (k * 5) % 9 - 4, 5, 2), Color(0.85, 0.68, 0.25))
-			3: # пляма
-				draw_circle(Vector2.ZERO, 13, Color(0, 0, 0, 0.16)); draw_circle(Vector2(10, 5), 8, Color(0, 0, 0, 0.16))
-			4: # недопалки
-				for k in range(3): draw_rect(Rect2(k * 7 - 8, k * 3 - 3, 5, 1.6), Color(0.95, 0.9, 0.8))
-			5: # бите скло
-				for k in range(5): draw_colored_polygon(PackedVector2Array([Vector2(k * 5 - 10, 0), Vector2(k * 5 - 6, -5), Vector2(k * 5 - 5, 2)]), Color(0.7, 0.88, 0.95, 0.6))
-			6: # банка
-				draw_rect(Rect2(-5, -3.5, 10, 7), Color(0.8, 0.2, 0.2)); draw_rect(Rect2(-5, -3.5, 2, 7), Color(0.8, 0.8, 0.85))
+		draw_set_transform(p, rng.randf() * TAU, Vector2(1.35, 1.35))
+		draw_litter(rng.randi() % 13)
 		draw_set_transform(Vector2.ZERO)
+
+func draw_litter(kind: int):
+	var shade = Color(0, 0, 0, 0.28)
+	match kind:
+		0: # папери з текстом
+			for k in range(3):
+				var o = Vector2(k * 7 - 9, k * 4 - 6)
+				draw_rect(Rect2(o + Vector2(1.5, 2), Vector2(10, 13)), shade)
+				draw_rect(Rect2(o, Vector2(10, 13)), Color(0.92, 0.9, 0.82).darkened(k * 0.08))
+				for n in range(4): draw_line(o + Vector2(1.5, 2.5 + n * 2.6), o + Vector2(8.5 - n % 2 * 2, 2.5 + n * 2.6), Color(0.35, 0.35, 0.42, 0.7), 0.7)
+		1: # пляшка з етикеткою
+			draw_rect(Rect2(-8, -1.5, 19, 7), shade)
+			draw_rect(Rect2(-9, -3.6, 13, 7.2), Color(0.12, 0.42, 0.2))
+			draw_colored_polygon(PackedVector2Array([Vector2(4, -3.6), Vector2(7, -1.6), Vector2(7, 1.6), Vector2(4, 3.6)]), Color(0.12, 0.42, 0.2))
+			draw_rect(Rect2(7, -1.6, 5, 3.2), Color(0.16, 0.52, 0.26))
+			draw_rect(Rect2(-6, -3.6, 7, 7.2), Color(0.93, 0.88, 0.7))
+			draw_rect(Rect2(-5, -1.2, 5, 2.4), Color(0.75, 0.15, 0.15))
+			draw_line(Vector2(-8.5, -2.4), Vector2(4, -2.4), Color(0.7, 1.0, 0.75, 0.6), 0.9)
+		2: # гільзи
+			for k in range(7):
+				var o = Vector2(k * 5 - 16, (k * 5) % 11 - 5)
+				draw_rect(Rect2(o + Vector2(0.8, 1.2), Vector2(6, 2.4)), shade)
+				draw_rect(Rect2(o, Vector2(6, 2.4)), Color(0.85, 0.66, 0.22))
+				draw_line(o + Vector2(0, 0.6), o + Vector2(6, 0.6), Color(1.0, 0.92, 0.6), 0.7)
+				draw_rect(Rect2(o, Vector2(1, 2.4)), Color(0.5, 0.36, 0.1))
+		3: # масна пляма
+			draw_circle(Vector2.ZERO, 13, Color(0, 0, 0, 0.17)); draw_circle(Vector2(10, 5), 8, Color(0, 0, 0, 0.17)); draw_circle(Vector2(-12, 7), 4, Color(0, 0, 0, 0.17))
+			draw_arc(Vector2(-2, -2), 9, PI, PI * 1.5, 10, Color(1, 1, 1, 0.1), 1.6)
+		4: # недопалки й попіл
+			draw_circle(Vector2(0, 0), 6, Color(0.55, 0.55, 0.55, 0.25))
+			for k in range(4):
+				var o = Vector2(k * 6 - 11, (k * 4) % 7 - 3)
+				draw_rect(Rect2(o, Vector2(5, 1.8)), Color(0.95, 0.93, 0.88))
+				draw_rect(Rect2(o, Vector2(2, 1.8)), Color(0.88, 0.55, 0.22))
+		5: # бите скло
+			for k in range(8):
+				var o = Vector2.from_angle(k * 2.4) * (3.0 + k * 1.7)
+				var tri = PackedVector2Array([o + Vector2(-2.5, 1.5), o + Vector2(1, -3.5), o + Vector2(3, 2)])
+				draw_colored_polygon(tri, Color(0.65, 0.88, 0.97, 0.6))
+				draw_line(tri[0], tri[1], Color(1, 1, 1, 0.8), 0.7)
+		6: # бляшанка
+			draw_rect(Rect2(-5, -2, 12, 7.5), shade)
+			draw_rect(Rect2(-6, -3.8, 12, 7.6), Color(0.8, 0.14, 0.16))
+			draw_line(Vector2(-6, -2.2), Vector2(6, -2.2), Color(1, 0.6, 0.6, 0.8), 1.0)
+			draw_line(Vector2(-3, 2.5), Vector2(4, -0.5), Color.WHITE, 1.4)
+			for x in [-6.0, 4.8]: draw_rect(Rect2(x, -3.8, 1.4, 7.6), Color(0.82, 0.84, 0.88))
+		7: # коробка з-під піци
+			draw_rect(Rect2(-12, -10, 27, 25), shade)
+			draw_rect(Rect2(-14, -13, 27, 25), Color(0.72, 0.54, 0.33))
+			draw_rect(Rect2(-12, -11, 23, 21), Color(0.84, 0.68, 0.45))
+			draw_colored_polygon(PackedVector2Array([Vector2(-8, -8), Vector2(7, -5), Vector2(-3, 7)]), Color(0.97, 0.76, 0.28))
+			draw_line(Vector2(-8, -8), Vector2(7, -5), Color(0.65, 0.35, 0.12), 2.6)
+			for o in [Vector2(-4, -4), Vector2(2, -3), Vector2(-3, 2)]: draw_circle(o, 1.7, Color(0.78, 0.15, 0.1))
+		8: # газета
+			draw_rect(Rect2(-12, -7, 27, 19), shade)
+			draw_rect(Rect2(-14, -9, 27, 19), Color(0.8, 0.79, 0.74))
+			draw_line(Vector2(-0.5, -9), Vector2(-0.5, 10), Color(0.5, 0.5, 0.48), 1.0)
+			draw_rect(Rect2(-12, -7, 10, 2.6), INK)
+			draw_rect(Rect2(1.5, -7, 9.5, 7), Color(0.45, 0.46, 0.48))
+			for n in range(5): draw_line(Vector2(-12, -2 + n * 2.2), Vector2(-2.5, -2 + n * 2.2), Color(0.3, 0.3, 0.32, 0.8), 0.7)
+			for n in range(3): draw_line(Vector2(1.5, 2.5 + n * 2.2), Vector2(11, 2.5 + n * 2.2), Color(0.3, 0.3, 0.32, 0.8), 0.7)
+		9: # гральні карти
+			for k in range(4):
+				var o = Vector2(k * 6 - 13, (k * 5) % 8 - 7)
+				draw_rect(Rect2(o + Vector2(1, 1.5), Vector2(8, 11)), shade)
+				draw_rect(Rect2(o, Vector2(8, 11)), Color(0.97, 0.97, 0.95) if k % 3 else Color(0.7, 0.12, 0.16))
+				draw_rect(Rect2(o, Vector2(8, 11)), INK, false, 0.6)
+				if k % 3: draw_colored_polygon(PackedVector2Array([o + Vector2(4, 2.5), o + Vector2(6.2, 5.5), o + Vector2(4, 8.5), o + Vector2(1.8, 5.5)]), Color(0.85, 0.1, 0.15) if k == 1 else INK)
+		10: # гайковий ключ і гайки
+			draw_line(Vector2(-10, 2), Vector2(9, 2), shade, 5.0)
+			draw_line(Vector2(-10, 0), Vector2(9, 0), INK, 5.4)
+			draw_line(Vector2(-10, 0), Vector2(9, 0), Color(0.62, 0.65, 0.7), 3.4)
+			draw_arc(Vector2(12, 0), 4.2, 0.7, TAU - 0.7, 12, Color(0.62, 0.65, 0.7), 3.0)
+			draw_arc(Vector2(-12, 0), 3.4, 0, TAU, 12, Color(0.62, 0.65, 0.7), 2.4)
+			for o in [Vector2(-3, 8), Vector2(6, 9)]: draw_arc(o, 2.2, 0, TAU, 6, Color(0.75, 0.6, 0.3), 1.8)
+		11: # цегла й уламки
+			draw_rect(Rect2(-9, -3, 21, 11), shade)
+			draw_rect(Rect2(-11, -6, 20, 10), Color(0.6, 0.27, 0.19))
+			draw_line(Vector2(-11, -5), Vector2(9, -5), Color(0.8, 0.45, 0.35), 1.6)
+			for k in range(3): draw_circle(Vector2(-5 + k * 5, 0), 1.5, Color(0.32, 0.13, 0.1))
+			for k in range(6): draw_rect(Rect2(Vector2.from_angle(k * 1.9) * (12 + k), Vector2(3, 2.4)), Color(0.55, 0.25, 0.18))
+		_: # стара кров із бризками
+			var blood = Color(0.38, 0.03, 0.05, 0.6)
+			draw_circle(Vector2.ZERO, 9, blood); draw_circle(Vector2(7, 4), 6, blood)
+			for k in range(7): draw_circle(Vector2.from_angle(k * 0.9) * (12 + (k * 5) % 9), 1.0 + k % 3 * 0.7, blood)
 
 func draw_walls():
 	var col: Color = world.theme_info["wall"]

@@ -27,7 +27,7 @@ func _ready():
 	add_child(visual_node)
 	
 	label_node = Label.new()
-	label_node.position = Vector2(-65, -36)
+	label_node.position = Vector2(-65, -50)
 	label_node.size = Vector2(130, 22)
 	label_node.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label_node.add_theme_font_size_override("font_size", 13)
@@ -83,34 +83,66 @@ func _on_body_exited(body):
 		player_in_range = null
 		update_label()
 func _on_loot_draw():
+	var v = visual_node
 	var black = Color(0.05, 0.05, 0.07)
-
 	var gold = Color(1.0, 0.82, 0.15)
-	
-	var glow = Color(0.2, 1.0, 0.4, 0.35) if loot_type == "money" else (Color(1.0, 0.2, 0.3, 0.35) if loot_type == "medkit" else Color(0.2, 0.85, 1.0, 0.35))
-	visual_node.draw_circle(Vector2(0, 6), 18.0, glow)
-	
+	var glow = Color(0.2, 1.0, 0.4) if loot_type == "money" else (Color(1.0, 0.2, 0.3) if loot_type == "medkit" else (Color(1.0, 0.75, 0.2) if Gun.CENTER.has(loot_type) else Color(0.2, 0.85, 1.0)))
+	# Тінь і світіння
+	v.draw_set_transform(Vector2(2, 13), 0.0, Vector2(1.0, 0.42))
+	v.draw_circle(Vector2.ZERO, 25.0, Color(0, 0, 0, 0.38))
+	v.draw_set_transform(Vector2(0, 5))
+	for i in range(3): v.draw_circle(Vector2.ZERO, 30.0 - i * 7.0, Color(glow, 0.1))
+	v.draw_arc(Vector2.ZERO, 30.0, 0, TAU, 32, Color(glow, 0.45), 1.5)
+	v.draw_set_transform(Vector2.ZERO)
+
 	if Gun.CENTER.has(loot_type):
-		visual_node.draw_set_transform(-Gun.CENTER[loot_type] * 0.72, 0.0, Vector2(0.72, 0.72))
-		Gun.weapon(visual_node, loot_type)
-		visual_node.draw_set_transform(Vector2.ZERO)
+		var k = 1.75 if loot_type == "knuckles" else 1.08
+		var turn = -0.32
+		v.draw_set_transform(Vector2(3, 5) - (Gun.CENTER[loot_type] * k).rotated(turn), turn, Vector2(k, k))
+		v.draw_line(Vector2(18, 1), Vector2(18, 1) + (Gun.CENTER[loot_type] - Vector2(18, 1)) * 2.0, Color(0, 0, 0, 0.35), 7.0)
+		v.draw_set_transform(-(Gun.CENTER[loot_type] * k).rotated(turn), turn, Vector2(k, k))
+		Gun.weapon(v, loot_type)
+		v.draw_set_transform(Vector2.ZERO)
 		return
 	match loot_type:
-		"money":
+		"money": # три пачки доларів із банківською стрічкою
 			for i in range(3):
-				var y = 4.0 - i * 4.0
-				Gun.part(visual_node, -13, y - 5, 26, 8, Color(0.16, 0.6, 0.26))
-				visual_node.draw_rect(Rect2(-4, y - 5, 8, 8), Color(0.93, 0.88, 0.7))
-			visual_node.draw_circle(Vector2(0, -5), 2.6, Color(0.1, 0.45, 0.15))
-		"medkit":
-			Gun.part(visual_node, -4, -14, 8, 4, Color(0.3, 0.3, 0.34))
-			Gun.part(visual_node, -13, -10, 26, 20, Color(0.95, 0.95, 0.97))
-			visual_node.draw_line(Vector2(-13, 6), Vector2(13, 6), Color(0.7, 0.72, 0.78), 2.0)
-			visual_node.draw_rect(Rect2(-3, -8, 6, 13), Color(0.9, 0.15, 0.2))
-			visual_node.draw_rect(Rect2(-6.5, -4.5, 13, 6), Color(0.9, 0.15, 0.2))
-		_:
-			for i in range(5): # кулі стирчать із коробки
-				visual_node.draw_line(Vector2(-8 + i * 4, -12), Vector2(-8 + i * 4, -4), black, 3.6)
-				visual_node.draw_line(Vector2(-8 + i * 4, -11), Vector2(-8 + i * 4, -4), gold, 2.0)
-			Gun.part(visual_node, -12, -6, 24, 15, Color(0.25, 0.42, 0.22))
-			visual_node.draw_rect(Rect2(-12, 0, 24, 3), gold.darkened(0.15))
+				var o = Vector2([-3.0, 4.0, 0.0][i], 6.0 - i * 7.0)
+				Gun.part(v, o.x - 19, o.y - 6, 38, 12, Color(0.13, 0.5, 0.22))
+				for k in range(3): v.draw_line(o + Vector2(-18, 1.5 + k * 1.8), o + Vector2(18, 1.5 + k * 1.8), Color(0.72, 0.9, 0.72, 0.55), 0.8)
+				v.draw_rect(Rect2(o + Vector2(-16, -4.6), Vector2(32, 4.6)), Color(0.5, 0.82, 0.5), false, 0.9)
+				v.draw_rect(Rect2(o + Vector2(-5, -6), Vector2(10, 12)), Color(0.95, 0.9, 0.72))
+				v.draw_line(o + Vector2(-5, -6), o + Vector2(-5, 6), Color(0.6, 0.5, 0.3), 1.0)
+				v.draw_line(o + Vector2(5, -6), o + Vector2(5, 6), Color(0.6, 0.5, 0.3), 1.0)
+			v.draw_string(ThemeDB.fallback_font, Vector2(-4, -4), "$", HORIZONTAL_ALIGNMENT_CENTER, 8, 11, Color(0.08, 0.38, 0.14))
+			for p in [Vector2(-20, 13), Vector2(22, 11)]: # монети поруч
+				v.draw_circle(p, 4.6, black)
+				v.draw_circle(p, 3.7, gold)
+				v.draw_arc(p, 2.4, 0, TAU, 10, gold.darkened(0.35), 0.9)
+		"medkit": # валіза з ручкою, засувками й хрестом
+			v.draw_polyline(PackedVector2Array([Vector2(-7, -14), Vector2(-7, -20), Vector2(7, -20), Vector2(7, -14)]), black, 5.0)
+			v.draw_polyline(PackedVector2Array([Vector2(-7, -14), Vector2(-7, -20), Vector2(7, -20), Vector2(7, -14)]), Color(0.45, 0.47, 0.52), 2.4)
+			Gun.part(v, -20, -14, 40, 28, Color(0.93, 0.94, 0.96))
+			v.draw_rect(Rect2(-20, 8, 40, 6), Color(0.76, 0.78, 0.84))
+			v.draw_line(Vector2(-20, -5), Vector2(20, -5), Color(0.55, 0.57, 0.63), 1.2)
+			for x in [-14, 10]: Gun.part(v, x, -7.5, 4.5, 5, Color(0.65, 0.68, 0.75))
+			for c in [Vector2(-18, -12), Vector2(18, -12), Vector2(-18, 12), Vector2(18, 12)]: v.draw_circle(c, 1.2, Color(0.5, 0.52, 0.58))
+			v.draw_circle(Vector2(0, 1), 9.5, Color.WHITE)
+			v.draw_arc(Vector2(0, 1), 9.5, 0, TAU, 24, Color(0.9, 0.15, 0.2), 1.4)
+			v.draw_rect(Rect2(-2.4, -5.5, 4.8, 13), Color(0.9, 0.12, 0.18))
+			v.draw_rect(Rect2(-6.5, -1.4, 13, 4.8), Color(0.9, 0.12, 0.18))
+			v.draw_line(Vector2(-15, 4), Vector2(-11, 11), Color(0.6, 0.62, 0.68), 0.9)
+		_: # армійський ящик, набитий набоями
+			for i in range(8):
+				var x = -15.5 + i * 4.4
+				v.draw_line(Vector2(x, -19), Vector2(x, -6), black, 4.2)
+				v.draw_line(Vector2(x, -13), Vector2(x, -6), gold.darkened(0.1), 2.8)
+				v.draw_line(Vector2(x - 0.7, -13), Vector2(x - 0.7, -6), Color(1.0, 0.95, 0.65), 0.8)
+				v.draw_line(Vector2(x, -18), Vector2(x, -13.4), Color(0.78, 0.42, 0.2), 2.2)
+			Gun.part(v, -20, -8, 40, 23, Color(0.27, 0.36, 0.19))
+			v.draw_rect(Rect2(-20, 10, 40, 5), Color(0.18, 0.25, 0.12))
+			for y in [-3.0, 11.5]: v.draw_line(Vector2(-20, y), Vector2(20, y), Color(0.16, 0.22, 0.1), 1.1)
+			for x in [-17, 13]: Gun.part(v, x, -8, 4, 7, Color(0.55, 0.57, 0.5))
+			v.draw_rect(Rect2(-10, -0.5, 20, 9), Color(0.85, 0.78, 0.4))
+			v.draw_string(ThemeDB.fallback_font, Vector2(-10, 7), "7.62", HORIZONTAL_ALIGNMENT_CENTER, 20, 8, Color(0.15, 0.17, 0.1))
+			v.draw_line(Vector2(-18, 4), Vector2(-14, 9), Color(0.45, 0.55, 0.35), 0.9)

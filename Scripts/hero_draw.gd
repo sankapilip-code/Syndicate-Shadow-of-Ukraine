@@ -40,12 +40,15 @@ static func face(v: CanvasItem, pos: Vector2, skin: Color, brow: Color, flip: fl
 	v.draw_circle(pos + Vector2(-flip * 10.5, 1.5), 2.7, skin.darkened(0.12))
 	v.draw_circle(pos, 12.5, BLACK)
 	v.draw_circle(pos, 11.0, skin)
+	v.draw_arc(pos + Vector2(-flip * 10.5, 1.5), 1.5, 0, TAU, 8, skin.darkened(0.35), 0.8) # вухо всередині
 	v.draw_arc(pos, 9.4, PI * 0.15, PI * 0.85, 12, skin.darkened(0.16), 2.6)
+	for ex in [-6.0, 7.0]: v.draw_circle(pos + Vector2(ex + flip * 1.2, 3.4), 1.8, Color(0.9, 0.3, 0.25, 0.2)) # рум'янець
 	for ex in [-3.2, 4.2]:
 		var eye = pos + Vector2(ex + flip * 2.0, -0.4)
 		v.draw_circle(eye, 2.7, Color.WHITE)
 		v.draw_circle(eye + Vector2(flip * 0.8, 0.2), 1.5, Color(0.2, 0.13, 0.08))
 		v.draw_circle(eye + Vector2(flip * 0.8 - 0.5, -0.4), 0.5, Color.WHITE)
+		v.draw_arc(eye, 2.8, PI * 1.05, PI * 1.95, 8, skin.darkened(0.5), 0.9) # повіка
 		var tilt = (1.6 if ex < 0 else -1.6) if angry else 0.0
 		v.draw_line(eye + Vector2(-2.8, -3.6 - tilt), eye + Vector2(2.8, -3.6 + tilt), brow, 1.7)
 	v.draw_line(pos + Vector2(flip * 2.6, 1.6), pos + Vector2(flip * 4.4, 3.6), skin.darkened(0.3), 1.3)
@@ -72,7 +75,9 @@ static func head(v: CanvasItem, pos: Vector2, look: Dictionary, flip: float):
 		capsule(v, pos + Vector2(-6, -8), pos + Vector2(6, -8), 4.5, hair)
 		# Чубчик і пасма
 		v.draw_colored_polygon(PackedVector2Array([pos + Vector2(flip * 2.0, -10), pos + Vector2(flip * 11.0, -9), pos + Vector2(flip * 9.5, -3.6), pos + Vector2(flip * 6.0, -5.5)]), hair)
-		for i in range(3): v.draw_arc(pos + Vector2(-4 + i * 4, -6.5), 4.0, PI * 1.15, PI * 1.6, 6, hair.lightened(0.22), 1.1)
+		for i in range(4): v.draw_arc(pos + Vector2(-6 + i * 4, -6.5), 4.0, PI * 1.15, PI * 1.6, 6, hair.lightened(0.22), 1.1)
+		for i in range(3): v.draw_line(pos + Vector2(flip * (3.0 + i * 2.4), -9.4), pos + Vector2(flip * (5.0 + i * 1.7), -5.6), hair.darkened(0.3), 0.8)
+		v.draw_line(pos + Vector2(-flip * 9.6, -3), pos + Vector2(-flip * 9.0, 0.6), hair.darkened(0.25), 1.6) # скроня
 	if look["hat"] != 2:
 		v.draw_line(pos + Vector2(flip * 1.0 - 1.5, 7), pos + Vector2(flip * 3.0 + 2.0, 6.6), skin.darkened(0.5), 1.4)
 	if look["mustache"] > 0:
@@ -94,6 +99,7 @@ static func shoe(v: CanvasItem, x: float, flip: float, col: Color):
 	capsule(v, Vector2(x - 1.5, 24), Vector2(x + 1.5 + flip * 2.0, 24), 2.5, col)
 	v.draw_line(Vector2(x - 3.4, 26.2), Vector2(x + 3.4 + flip * 2.0, 26.2), Color(0.55, 0.57, 0.62), 1.4)
 	v.draw_line(Vector2(x + flip * 0.5, 22.6), Vector2(x + flip * 2.5, 23.2), Color(0.9, 0.2, 0.25), 1.2)
+	v.draw_line(Vector2(x - flip * 2.6, 23.4), Vector2(x - flip * 0.6, 24.8), col.darkened(0.3), 0.9)
 
 # Давід на повний зріст (без рук)
 static func body(v: CanvasItem, look: Dictionary, body_col: Color, step: float, y: float, flip: float):
@@ -107,6 +113,8 @@ static func body(v: CanvasItem, look: Dictionary, body_col: Color, step: float, 
 		capsule(v, hip, foot, 3.5, pants)
 		v.draw_line(hip + Vector2(s * 1.8, 1), foot + Vector2(s * 1.8, -1), pants.darkened(0.3), 1.2)
 		v.draw_line(hip.lerp(foot, 0.6) + Vector2(-2.4, 0), hip.lerp(foot, 0.6) + Vector2(2.0, 0.8), pants.lightened(0.15), 1.0)
+		v.draw_line(hip + Vector2(-s * 1.6, 0.5), hip + Vector2(s * 1.4, 3.4), pants.darkened(0.35), 0.9) # кишеня
+		v.draw_line(foot + Vector2(-3.2, -1.2), foot + Vector2(3.2, -1.2), pants.lightened(0.2), 1.0) # підгин
 		shoe(v, s * 6.0 - s * step, flip, Color.WHITE)
 	if not look["bare"] and not look["bomber"]: # капюшон за шиєю
 		capsule(v, Vector2(-5, -10 + y), Vector2(5, -10 + y), 4.4, shade)
@@ -126,6 +134,13 @@ static func body(v: CanvasItem, look: Dictionary, body_col: Color, step: float, 
 		v.draw_polyline(PackedVector2Array([Vector2(-7, 6 + y), Vector2(-4.6, 1.4 + y), Vector2(4.6, 1.4 + y), Vector2(7, 6 + y)]), light, 1.3)
 		for s in [-1.0, 1.0]:
 			v.draw_line(Vector2(s * 2.6, -9 + y), Vector2(s * 3.0, -3.4 + y), Color(0.92, 0.92, 0.96) if body_col.v < 0.7 else Color(0.3, 0.3, 0.36), 1.2)
+	if not look["bare"]: # складки, резинка знизу та вишита емблема
+		for s in [-1.0, 1.0]: v.draw_line(Vector2(s * 9.6, -3 + y), Vector2(s * 7.4, 0.4 + y), shade, 1.0)
+		for i in range(7): v.draw_line(Vector2(-9 + i * 3, 4.8 + y), Vector2(-9 + i * 3, 6.8 + y), shade, 0.9)
+		if not look["armor"]:
+			var gold = Color(1.0, 0.8, 0.25)
+			v.draw_polyline(PackedVector2Array([Vector2(4.4, -5.6 + y), Vector2(4.4, -2.6 + y), Vector2(7.6, -2.6 + y), Vector2(7.6, -5.6 + y)]), gold, 0.9)
+			v.draw_line(Vector2(6, -6 + y), Vector2(6, -1.6 + y), gold, 0.9)
 	v.draw_rect(Rect2(-12, 7 + y, 24, 4), pants)
 	v.draw_line(Vector2(-12, 7.6 + y), Vector2(12, 7.6 + y), Color(0.1, 0.08, 0.07), 2.0)
 	v.draw_rect(Rect2(-2.2, 6.2 + y, 4.4, 3), Color(0.85, 0.72, 0.3))
