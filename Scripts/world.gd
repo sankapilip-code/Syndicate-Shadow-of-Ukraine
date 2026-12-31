@@ -30,6 +30,16 @@ const LOOT_SCRIPT = preload("res://Scripts/loot.gd")
 var bank = null # запечені малюнки ворогів і предметів
 var redraw_timer = 0.0
 var house = Rect2()
+const HAZARDS_SCRIPT = preload("res://Scripts/hazards.gd")
+const WAVES_SCRIPT = preload("res://Scripts/waves.gd")
+const CREW_SCRIPT = preload("res://Scripts/crew.gd")
+const BOSS_ROLES = {5: "brute", 10: "hawk"} # боси посеред гри, Глава чекає на 15 рівні
+var hazards: Node2D = null
+var waves: Node = null # лише в нескінченному режимі
+var enemy_level = 1 # сила ворогів
+var alarm = false # чи хтось уже помітив гравця
+var silent_kills = 0
+var online = false
 var entered = false # чи гравець уже зайшов у будинок
 var choice_panel: PanelContainer
 var story_panel: PanelContainer
@@ -81,7 +91,10 @@ func _ready():
 	var g = get_node_or_null("/root/Global")
 	if g:
 		if g.has_method("load_game"): g.load_game()
-		current_level = g.current_level
+		current_level = g.endless_map if g.endless else g.current_level
+		var net = get_node_or_null("/root/Net")
+		online = net != null and net.active
+		if online: current_level = net.level
 		has_car = Cars.ON and not g.on_foot
 		car_id = str(g.menu_data.get("car_id", "zhuk"))
 		car_conf = g.menu_data.get("cars", {}).get(car_id, {})
@@ -92,10 +105,23 @@ func _ready():
 	var map = MAP_SCRIPT.new()
 	map.world = self
 	add_child(map)
+	enemy_level = current_level
+	hazards = HAZARDS_SCRIPT.new()
+	hazards.world = self
+	add_child(hazards)
 	bank = BANK_SCRIPT.new()
 	add_child(bank)
+	if g and g.endless:
+		waves = WAVES_SCRIPT.new()
+		waves.world = self
+		add_child(waves)
+	if online:
+		var crew = CREW_SCRIPT.new()
+		crew.world = self
+		crew.net = get_node("/root/Net")
+		add_child(crew)
 	# Усі предмети запікаємо одразу, щоб не було ривка, коли випаде перший
-	for kind in ["money", "medkit", "ammo", "pistol", "uzi", "shotgun", "ak47", "knife", "bat", "knuckles"]: LOOT_SCRIPT.make_sprite(bank, kind).free()
+	for kind in ["money", "medkit", "ammo"] + Gun.CENTER.keys(): LOOT_SCRIPT.make_sprite(bank, kind).free()
 	spawn_level_enemies()
 	spawn_map_pickups()
 	if has_node("Player"):
@@ -109,7 +135,7 @@ func _ready():
 			cam.limit_left = int(arena.position.x) - 70; cam.limit_right = int(arena.end.x) + 70
 			cam.limit_top = int(arena.position.y) - 70; cam.limit_bottom = int(arena.end.y) + 70
 
-	if g and g.max_saved_with_us and current_level >= 13:
+	if g and g.max_saved_with_us and current_level >= 13 and not waves:
 		max_companion = MAX_SCRIPT.new()
 		max_companion.world = self
 		add_child(max_companion)
@@ -130,6 +156,7 @@ func _ready():
 	get_tree().call_group("sfx", "play", "bell")
 
 func level_title() -> String:
+	if waves: return "%s %d   •   %s" % [Loc.t("wave"), maxi(1, waves.wave), Loc.t("wave_best") % WAVES_SCRIPT.best(get_node_or_null("/root/Global"))]
 	return "%s %d/15: %s" % [Loc.t("level"), current_level, Loc.t("l%d" % current_level)]
 
 # Після зміни мови на паузі вікна треба створити заново
@@ -236,7 +263,10 @@ func frag_pos(f: Dictionary) -> Vector2:
 	return f["from"].lerp(f["to"], minf(1.0, f["time"] / 0.6))
 
 func explode_frag(f: Dictionary):
-	var pos: Vector2 = f["to"]
+	blast(f["to"], FRAG_RADIUS, f["damage"], f["damage"])
+
+# Вибух: усі поруч, кого не прикриває стіна, отримують урон. Гравець може мати окремий
+func blast(pos: Vector2, radius: float, dmg: int, hero_dmg: int):
 	get_tree().call_group("sfx", "play", "boom")
 	get_tree().call_group("fx", "shake", 11.0)
 	get_tree().call_group("fx", "burst", pos, Color(1.0, 0.6, 0.15), 40)
@@ -244,8 +274,8 @@ func explode_frag(f: Dictionary):
 	var victims = get_tree().get_nodes_in_group("enemies")
 	if has_node("Player"): victims.append($Player)
 	for v in victims:
-		if not is_instance_valid(v) or v.global_position.distance_to(pos) > FRAG_RADIUS: continue
-		if wall_hit(pos, v.global_position).is_empty(): v.take_damage(f["damage"])
+		if not is_instance_valid(v) or v.global_position.distance_to(pos) > radius: continue
+		if wall_hit(pos, v.global_position).is_empty(): v.take_damage(hero_dmg if v.is_in_group("player") else dmg)
 
 func kick_nearest_door():
 	if not has_node("Player"): return
@@ -628,10 +658,54 @@ func spawn_map_pickups():
 		item.global_position = free_pos(pos)
 		add_child(item)
 
+# Створює ворога. Боси самі беруть потрібну зброю
+func spawn_enemy(role: String, weapon: String, pos: Vector2) -> Node2D:
+	var e = ENEMY_SCENE.instantiate()
+	e.global_position = pos
+	e.set("enemy_role", role)
+	e.set("weapon_type", {"brute": "bat", "hawk": "sniper", "dog": "bite", "medic": "pistol"}.get(role, weapon))
+	add_child(e)
+	return e
+
+# Хто трапляється на цьому рівні: [роль, зброя]
+func pick_enemy(lvl: int) -> Array:
+	var guns = ["pistol", "knife", "bat"]
+	if lvl >= 3: guns.append("uzi")
+	if lvl >= 5: guns.append("shotgun")
+	if lvl >= 7: guns.append("ak47")
+	if lvl >= 11: guns.append("ak47")
+	var roll = randf()
+	if lvl >= 3 and roll < 0.11: return ["dog", "bite"]
+	if lvl >= 4 and roll > 0.93: return ["medic", "pistol"]
+	if lvl >= 6 and roll > 0.83: return ["shield", "pistol" if randf() < 0.6 else "bat"]
+	if lvl >= 4 and randf() < (lvl - 3) * 0.08:
+		return ["guard", "mg" if lvl >= 12 and randf() < 0.2 else guns.pick_random()]
+	return ["bandit", guns.pick_random()]
+
+# Бос чекає в найдальшій від входу кімнаті
+func spawn_mini_boss():
+	var spot = Vector2.ZERO
+	for r in rooms:
+		var c: Vector2 = r["rect"].get_center()
+		if r["floor"] != "tile" and c.distance_to(Vector2(-240, 0)) > spot.distance_to(Vector2(-240, 0)): spot = c
+	spawn_enemy(BOSS_ROLES[current_level], "", free_pos(spot))
+
+# Хтось помітив гравця: бонуса за тихе проходження вже не буде
+func raise_alarm():
+	alarm = true
+
+func on_silent_kill(p: Node2D):
+	silent_kills += 1
+	p.money += 10
+	get_tree().call_group("fx", "number", p.global_position, Loc.t("silent") + " +$10", Color(0.55, 0.85, 1.0))
+
 func spawn_level_enemies():
 	for child in get_children():
 		if child.is_in_group("enemies") or child.name.begins_with("Enemy"):
 			child.queue_free()
+	if waves:
+		was_started = true
+		return
 	if current_level == 15:
 		for pos in [Vector2(120, -280), Vector2(120, 280), Vector2(580, -260), Vector2(580, 260)]:
 			var g_e = ENEMY_SCENE.instantiate()
@@ -643,14 +717,13 @@ func spawn_level_enemies():
 		total_enemies = 5; was_started = true
 		return
 		
-	var available_weapons = ["pistol", "knife", "bat"]
-	if current_level >= 3: available_weapons.append("uzi")
-	if current_level >= 5: available_weapons.append("shotgun")
-	if current_level >= 7: available_weapons.append("ak47")
-	if current_level >= 11: available_weapons.append("ak47")
-	
+
 	var diff = get_node("/root/Global").settings["difficulty"]
 	var cnt = int(round((5.0 + 1.25 * current_level) * [0.75, 1.0, 1.25][diff]))
+	var has_boss = BOSS_ROLES.has(current_level)
+	if has_boss:
+		cnt -= 3
+		spawn_mini_boss()
 	
 	var used_positions: Array[Vector2] = []
 	var spawned = 0
@@ -671,14 +744,10 @@ func spawn_level_enemies():
 		pos = free_pos(pos)
 		used_positions.append(pos)
 		
-		var e = ENEMY_SCENE.instantiate()
-		e.global_position = pos
-		var is_guard = current_level >= 4 and randf() < (current_level - 3) * 0.08
-		e.set("enemy_role", "guard" if is_guard else "bandit")
-		e.set("weapon_type", available_weapons[randi() % available_weapons.size()])
-		add_child(e)
+		var kit = pick_enemy(current_level)
+		spawn_enemy(kit[0], kit[1], pos)
 		spawned += 1
-	total_enemies = spawned; was_started = true
+	total_enemies = spawned + int(has_boss); was_started = true
 
 func get_player_hp() -> int:
 	if not has_node("Player"): return 100
@@ -719,7 +788,7 @@ func _process(delta):
 			trigger_death()
 	if has_node("Player") and $Player.visible and not level_finished and not is_dead:
 		check_story_triggers()
-	if was_started and start_grace_timer <= 0.0 and not level_finished and not is_dead and not finale_triggered:
+	if waves == null and was_started and start_grace_timer <= 0.0 and not level_finished and not is_dead and not finale_triggered:
 		var alive_enemies = []
 		for en in get_tree().get_nodes_in_group("enemies"):
 			if is_instance_valid(en) and not en.is_queued_for_deletion():
@@ -796,20 +865,25 @@ func trigger_level_win():
 	get_tree().call_group("sfx", "play", "win")
 	var g = get_node_or_null("/root/Global")
 	var found = []
+	var quiet_pay = 0 if alarm else 100 + current_level * 25
 	if g:
 		if has_node("Player"):
-			$Player.money += 50 + current_level * 15 # нагорода за рівень
+			$Player.money += 50 + current_level * 15 + quiet_pay # нагорода за рівень
 			found = $Player.keep_found_weapons()
 		Quests.add(g, "level")
-		g.current_level = min(15, current_level + 1)
-		g.max_level = max(g.max_level, g.current_level)
+		# У кімнаті друга можна пройти далекий рівень, але свої рівні він не відкриває
+		if current_level <= g.max_level:
+			g.current_level = min(15, current_level + 1)
+			g.max_level = max(g.max_level, g.current_level)
 		if g.has_method("save_game"): g.save_game()
 	show_result(true, found)
+	if quiet_pay > 0: result.subtitle = Loc.t("ghost") % quiet_pay
 
 func show_result(win: bool, guns: Array):
 	story_panel.visible = false
 	result = RESULT_SCRIPT.new()
 	result.win = win
+	result.online = online
 	result.title = Loc.t("win" if win else "dead")
 	result.subtitle = level_title()
 	if win: result.story = get_level_story(current_level)

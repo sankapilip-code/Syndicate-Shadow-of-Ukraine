@@ -6,7 +6,7 @@ const SAVE_PATH = "user://savegame.save"
 const DEFAULT_SETTINGS = {
 	"lang": "ua", "difficulty": 1, "volume": 8, "fullscreen": false, "vsync": true,
 	"fps_limit": 0, "show_fps": false, "shake": true, "numbers": true,
-	"minimap": true, "zoom": 100, "bike": true
+	"minimap": true, "zoom": 100, "bike": true, "nick": "", "last_ip": ""
 }
 
 var current_level: int = 1
@@ -15,6 +15,7 @@ var money: int = 0
 var has_armor: bool = false
 var max_saved_with_us: bool = false
 var endings: Array = [] # відкриті кінцівки: "good", "sad"
+var best_wave: int = 0 # рекорд нескінченного режиму
 
 var hoodie_color: Color = Color(0.11, 0.11, 0.14)
 var owned_weapons: Array = ["pistol"]
@@ -24,6 +25,8 @@ var settings: Dictionary = DEFAULT_SETTINGS.duplicate()
 var fps_label: Label = null
 # Лише на час гри, у збереження не потрапляє
 var race_mode = false # вільна гонка замість шляху до рівня
+var endless = false # нескінченний режим
+var endless_map = 4
 var on_foot = false # машину розбито дорогою, на рівень прийшли пішки
 
 func _ready():
@@ -64,6 +67,7 @@ func save_game():
 		"has_armor": has_armor,
 		"max_saved_with_us": max_saved_with_us,
 		"endings": endings,
+		"best_wave": best_wave,
 		"hoodie_r": hoodie_color.r,
 		"hoodie_g": hoodie_color.g,
 		"hoodie_b": hoodie_color.b,
@@ -92,6 +96,7 @@ func load_game():
 	max_level = clamp(int(data.get("max_level", current_level)), current_level, 15)
 	money = max(0, int(data.get("money", 0)))
 	has_armor = bool(data.get("has_armor", false))
+	best_wave = maxi(0, int(data.get("best_wave", 0)))
 	max_saved_with_us = bool(data.get("max_saved_with_us", false))
 	var saved_endings = data.get("endings", [])
 	if typeof(saved_endings) == TYPE_ARRAY:
@@ -138,6 +143,7 @@ func reset_progress():
 	has_armor = false
 	max_saved_with_us = false
 	endings = []
+	best_wave = 0
 	hoodie_color = Color(0.11, 0.11, 0.14)
 	owned_weapons = ["pistol"]
 	equipped_weapon = "pistol"

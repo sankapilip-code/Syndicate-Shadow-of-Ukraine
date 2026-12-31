@@ -21,7 +21,10 @@ var upgrades_lvl = {
 
 var owned_weapons = {"pistol": true}
 var selected_gun = "pistol"
-var weapon_shop = [["pistol", 0], ["knuckles", 250], ["bat", 400], ["knife", 550], ["uzi", 1100], ["shotgun", 1800], ["ak47", 2800]]
+var weapon_shop = [["pistol", 0], ["knuckles", 250], ["bat", 400], ["knife", 550], ["uzi", 1100], ["shotgun", 1800], ["ak47", 2800], ["molotov", 1500], ["sniper", 4200], ["mg", 5500], ["launcher", 7000]]
+const GUN_ZOOM = {"pistol": 1.6, "knuckles": 1.7, "uzi": 1.6, "knife": 1.6, "bat": 1.45, "shotgun": 1.35, "ak47": 1.3, "sniper": 1.15, "mg": 1.15, "launcher": 1.35, "molotov": 1.9}
+const Waves = preload("res://Scripts/waves.gd")
+@onready var net = get_node_or_null("/root/Net")
 
 var cars = {} # куплені машини та їхня прокачка
 var car_id = "zhuk"
@@ -109,6 +112,7 @@ const SHOTS = {
 	"contracts": [Vector2(-10, -60), Vector2(450, 395), 1.0],
 	"decor": [Vector2(95, -120), Vector2(500, 350), 0.86],
 	"upgrades": [Vector2(0, -70), Vector2(500, 370), 1.35],
+	"online": [Vector2(-10, -60), Vector2(450, 395), 1.0],
 	"settings": [Vector2(-10, -60), Vector2(450, 395), 1.0]
 }
 
@@ -206,7 +210,8 @@ func _ready():
 	name_lbl = make_label(Vector2(38, 76), Vector2(420, 26), 17, AMBER)
 	money_lbl = make_label(Vector2(916, 25), Vector2(196, 40), 26, CASH, HORIZONTAL_ALIGNMENT_RIGHT)
 
-	var tabs = ["lobby", "contracts", "garage", "weapons", "upgrades", "locker", "decor", "settings"]
+	var tabs = ["lobby", "contracts", "garage", "weapons", "upgrades", "locker", "decor", "online", "settings"]
+	if not net or OS.has_feature("web"): tabs.erase("online")
 	if not Cars.ON: tabs.erase("garage")
 	for i in range(tabs.size()):
 		var t = tabs[i]
@@ -246,7 +251,8 @@ func _ready():
 	wire_sound(play_btn)
 	add_child(play_btn)
 
-	switch_tab("lobby")
+	if net: net.changed.connect(_on_net_changed)
+	switch_tab("online" if net and net.active else "lobby")
 	fit_screen()
 	get_viewport().size_changed.connect(fit_screen)
 	move_camera(1.0)
@@ -329,9 +335,34 @@ func spawn_gold_splash():
 			"life": 1.1
 		})
 
+func _on_net_changed():
+	if current_tab == "online": switch_tab("online")
+
+# Випадковий просторий будинок, хвилі до першої смерті
+func start_endless():
+	save_menu()
+	var g = get_node("/root/Global")
+	var map = Waves.MAPS.pick_random()
+	if in_room():
+		if net.is_host(): net.start_level(map, true)
+		else: deny()
+		return
+	g.endless = true
+	g.endless_map = map
+	g.on_foot = false
+	get_tree().change_scene_to_file("res://Scenes/world.tscn")
+
+func in_room() -> bool:
+	return net != null and net.active
+
 func _on_play():
 	save_menu()
 	var g = get_node("/root/Global")
+	if in_room(): # у кімнаті гру запускає лише господар, одразу для всіх
+		if net.is_host(): net.start_level(g.current_level, false)
+		else: deny()
+		return
+	g.endless = false
 	g.race_mode = false
 	g.on_foot = false
 	get_tree().change_scene_to_file("res://Scenes/drive.tscn" if Cars.ON and g.settings["bike"] else "res://Scenes/world.tscn")
@@ -864,6 +895,14 @@ func switch_tab(tab_name: String):
 	match tab_name:
 		"lobby":
 			add_btn(Loc.t("bank_open" if money >= 2000 else "bank_closed"), 300, 588, 390, spawn_gold_splash)
+			var g = get_node_or_null("/root/Global")
+			var eb = add_btn("%s   •   %s" % [Loc.t("endless"), Loc.t("wave_best") % Waves.best(g)], PANEL_X + 8, 446, 392, start_endless, false)
+			eb.size.y = 50
+			Loc.fit(eb, 380, 18)
+			eb.add_theme_stylebox_override("normal", slab(Color(0.2, 0.09, 0.36, 0.96), Color(0.72, 0.42, 1.0)))
+			eb.add_theme_stylebox_override("hover", slab(Color(0.34, 0.16, 0.56, 0.98), Color.WHITE))
+		"online":
+			fill_online(x, y)
 		"locker":
 			add_look_card(0, "skin", skin_colors[skin_idx], func(): skin_idx = (skin_idx + 1) % 3)
 			add_look_card(1, "hair", hair_colors[hair_idx], func(): hair_idx = (hair_idx + 1) % 4)
@@ -879,19 +918,19 @@ func switch_tab(tab_name: String):
 				var cost = weapon_shop[i][1]
 				var own = owned_weapons.has(id)
 				var held = selected_gun == id
-				add_card(Rect2(x + (i % 2) * 195, y + int(i / 2.0) * 87, 189, 81), func():
+				add_card(Rect2(x + (i % 3) * 130, y + int(i / 3.0) * 87, 124, 81), func():
 					if own: selected_gun = id
 					elif money >= cost: money -= cost; owned_weapons[id] = true; selected_gun = id
 					else: deny()
 					, held, func(c):
-						var k = 1.45 if id in ["ak47", "shotgun", "bat"] else 1.7
-						c.draw_set_transform(Vector2(96, 33) - Gun.CENTER[id] * k, 0.0, Vector2(k, k))
+						var k = GUN_ZOOM[id]
+						c.draw_set_transform(Vector2(64, 26) - Gun.CENTER[id] * k, 0.0, Vector2(k, k))
 						Gun.weapon(c, id)
 						c.draw_set_transform(Vector2.ZERO)
-						if not own: c.draw_rect(Rect2(4, 1, 184, 58), Color(0.05, 0.05, 0.08, 0.4))
-						say(c, Vector2(12, 73), Loc.t("w_" + id), 13, Color.WHITE, 92)
+						if not own: c.draw_rect(Rect2(4, 1, 119, 47), Color(0.05, 0.05, 0.08, 0.4))
+						say(c, Vector2(10, 59), Loc.t("w_" + id), 12, Color.WHITE, 108)
 						var state = Loc.t("equipped") if held else (Loc.t("owned") if own else "$%d" % cost)
-						say(c, Vector2(104, 73), state.strip_edges(), 12, AMBER if held else (ICE if own else price_color(cost)), 78, HORIZONTAL_ALIGNMENT_RIGHT))
+						say(c, Vector2(10, 75), state.strip_edges(), 12, AMBER if held else (ICE if own else price_color(cost)), 108))
 		"garage":
 			fill_garage(x, y)
 		"contracts":
@@ -934,6 +973,58 @@ func switch_tab(tab_name: String):
 			panel.lang_changed.connect(func(): switch_tab("settings"))
 			tab_container.add_child(panel)
 			add_reset_btn()
+
+# Кімната: ім'я, адреса друга, список гравців
+func fill_online(x: float, y: float):
+	var g = get_node("/root/Global")
+	var nick = add_field(Loc.t("on_nick"), g.settings["nick"], x, y, 384, net.NICK_LENGTH)
+	nick.editable = not in_room() and not net.connecting
+	nick.text_changed.connect(func(v): g.settings["nick"] = v)
+	if in_room() or net.connecting:
+		add_info(Rect2(x, y + 62, 384, 44), func(c):
+			say(c, Vector2(16, 28), Loc.t("on_connect") if net.connecting else (Loc.t("on_addr") % net.my_address() if net.is_host() else Loc.t("on_wait")), 15, AMBER, 352))
+		var ids = net.players.keys()
+		for i in range(net.MAX_PLAYERS):
+			var nick_ = net.players[ids[i]]["nick"] if i < ids.size() else ""
+			add_info(Rect2(x + (i % 2) * 195, y + 112 + int(i / 2.0) * 50, 189, 44), func(c):
+				var here = nick_ != ""
+				c.draw_circle(Vector2(20, 22), 5, CASH if here else Color(0.25, 0.26, 0.33))
+				say(c, Vector2(34, 28), nick_ if here else "...", 15, Color.WHITE if here else Color(0.45, 0.47, 0.55), 146))
+		add_btn(Loc.t("on_leave"), x, y + 218, 384, func(): net.stop(), false)
+	else:
+		var hb = add_btn(Loc.t("on_host"), x, y + 66, 384, func():
+			g.save_game()
+			net.host(), false)
+		hb.size.y = 46
+		hb.add_theme_stylebox_override("normal", slab(Color(0.06, 0.3, 0.16, 0.96), CASH))
+		var ip = add_field(Loc.t("on_ip"), g.settings["last_ip"], x, y + 122, 384, 45)
+		ip.placeholder_text = "192.168.1.5"
+		var jb = add_btn(Loc.t("on_join"), x, y + 184, 384, func():
+			g.settings["last_ip"] = ip.text.strip_edges()
+			g.save_game()
+			net.join(ip.text), false)
+		jb.size.y = 46
+		if net.error != "":
+			var why = Loc.t(net.error)
+			add_info(Rect2(x, y + 238, 384, 36), func(c): say(c, Vector2(16, 24), why, 14, Color(1.0, 0.45, 0.42), 352))
+	add_info(Rect2(x, y + 284, 384, 56), func(c):
+		c.draw_multiline_string(ThemeDB.fallback_font, Vector2(16, 23), Loc.t("on_beta"), HORIZONTAL_ALIGNMENT_LEFT, 356, 13, 2, Color(0.75, 0.8, 0.88)))
+
+func add_field(caption: String, value: String, x: float, y: float, w: float, limit: int) -> LineEdit:
+	var l = Label.new()
+	l.text = caption
+	l.position = Vector2(x, y - 4)
+	l.add_theme_font_size_override("font_size", 13)
+	l.add_theme_color_override("font_color", ICE)
+	tab_container.add_child(l)
+	var e = LineEdit.new()
+	e.text = value
+	e.max_length = limit
+	e.position = Vector2(x, y + 17)
+	e.size = Vector2(w, 34)
+	e.add_theme_stylebox_override("normal", slab(Color(0.07, 0.075, 0.11, 0.97), ICE))
+	tab_container.add_child(e)
+	return e
 
 func browse_car(step: int):
 	view_car = posmod(view_car + step, Cars.LIST.size())

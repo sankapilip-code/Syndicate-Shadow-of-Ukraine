@@ -42,6 +42,16 @@ var shotgun_mag = 6
 var shotgun_reserve = 24
 var ak_mag = 30
 var ak_reserve = 120
+var sniper_mag = 5
+var sniper_reserve = 20
+var mg_mag = 100
+var mg_reserve = 200
+var launcher_mag = 4
+var launcher_reserve = 8
+var molotov_mag = 1
+var molotov_reserve = 3
+# Скільки патронів дає одна коробка
+const AMMO_BOX = {"pistol": 15, "uzi": 35, "shotgun": 6, "ak": 60, "sniper": 5, "mg": 50, "launcher": 2, "molotov": 1}
 
 var reload_timer = 0.0
 var shoot_cooldown = 0.0
@@ -62,7 +72,11 @@ const WEAPON_STATS = {
 	"pistol":   {"type": "gun",   "damage": 25, "rate": 0.3, "mag": 12, "reload": 1.5},
 	"uzi":      {"type": "gun",   "damage": 25, "rate": 0.1, "mag": 30, "reload": 1.8},
 	"shotgun":  {"type": "gun",   "damage": 100,"rate": 0.8, "mag": 6,  "reload": 2.5},
-	"ak47":     {"type": "gun",   "damage": 35, "rate": 0.15, "mag": 30, "reload": 2.2}
+	"ak47":     {"type": "gun",   "damage": 35, "rate": 0.15, "mag": 30, "reload": 2.2},
+	"sniper":   {"type": "gun",   "damage": 160, "rate": 1.0, "mag": 5, "reload": 2.4},
+	"mg":       {"type": "gun",   "damage": 28, "rate": 0.08, "mag": 100, "reload": 4.0},
+	"launcher": {"type": "gun",   "damage": 170, "rate": 0.9, "mag": 4, "reload": 3.0},
+	"molotov":  {"type": "gun",   "damage": 15, "rate": 0.5, "mag": 1, "reload": 0.9}
 }
 func _ready():
 	add_to_group("player")
@@ -83,10 +97,7 @@ func _ready():
 			
 	apply_saved_loadout()
 	var ammo_mult = 1.0 + 0.25 * bonus("max_ammo")
-	pistol_reserve = int(pistol_reserve * ammo_mult)
-	uzi_reserve = int(uzi_reserve * ammo_mult)
-	shotgun_reserve = int(shotgun_reserve * ammo_mult)
-	ak_reserve = int(ak_reserve * ammo_mult)
+	for key in AMMO_BOX: set(key + "_reserve", int(get(key + "_reserve") * ammo_mult))
 	
 	hero_visual = Node2D.new()
 	hero_visual.z_index = 60
@@ -168,7 +179,7 @@ func equip_weapon(w_name: String):
 func stun(sec: float):
 	stun_timer = max(stun_timer, sec)
 # Слоти: 1 - основна зброя, 2 - пістолет, 3 - ближній бій
-const SLOTS = [["ak47", "shotgun", "uzi"], ["pistol"], ["knife", "bat", "knuckles"]]
+const SLOTS = [["mg", "launcher", "sniper", "ak47", "shotgun", "uzi"], ["pistol", "molotov"], ["knife", "bat", "knuckles"]]
 
 func slot_weapon(i: int) -> String:
 	if SLOTS[i].has(current_weapon): return current_weapon
@@ -235,6 +246,7 @@ func _physics_process(delta):
 		input_dir = Vector2(kx, ky).normalized()
 		
 	var cur_speed = BLOCK_SPEED if is_blocking else SPEED * (1.0 + 0.05 * bonus("speed"))
+	if current_weapon == "mg": cur_speed *= 0.82 # важкий
 	velocity = velocity.move_toward(input_dir * cur_speed, delta * 2800.0)
 	walk_power = move_toward(walk_power, minf(1.0, velocity.length() / 150.0), delta * 7.0)
 	if velocity.length() > 10.0:
@@ -254,35 +266,20 @@ func _physics_process(delta):
 			
 	pose()
 
+func ammo_key() -> String:
+	return "ak" if current_weapon == "ak47" else current_weapon
+
 func get_current_mag() -> int:
-	match current_weapon:
-		"pistol": return pistol_mag
-		"uzi": return uzi_mag
-		"shotgun": return shotgun_mag
-		"ak47": return ak_mag
-	return 0
+	return get(ammo_key() + "_mag") if AMMO_BOX.has(ammo_key()) else 0
 
 func get_current_reserve() -> int:
-	match current_weapon:
-		"pistol": return pistol_reserve
-		"uzi": return uzi_reserve
-		"shotgun": return shotgun_reserve
-		"ak47": return ak_reserve
-	return 0
+	return get(ammo_key() + "_reserve") if AMMO_BOX.has(ammo_key()) else 0
 
 func set_current_mag(val: int):
-	match current_weapon:
-		"pistol": pistol_mag = val
-		"uzi": uzi_mag = val
-		"shotgun": shotgun_mag = val
-		"ak47": ak_mag = val
+	if AMMO_BOX.has(ammo_key()): set(ammo_key() + "_mag", val)
 
 func set_current_reserve(val: int):
-	match current_weapon:
-		"pistol": pistol_reserve = val
-		"uzi": uzi_reserve = val
-		"shotgun": shotgun_reserve = val
-		"ak47": ak_reserve = val
+	if AMMO_BOX.has(ammo_key()): set(ammo_key() + "_reserve", val)
 
 func start_reload():
 	if WEAPON_STATS[current_weapon]["type"] != "gun": return
@@ -313,8 +310,10 @@ func try_shoot():
 	set_current_mag(mag - 1)
 	get_tree().call_group("sfx", "play", "shot_" + current_weapon)
 	get_tree().call_group("enemies", "hear", global_position)
-	get_tree().call_group("fx", "shake", 6.0 if current_weapon == "shotgun" else 2.0)
-	recoil_offset = 6.0 if current_weapon == "shotgun" else 3.5
+	get_tree().call_group("crew", "player_shot")
+	var heavy = current_weapon in ["shotgun", "sniper", "launcher"]
+	get_tree().call_group("fx", "shake", 6.0 if heavy else 2.0)
+	recoil_offset = 6.0 if heavy else 3.5
 	
 	var dir = (get_global_mouse_position() - global_position).normalized()
 	if dir == Vector2.ZERO: dir = Vector2.RIGHT
@@ -322,8 +321,11 @@ func try_shoot():
 	if current_weapon == "shotgun":
 		for ang in [-0.14, -0.05, 0.05, 0.14]:
 			spawn_player_bullet(dir.rotated(ang), with_crit(int(stats["damage"] / 2)))
+	elif current_weapon == "launcher": get_parent().hazards.fire_shell(global_position, dir, with_crit(stats["damage"]))
+	elif current_weapon == "molotov": get_parent().hazards.throw_bottle(global_position, get_global_mouse_position())
+	elif current_weapon == "sniper": spawn_player_bullet(dir, with_crit(stats["damage"]), 1300.0, 3)
 	else:
-		var spread = 0.08 if current_weapon == "uzi" else 0.03
+		var spread = {"uzi": 0.08, "mg": 0.07}.get(current_weapon, 0.03)
 		spawn_player_bullet(dir.rotated(randf_range(-spread, spread)), with_crit(stats["damage"]))
 		
 	if get_current_mag() <= 0 and get_current_reserve() > 0:
@@ -336,12 +338,14 @@ func wall_between(to: Vector2) -> bool:
 	var hit = get_world_2d().direct_space_state.intersect_ray(query)
 	return not hit.is_empty() and hit.collider is StaticBody2D and not hit.collider.is_in_group("enemies")
 
-func spawn_player_bullet(dir: Vector2, dmg: int):
+func spawn_player_bullet(dir: Vector2, dmg: int, speed: float = 750.0, pierce: int = 0):
 	if wall_between(global_position + dir * 36.0): return
 	var b = BULLET_SCENE.instantiate()
 	b.global_position = global_position + dir * 36.0
 	b.direction = dir
 	b.is_enemy_bullet = false
+	b.speed = speed
+	b.pierce = pierce
 	b.set("damage", dmg)
 	get_parent().add_child(b)
 
@@ -357,8 +361,18 @@ func try_melee():
 		var to_en = en.global_position - global_position
 		if to_en.length() <= stats["range"] and dir.dot(to_en.normalized()) > 0.25 and not wall_between(en.global_position):
 			if en.has_method("take_damage"):
+				if en.blocks(dir):
+					get_tree().call_group("sfx", "play", "block")
+					en.alert(global_position)
+					continue
 				get_tree().call_group("sfx", "play", "hit_" + current_weapon)
-				en.take_damage(int(stats["damage"] * (1.0 + 0.2 * bonus("melee_dmg"))))
+				var dmg = stats["damage"] * (1.0 + 0.2 * bonus("melee_dmg"))
+				# Удар зі спини: ніж убиває одразу й тихо, решта б'є втричі сильніше
+				if en.is_unaware(global_position):
+					if current_weapon == "knife" and not en.is_boss(): dmg = en.hp
+					else: dmg *= 3.0
+					if dmg >= en.hp: get_parent().on_silent_kill(self)
+				en.take_damage(int(ceil(dmg)))
 func take_damage(amount: int, heavy_hit: bool = false):
 	if hp <= 0 or in_safe_zone or shield_timer > 0: return
 	# Після влучання є мить перепочинку, щоб кілька ворогів не вбивали миттєво
@@ -390,10 +404,7 @@ func pickup_loot(l_type: String, amt: int):
 	if l_type == "medkit":
 		hp = min(max_hp, hp + 25)
 	elif l_type in ["ammo", "ammo_pistol", "ammo_ak"]:
-		pistol_reserve += 15
-		uzi_reserve += 35
-		shotgun_reserve += 6
-		ak_reserve += 60
+		for key in AMMO_BOX: set(key + "_reserve", get(key + "_reserve") + AMMO_BOX[key])
 	elif WEAPON_STATS.has(l_type):
 		if not owned_weapons.has(l_type):
 			owned_weapons.append(l_type)

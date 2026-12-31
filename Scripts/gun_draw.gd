@@ -12,10 +12,11 @@ const WOOD_LIGHT = Color(0.82, 0.48, 0.19)
 const GOLD = Color(1.0, 0.8, 0.22)
 
 # Де у зброї дуло і де її середина (щоб малювати по центру картки чи предмета)
-const TIP = {"ak47": Vector2(81, -3), "shotgun": Vector2(75, -4), "uzi": Vector2(56, -4), "pistol": Vector2(49, -5)}
+const TIP = {"sniper": Vector2(93, -3), "mg": Vector2(88, -3), "launcher": Vector2(74, -3), "ak47": Vector2(81, -3), "shotgun": Vector2(75, -4), "uzi": Vector2(56, -4), "pistol": Vector2(49, -5)}
 const CENTER = {
 	"ak47": Vector2(46, 2), "shotgun": Vector2(43, 0), "uzi": Vector2(35, 4), "pistol": Vector2(34, 1),
-	"knife": Vector2(37, 0), "bat": Vector2(43, 0), "knuckles": Vector2(27, 0)
+	"knife": Vector2(37, 0), "bat": Vector2(43, 0), "knuckles": Vector2(27, 0),
+	"sniper": Vector2(50, 0), "mg": Vector2(48, 2), "launcher": Vector2(42, 0), "molotov": Vector2(40, 0)
 }
 
 # Прямокутна деталь: контур, колір і світлий верхній край
@@ -34,9 +35,71 @@ static func weapon(v: CanvasItem, id: String, r: float = 0.0):
 		"shotgun": shotgun(v, r)
 		"uzi": uzi(v, r)
 		"pistol": pistol(v, r)
+		"sniper": sniper(v, r)
+		"mg": machine_gun(v, r)
+		"launcher": launcher(v, r)
+		"molotov": molotov(v, r)
 		"knife": knife(v, r)
 		"bat": bat(v, r)
 		_: knuckles(v, r)
+
+static func sniper(v: CanvasItem, r: float):
+	var green = Color(0.27, 0.36, 0.2)
+	part(v, 54 + r, -4.2, 34, 2.4, STEEL) # довгий ствол
+	part(v, 87 + r, -5.2, 5, 4.4, GUNMETAL)
+	v.draw_line(Vector2(89.5 + r, -5), Vector2(89.5 + r, -1), BLACK, 1.0)
+	for s in [-1.0, 1.0]: v.draw_line(Vector2(66 + r, -1), Vector2(66 + s * 3.0 + r, 9), BLACK, 1.8) # сошки
+	shape(v, PackedVector2Array([Vector2(9 + r, -3), Vector2(20 + r, -5), Vector2(60 + r, -5), Vector2(60 + r, 0.6), Vector2(34 + r, 2), Vector2(24 + r, 3), Vector2(13 + r, 8), Vector2(9 + r, 8)]), green)
+	v.draw_line(Vector2(12 + r, -2), Vector2(58 + r, -3.4), green.lightened(0.25), 1.3)
+	part(v, 13 + r, -6.4, 9, 2, green.darkened(0.2)) # щока приклада
+	v.draw_line(Vector2(9.6 + r, -2), Vector2(9.6 + r, 7.4), BLACK, 2.0)
+	shape(v, PackedVector2Array([Vector2(28 + r, 1), Vector2(33 + r, 1), Vector2(31 + r, 10), Vector2(26 + r, 9)]), green.darkened(0.25))
+	part(v, 41 + r, 1.4, 6, 6, GUNMETAL)
+	part(v, 36 + r, -6.2, 20, 3, GUNMETAL)
+	v.draw_line(Vector2(37 + r, -4), Vector2(34 + r, 0.6), STEEL, 1.6) # затвор
+	part(v, 35 + r, -12, 21, 3.8, Color(0.1, 0.11, 0.13)) # приціл
+	part(v, 54 + r, -13, 4.4, 5.8, Color(0.1, 0.11, 0.13))
+	v.draw_line(Vector2(58.4 + r, -12), Vector2(58.4 + r, -8), Color(0.35, 0.8, 1.0), 1.6)
+
+static func machine_gun(v: CanvasItem, r: float):
+	part(v, 50 + r, -4.6, 34, 3.4, STEEL)
+	for i in range(6): v.draw_circle(Vector2(54 + i * 4.4 + r, -2.9), 0.9, BLACK) # кожух із дірками
+	part(v, 82 + r, -5.6, 6, 5.2, GUNMETAL)
+	for s in [-1.0, 1.0]: v.draw_line(Vector2(76 + r, -1), Vector2(76 + s * 3.4 + r, 10), BLACK, 2.0)
+	shape(v, PackedVector2Array([Vector2(9 + r, -5), Vector2(24 + r, -5), Vector2(24 + r, 2), Vector2(9 + r, 7)]), Color(0.16, 0.17, 0.2))
+	part(v, 23 + r, -8, 29, 9.6, GUNMETAL)
+	part(v, 25 + r, -9.6, 18, 2.6, Color(0.27, 0.29, 0.34))
+	v.draw_polyline(PackedVector2Array([Vector2(46 + r, -8), Vector2(46 + r, -12.4), Vector2(55 + r, -12.4), Vector2(55 + r, -5)]), BLACK, 2.4) # ручка
+	shape(v, PackedVector2Array([Vector2(25 + r, 1), Vector2(30 + r, 1), Vector2(28.5 + r, 11), Vector2(23.5 + r, 10)]), Color(0.16, 0.17, 0.2))
+	part(v, 34 + r, 4, 17, 12, Color(0.3, 0.38, 0.2)) # короб зі стрічкою
+	v.draw_line(Vector2(35 + r, 10), Vector2(50 + r, 10), Color(0.18, 0.24, 0.12), 1.2)
+	for i in range(5):
+		v.draw_line(Vector2(36 + i * 3.0 + r, -1), Vector2(36 + i * 3.0 + r, 4), BLACK, 2.6)
+		v.draw_line(Vector2(36 + i * 3.0 + r, -0.4), Vector2(36 + i * 3.0 + r, 3.4), GOLD, 1.6)
+
+static func launcher(v: CanvasItem, r: float):
+	var green = Color(0.33, 0.4, 0.22)
+	shape(v, PackedVector2Array([Vector2(9 + r, -3), Vector2(26 + r, -5), Vector2(26 + r, 2), Vector2(12 + r, 7), Vector2(9 + r, 7)]), Color(0.16, 0.17, 0.2))
+	part(v, 48 + r, -7.6, 23, 9.4, green)
+	for i in range(3): v.draw_line(Vector2(53 + i * 5.0 + r, -7), Vector2(53 + i * 5.0 + r, 1.4), green.darkened(0.35), 1.3)
+	part(v, 69 + r, -9, 4.6, 12, GUNMETAL)
+	v.draw_line(Vector2(73.4 + r, -6.6), Vector2(73.4 + r, 0.8), BLACK, 2.0)
+	part(v, 25 + r, -6, 10, 7, GUNMETAL)
+	part(v, 34 + r, -10, 15, 14.4, GUNMETAL) # барабан
+	for i in range(3): v.draw_circle(Vector2(41.5 + r, -6.4 + i * 3.8), 1.6, GOLD)
+	v.draw_line(Vector2(36 + r, -9), Vector2(47 + r, -9), STEEL, 1.4)
+	shape(v, PackedVector2Array([Vector2(27 + r, 1), Vector2(32 + r, 1), Vector2(30.5 + r, 11), Vector2(25.5 + r, 10)]), Color(0.16, 0.17, 0.2))
+	part(v, 53 + r, 2.6, 4, 7, Color(0.16, 0.17, 0.2))
+	part(v, 29 + r, -11, 2, 5, GUNMETAL)
+
+static func molotov(v: CanvasItem, r: float):
+	var glass = Color(0.2, 0.5, 0.28)
+	shape(v, PackedVector2Array([Vector2(24 + r, -5), Vector2(40 + r, -5), Vector2(45 + r, -2), Vector2(51 + r, -2), Vector2(51 + r, 2), Vector2(45 + r, 2), Vector2(40 + r, 5), Vector2(24 + r, 5)]), glass)
+	v.draw_rect(Rect2(25.4 + r, -1.4, 14, 5.2), Color(0.95, 0.62, 0.18, 0.85)) # бензин
+	v.draw_line(Vector2(26 + r, -3.2), Vector2(39 + r, -3.2), glass.lightened(0.5), 1.3)
+	v.draw_rect(Rect2(29 + r, -4.6, 7, 9.2), Color(0.92, 0.88, 0.76))
+	v.draw_line(Vector2(50 + r, 0), Vector2(56 + r, -2), Color(0.85, 0.82, 0.75), 3.0)
+	for f in [[57.0, 4.6, Color(0.95, 0.3, 0.08)], [58.0, 3.2, Color(1.0, 0.62, 0.15)], [58.0, 1.7, Color(1.0, 0.95, 0.6)]]: v.draw_circle(Vector2(f[0] + r, -3), f[1], f[2])
 
 static func ak47(v: CanvasItem, r: float):
 	part(v, 58 + r, -4.2, 19, 2.6, STEEL) # ствол
@@ -152,10 +215,14 @@ static func hands(v: CanvasItem, id: String, sleeve: Color, skin: Color, r: floa
 		"ak47": grip = Vector2(29 + r, 5)
 		"shotgun": grip = Vector2(25 + r, 2)
 		"uzi": grip = Vector2(33.5 + r, 6)
+		"sniper": grip = Vector2(30 + r, 5)
+		"mg": grip = Vector2(27 + r, 6)
+		"launcher": grip = Vector2(29 + r, 6)
+		"molotov": grip = Vector2(30 + r, 1)
 		"knife": grip = Vector2(24 + r, 0)
 		"bat": grip = Vector2(24 + r, 0)
 		"knuckles", "fists": grip = Vector2(23 + r, 0)
-	var front = {"ak47": Vector2(52 + r, 2), "shotgun": Vector2(54 + r, 3)}
+	var front = {"sniper": Vector2(53 + r, 2), "mg": Vector2(58 + r, 2), "launcher": Vector2(55 + r, 5), "ak47": Vector2(52 + r, 2), "shotgun": Vector2(54 + r, 3)}
 	if front.has(id):
 		Hero.capsule(v, Vector2(9, 5), front[id] - Vector2(6, -2), 2.6, sleeve.darkened(0.18))
 		fist(v, front[id], skin)

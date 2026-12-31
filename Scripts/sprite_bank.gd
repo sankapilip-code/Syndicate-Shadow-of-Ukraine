@@ -76,7 +76,12 @@ func bake(key: String, size: Vector2, origin: Vector2, draw_it: Callable) -> Dic
 		cells[key] = {"rect": Rect2(cursor, size), "origin": origin}
 		var painter = Node2D.new()
 		painter.position = cursor + origin
-		painter.draw.connect(func(): draw_it.call(painter))
+		# Хто замовив малюнок, міг зникнути раніше, ніж його намалювали. Тоді наступний замовить знову
+		var who = draw_it.get_object_id()
+		painter.draw.connect(func():
+			if is_instance_id_valid(who): draw_it.call(painter)
+			elif not painter.has_meta("done"): cells.erase(key)
+			painter.set_meta("done", true))
 		root.add_child(painter)
 		cursor.x += size.x + GAP
 		row = maxf(row, size.y)

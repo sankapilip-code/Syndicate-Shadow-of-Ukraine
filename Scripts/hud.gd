@@ -71,6 +71,18 @@ func draw_minimap(p):
 	draw_circle(me, 4.5, Color.BLACK)
 	draw_circle(me, 3.3, Color(0.3, 1.0, 0.5))
 
+# Смуга здоров'я боса з'являється, коли він побачив гравця
+func draw_boss_bar():
+	for b in get_tree().get_nodes_in_group("bosses"):
+		if b.is_dead or (b.alert_timer <= 0.0 and b.hp == b.max_hp): continue
+		var w = minf(440.0, size.x - 580.0)
+		var r = Rect2((size.x - w) * 0.5 + 30, 16, w, 44)
+		box(r, Color(1.0, 0.25, 0.25))
+		text(r.position + Vector2(0, 19), Loc.t("boss_" + b.enemy_role), 15, Color(1.0, 0.85, 0.4), w, HORIZONTAL_ALIGNMENT_CENTER)
+		draw_rect(Rect2(r.position + Vector2(12, 26), Vector2(w - 24, 10)), Color(0, 0, 0, 0.7))
+		draw_rect(Rect2(r.position + Vector2(12, 26), Vector2((w - 24) * clampf(float(b.hp) / b.max_hp, 0.0, 1.0), 10)), Color(0.95, 0.2, 0.25))
+		return
+
 # Підказка на 5 рівні: напис зверху і стрілка від гравця до зачиненого туалету
 func draw_find_max(p):
 	var blue = Color(0.35, 0.75, 1.0)
@@ -102,6 +114,14 @@ func _draw():
 	text(Vector2(28, 100), "$%d" % p.money, 20, Color(0.3, 1.0, 0.5))
 	text(Vector2(120, 90), "[G] %s: %d" % [Loc.t("grenades"), world.flashbang_ammo], 13, Color(0.4, 0.85, 1.0))
 	text(Vector2(120, 108), "%s: %d" % [Loc.t("enemies"), get_tree().get_nodes_in_group("enemies").size()], 13, Color(1.0, 0.5, 0.5))
+	if world.waves:
+		if not world.waves.fighting: text(Vector2(size.x * 0.5 - 250, 190), Loc.t("next_wave") % ceili(maxf(0.0, world.waves.pause)), 26, Color(1.0, 0.8, 0.3), 500, HORIZONTAL_ALIGNMENT_CENTER)
+	else:
+		var tag = Rect2(14, 124, 130, 24)
+		var mood = Color(1.0, 0.35, 0.35) if world.alarm else Color(0.45, 0.85, 1.0)
+		box(tag, mood)
+		text(tag.position + Vector2(0, 17), Loc.t("alarm" if world.alarm else "quiet"), 13, mood, tag.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+	draw_boss_bar()
 	map_base.visible = get_node("/root/Global").settings["minimap"]
 	if map_base.visible: draw_minimap(p)
 	if world.near_trunk():
@@ -147,6 +167,9 @@ func _draw():
 		var prog = clamp(1.0 - p.reload_timer / p.reload_time(), 0.0, 1.0)
 		draw_rect(Rect2(a.position.x + 14, a.position.y + 78, 172, 10), Color(0, 0, 0, 0.6))
 		draw_rect(Rect2(a.position.x + 14, a.position.y + 78, 172 * prog, 10), Color(1.0, 0.82, 0.2))
+	elif stats["mag"] > 40: # довга стрічка кулемета
+		draw_rect(Rect2(a.position.x + 14, a.position.y + 77, 172, 12), Color(0.25, 0.25, 0.32))
+		draw_rect(Rect2(a.position.x + 14, a.position.y + 77, 172.0 * mag / stats["mag"], 12), Color(1.0, 0.82, 0.2))
 	else:
 		var cell = 172.0 / stats["mag"]
 		for i in range(stats["mag"]):
