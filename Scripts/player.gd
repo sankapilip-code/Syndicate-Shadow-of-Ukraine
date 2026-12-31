@@ -2,6 +2,7 @@ extends CharacterBody2D
 
 const SPEED = 310.0
 const BLOCK_SPEED = 145.0
+const Hero = preload("res://Scripts/hero_draw.gd")
 const BULLET_SCENE = preload("res://Scenes/bullet.tscn")
 const LOOT_SCENE = preload("res://Scenes/loot.tscn")
 
@@ -329,37 +330,24 @@ func pickup_loot(l_type: String, amt: int):
 		equip_weapon(l_type)
 		save_loadout_to_global()
 # Округла частина тіла з чорним контуром
-func capsule(v: Node2D, a: Vector2, b: Vector2, r: float, col: Color):
-	var black = Color(0.05, 0.05, 0.07)
-	v.draw_line(a, b, black, (r + 1.6) * 2.0)
-	v.draw_circle(a, r + 1.6, black)
-	v.draw_circle(b, r + 1.6, black)
-	v.draw_line(a, b, col, r * 2.0)
-	v.draw_circle(a, r, col)
-	v.draw_circle(b, r, col)
-
 func _on_hero_draw():
 	var black = Color(0.05, 0.05, 0.07)
 	var skin = Color(0.95, 0.76, 0.62)
 	var hoodie = Color(0.11, 0.11, 0.14)
 	var hoodie_dark = Color(0.07, 0.07, 0.09)
-	var hair = Color(0.36, 0.21, 0.12)
-	var pants = Color(0.15, 0.16, 0.21)
 	var metal = Color(0.45, 0.5, 0.58)
 	var dark_metal = Color(0.18, 0.2, 0.24)
 	var wood = Color(0.72, 0.36, 0.12)
 	var light_wood = Color(0.9, 0.58, 0.24)
 	var steel = Color(0.88, 0.94, 1.0)
 	
-	# Скін, куплений або вибраний у меню
+	# Скін з меню
 	var g = get_node_or_null("/root/Global")
-	if g:
-		var look = g.menu_data
-		hoodie = g.hoodie_color
-		hoodie_dark = hoodie.darkened(0.35)
-		skin = [Color(0.95, 0.76, 0.62), Color(0.82, 0.58, 0.42), Color(0.36, 0.22, 0.15)][int(look.get("skin_idx", 0))]
-		hair = [Color(0.36, 0.21, 0.12), Color(0.92, 0.8, 0.35), Color(0.08, 0.08, 0.1), Color(0.8, 0.32, 0.12)][int(look.get("hair_idx", 0))]
-		pants = [Color.WHITE, Color(0.15, 0.16, 0.21), Color(0.15, 0.28, 0.48), Color(0.08, 0.08, 0.1)][int(look.get("pants_idx", 1))]
+	var look = Hero.make_look(g.menu_data if g else {})
+	look["armor"] = has_armor and not is_blocking
+	skin = look["skin"]
+	hoodie = look["body"]
+	hoodie_dark = hoodie.darkened(0.35)
 	
 	var mouse_dir = (get_global_mouse_position() - global_position).normalized()
 	var flip = -1.0 if mouse_dir.x < 0 else 1.0
@@ -377,52 +365,8 @@ func _on_hero_draw():
 		var bar_col = Color(1.0, 0.2, 0.25) if block_broken_timer > 0 else Color(0.2, 0.85, 1.0)
 		hero_visual.draw_rect(Rect2(-17, -43 + bounce, 34.0 * (stamina / max_stamina), 3), bar_col)
 		
-	var look_data = g.menu_data if g else {}
 	var body_col = Color(0.3, 0.7, 1.0) if is_blocking else (Color(0.45, 0.75, 1.0) if stun_timer > 0 else hoodie)
-	if g and int(look_data.get("hoodie_idx", 1)) == 0 and not is_blocking: body_col = skin
-	var y = bounce
-	hero_visual.draw_rect(Rect2(-13, 24, 26, 5), Color(0, 0, 0, 0.35))
-	# Ноги та кросівки
-	capsule(hero_visual, Vector2(-6, 10 + y), Vector2(-6 + step, 21), 3.5, pants)
-	capsule(hero_visual, Vector2(6, 10 + y), Vector2(6 - step, 21), 3.5, pants)
-	capsule(hero_visual, Vector2(-7 + step, 24), Vector2(-4 + step + flip * 2.0, 24), 2.5, Color.WHITE)
-	capsule(hero_visual, Vector2(5 - step, 24), Vector2(8 - step + flip * 2.0, 24), 2.5, Color.WHITE)
-	# Тулуб
-	capsule(hero_visual, Vector2(-4, -2 + y), Vector2(4, -2 + y), 9.0, body_col)
-	hero_visual.draw_rect(Rect2(-12, 7 + y, 24, 4), pants)
-	if has_armor and not is_blocking:
-		capsule(hero_visual, Vector2(-4, 0 + y), Vector2(4, 0 + y), 6.0, Color(0.2, 0.45, 0.25))
-		hero_visual.draw_rect(Rect2(-6, 1 + y, 5, 5), Color(0.14, 0.3, 0.17))
-		hero_visual.draw_rect(Rect2(1, 1 + y, 5, 5), Color(0.14, 0.3, 0.17))
-	var chain = int(look_data.get("chain_idx", 0))
-	if chain > 0:
-		var chain_col = Color(0.85, 0.88, 0.95) if chain == 1 else Color(1.0, 0.84, 0.15)
-		hero_visual.draw_polyline(PackedVector2Array([Vector2(-6, -10 + y), Vector2(0, -3 + y), Vector2(6, -10 + y)]), chain_col, 2.0)
-	# Голова
-	var head = Vector2(0, -19 + y)
-	hero_visual.draw_circle(head, 12.5, black)
-	hero_visual.draw_circle(head, 11.0, skin)
-	var hat = int(look_data.get("hat_idx", 0))
-	if hat == 2: # балаклава
-		hero_visual.draw_circle(head, 11.0, Color(0.1, 0.1, 0.13))
-		hero_visual.draw_rect(Rect2(-8 + flip * 2.0, -22 + y, 16, 6), skin)
-	elif hat == 1: # кепка
-		capsule(hero_visual, Vector2(-5, -28 + y), Vector2(5, -28 + y), 4.0, Color(0.85, 0.15, 0.2))
-		capsule(hero_visual, Vector2(flip * 6.0, -26 + y), Vector2(flip * 15.0, -26 + y), 1.5, Color(0.85, 0.15, 0.2))
-	else:
-		capsule(hero_visual, Vector2(-6, -27 + y), Vector2(6, -27 + y), 4.5, hair)
-		hero_visual.draw_circle(Vector2(-flip * 8.0, -22 + y), 4.0, hair)
-	for ex in [-3.0, 4.0]:
-		var eye = Vector2(ex + flip * 2.0, -19 + y)
-		hero_visual.draw_circle(eye, 2.6, Color.WHITE)
-		hero_visual.draw_circle(eye + Vector2(flip * 0.8, 0), 1.4, black)
-	var glasses = int(look_data.get("glasses_idx", 0))
-	if glasses > 0:
-		var gl_col = Color(0.06, 0.06, 0.08) if glasses == 1 else Color(1.0, 0.15, 0.25)
-		hero_visual.draw_rect(Rect2(-8 + flip * 2.0, -22 + y, 17, 5), gl_col)
-	var mustache = int(look_data.get("mustache_idx", 0))
-	if mustache > 0:
-		hero_visual.draw_rect(Rect2(-5 + flip * 2.0, -14 + y, 11, 3 if mustache == 1 else 6), Color(0.15, 0.1, 0.08))
+	Hero.body(hero_visual, look, body_col, step, bounce, flip)
 	
 	var swing_offset = sin(swing_timer * 25.0) * 1.2 if swing_timer > 0 else 0.0
 	hero_visual.draw_set_transform(Vector2(0, bounce), mouse_dir.angle() + swing_offset, Vector2(1.0, flip))

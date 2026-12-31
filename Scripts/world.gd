@@ -25,6 +25,9 @@ var story_label: Label
 var hud_label: RichTextLabel
 
 const NAV_CELL = 24.0
+const Hero = preload("res://Scripts/hero_draw.gd")
+const Levels = preload("res://Scripts/levels.gd")
+var theme_info = {}
 var nav: AStarGrid2D
 var walls = []
 var rooms = []
@@ -51,6 +54,7 @@ func _ready():
 	if g:
 		if g.has_method("load_game"): g.load_game()
 		current_level = g.current_level
+	theme_info = Levels.info(current_level)
 	build_detailed_house_level()
 	spawn_level_enemies()
 	spawn_map_pickups()
@@ -71,6 +75,7 @@ func _ready():
 	create_death_menu()
 	create_max_choice_menu()
 	create_story_popup()
+	show_story_msg("РІВЕНЬ %d/15: %s" % [current_level, theme_info["name"]])
 
 func _unhandled_input(event):
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -197,18 +202,24 @@ func build_detailed_house_level():
 		build_nav()
 		return
 
+	# Кожен рівень має своє планування, яке не міняється при повторі
+	seed(current_level * 7919)
 	build_big_house()
+	randomize()
 	build_nav()
 
 # Великий будинок: сітка кімнат, двері завжди з'єднують усі кімнати
 func build_big_house():
-	var cols = clampi(4 + int((current_level - 1) / 5), 4, 6)
+	var cols: int = theme_info["cols"]
 	var rows = 3
-	var rw = 420.0
-	var rh = 360.0
+	var rw = float(theme_info["rw"])
+	var rh = float(theme_info["rh"])
 	var left = -260.0
 	var top = -rh * 1.5
 	add_outer_walls(left, top, rw * cols, rh * rows)
+	var right = left + rw * cols
+	trees[2] = Vector2(right + 170, -370)
+	trees[3] = Vector2(right + 170, 370)
 
 	# Випадковий лабіринт (обхід у глибину)
 	var opened = {}
@@ -237,17 +248,21 @@ func build_big_house():
 			var y = top + r * rh
 			# Додаткові двері (30%), щоб були обхідні шляхи
 			if c < cols - 1:
-				if opened.has([cell, cell + Vector2i.RIGHT]) or randf() < 0.3:
+				if randf() < theme_info["open"]:
+					pass # відкритий простір без стіни
+				elif opened.has([cell, cell + Vector2i.RIGHT]) or randf() < theme_info["extra"]:
 					add_vwall(x + rw - 10, y, y + rh, [y + rh * 0.5 - 45])
 				else:
 					add_wall(x + rw - 10, y, 20, rh)
 			if r < rows - 1:
-				if opened.has([cell, cell + Vector2i.DOWN]) or randf() < 0.3:
+				if randf() < theme_info["open"]:
+					pass
+				elif opened.has([cell, cell + Vector2i.DOWN]) or randf() < theme_info["extra"]:
 					add_hwall(y + rh - 10, x, x + rw, [x + rw * 0.5 - 45])
 				else:
 					add_wall(x, y + rh - 10, rw, 20)
 
-			var kind = ["living", "bedroom", "kitchen", "storage", "office"].pick_random()
+			var kind = theme_info["kinds"].pick_random()
 			if cell == Vector2i(1, 0): kind = "bath"
 			furnish_room(Rect2(x, y, rw, rh), kind)
 
@@ -262,9 +277,10 @@ func furnish_room(rect: Rect2, kind: String):
 		"kitchen": [Color(0.42, 0.40, 0.34), "tile_k"],
 		"storage": [Color(0.22, 0.25, 0.26), "concrete"],
 		"office": [Color(0.25, 0.16, 0.18), "carpet"],
+		"hall": [Color(0.24, 0.20, 0.22), "concrete"],
 		"bath": [Color(0.32, 0.36, 0.41), "tile"]
 	}
-	rooms.append({"rect": rect, "col": floors[kind][0], "floor": floors[kind][1]})
+	rooms.append({"rect": rect, "col": floors[kind][0] * theme_info["tint"], "floor": floors[kind][1]})
 	var p = rect.position + Vector2(12, 12)
 	var q = rect.end - Vector2(12, 12)
 	var brown = Color(0.42, 0.21, 0.10)
@@ -273,6 +289,11 @@ func furnish_room(rect: Rect2, kind: String):
 		var mid = rect.get_center()
 		add_prop(mid.x - 90, mid.y - 60, 180, 120, Color(0.5, 0.12, 0.16, 0.75), "rug", false)
 	match kind:
+		"hall":
+			add_prop(p.x + 30, p.y + 30, 50, 50, Color(0.35, 0.3, 0.34), "pillar")
+			add_prop(q.x - 80, p.y + 30, 50, 50, Color(0.35, 0.3, 0.34), "pillar")
+			add_prop(p.x + 30, q.y - 80, 50, 50, Color(0.35, 0.3, 0.34), "pillar")
+			add_prop(q.x - 80, q.y - 80, 50, 50, Color(0.35, 0.3, 0.34), "pillar")
 		"living":
 			add_prop(p.x, p.y, 130, 55, Color(0.18, 0.35, 0.30), "sofa")
 			add_prop(q.x - 110, p.y, 110, 30, Color(0.08, 0.08, 0.1), "tv")
@@ -411,17 +432,18 @@ func spawn_level_enemies():
 		total_enemies = 7; was_started = true
 		return
 		
-	var available_weapons = ["pistol", "shotgun", "uzi", "knife"]
-	if current_level >= 3: available_weapons.append("ak47")
+	var available_weapons = ["pistol", "knife"]
+	if current_level >= 3: available_weapons.append("uzi")
+	if current_level >= 5: available_weapons.append("shotgun")
+	if current_level >= 7: available_weapons.append("ak47")
+	if current_level >= 11: available_weapons.append("ak47")
 	
-	var min_bots = clamp(5 + int(current_level / 2), 6, 10)
-	var max_bots = clamp(7 + int(current_level / 2), 8, 13)
-	var cnt = randi_range(min_bots, max_bots) + int((current_level - 1) / 5) * 2 + 2
+	var cnt = 4 + current_level
 	
 	var used_positions: Array[Vector2] = []
 	var spawned = 0
 	var attempts = 0
-	while spawned < cnt and attempts < 200:
+	while spawned < cnt and attempts < 600:
 		attempts += 1
 		var room_data = rooms[randi() % rooms.size()]
 		if room_data["floor"] == "tile": continue
@@ -439,7 +461,7 @@ func spawn_level_enemies():
 		
 		var e = ENEMY_SCENE.instantiate()
 		e.global_position = pos
-		var is_guard = current_level >= 10 or (current_level >= 4 and randf() < 0.35)
+		var is_guard = current_level >= 4 and randf() < (current_level - 3) * 0.08
 		e.set("enemy_role", "guard" if is_guard else "bandit")
 		e.set("weapon_type", available_weapons[randi() % available_weapons.size()])
 		add_child(e)
@@ -587,10 +609,10 @@ func trigger_death():
 		death_panel.visible = true
 	get_tree().paused = true
 func _draw():
-	draw_rect(Rect2(-1400, -1200, 4400, 2400), Color(0.14, 0.29, 0.13))
+	draw_rect(Rect2(-1400, -1200, 4400, 2400), theme_info["ground"])
 	for gt in grass_tufts:
-		draw_line(gt, gt + Vector2(-3, -7), Color(0.20, 0.42, 0.17), 2.0)
-		draw_line(gt, gt + Vector2(3, -6), Color(0.11, 0.22, 0.10), 2.0)
+		draw_line(gt, gt + Vector2(-3, -7), theme_info["ground"].lightened(0.18), 2.0)
+		draw_line(gt, gt + Vector2(3, -6), theme_info["ground"].darkened(0.25), 2.0)
 	draw_rect(Rect2(-950, 440, 490, 90), Color(0.16, 0.17, 0.19))
 	draw_rect(Rect2(-550, -35, 90, 565), Color(0.16, 0.17, 0.19))
 	draw_rect(Rect2(-550, -35, 290, 70), Color(0.20, 0.21, 0.24))
@@ -620,8 +642,8 @@ func _draw():
 		draw_circle(max_toilet_pos, 18, Color(0.2, 0.65, 1.0, 0.35))
 		draw_rect(Rect2(max_toilet_pos.x - 9, max_toilet_pos.y - 9, 18, 18), Color(0.2, 0.55, 0.95))
 	for w in walls:
-		draw_rect(w, Color(0.07, 0.07, 0.09))
-		draw_rect(w, Color(0.26, 0.28, 0.32), false, 1.5)
+		draw_rect(w, theme_info["wall"])
+		draw_rect(w, theme_info["wall"].lightened(0.3), false, 1.5)
 	for d in doors:
 		var p1 = d["hinge"]
 		var p2 = p1 + Vector2.from_angle(d["angle"]) * d["length"]
@@ -684,10 +706,10 @@ func draw_david_bicycle(pos: Vector2, ang: float, with_rider: bool):
 	var black = Color(0.05, 0.05, 0.08)
 	var frame_col = Color(0.90, 0.16, 0.22)
 	var chrome = Color(0.88, 0.92, 0.98)
-	var skin = Color(0.95, 0.76, 0.62)
-	var hoodie = g.hoodie_color if (g and g.get("hoodie_color") != null) else Color(0.11, 0.11, 0.14)
-	var pants = Color(0.15, 0.16, 0.22)
-	var hair = Color(0.36, 0.21, 0.12)
+	var look = Hero.make_look(g.menu_data if g else {})
+	var skin = look["skin"]
+	var hoodie = look["body"]
+	var pants = look["pants"]
 	var pedal_phase = Time.get_ticks_msec() * 0.016 if with_rider else 0.0
 	var bounce = sin(pedal_phase * 2.0) * 1.2 if with_rider else 0.0
 	draw_set_transform(pos, ang, Vector2.ONE)
@@ -716,11 +738,7 @@ func draw_david_bicycle(pos: Vector2, ang: float, with_rider: bool):
 		var torso = PackedVector2Array([Vector2(-18, -15 + bounce), Vector2(-4, -15 + bounce), Vector2(1, -34 + bounce), Vector2(-14, -35 + bounce)])
 		draw_colored_polygon(torso, hoodie)
 		draw_polyline(torso + PackedVector2Array([Vector2(-18, -15 + bounce)]), black, 1.8)
-		draw_rect(Rect2(-12, -50 + bounce, 16, 15), skin)
-		draw_rect(Rect2(-12, -50 + bounce, 16, 15), black, false, 1.8)
-		draw_rect(Rect2(0, -45 + bounce, 3, 3), black)
-		draw_rect(Rect2(-14, -54 + bounce, 19, 7), hair)
-		draw_rect(Rect2(-14, -54 + bounce, 19, 7), black, false, 1.5)
+		Hero.head(self, Vector2(-4, -44 + bounce), look, 1.0)
 		draw_line(Vector2(-4, -30 + bounce), Vector2(15, -19), hoodie, 5.5)
 		draw_circle(Vector2(15, -19), 3.5, skin)
 		draw_line(Vector2(-11, -15 + bounce), Vector2(-3, 4) + foot_off, pants, 5.5)

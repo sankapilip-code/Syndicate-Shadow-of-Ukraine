@@ -24,6 +24,9 @@ var strafe_dir = 1.0
 var strafe_timer = 0.0
 var path = PackedVector2Array()
 var path_timer = 0.0
+var level = 1
+var damage_mult = 1.0
+var reaction = 0.5
 
 func _ready():
 	add_to_group("enemies")
@@ -50,6 +53,13 @@ func _ready():
 		max_hp = 30; speed = 270.0
 	else:
 		max_hp = 50; speed = 190.0
+	var g = get_node_or_null("/root/Global")
+	if g: level = g.current_level
+	if enemy_role != "boss":
+		max_hp = int(max_hp * (1.0 + 0.05 * (level - 1)))
+		speed *= 0.88 + 0.015 * (level - 1)
+	damage_mult = 0.8 + 0.04 * (level - 1)
+	reaction = max(0.18, 0.55 - 0.028 * (level - 1))
 	hp = max_hp
 	
 	for child in get_children():
@@ -184,14 +194,14 @@ func _physics_process(delta):
 	move_and_slide()
 	
 	# 0.35 секунди на реакцію, щоб гра була чесною
-	if has_los and see_time > 0.35:
+	if has_los and see_time > reaction:
 		# Стріляє на випередження
 		var target_vel = target.velocity if target is CharacterBody2D else Vector2.ZERO
 		var aim = global_position.direction_to(target.global_position + target_vel * (dist / 750.0) * 0.8)
 		if enemy_role == "boss":
 			if dist <= 68.0 and punch_timer <= 0:
 				punch_timer = 1.1
-				if target.has_method("take_damage"): target.take_damage(35)
+				if target.has_method("take_damage"): target.take_damage(int(35 * damage_mult))
 				if slam_cooldown <= 0 and target.has_method("stun"):
 					slam_cooldown = 7.5
 					target.stun(2.0)
@@ -210,7 +220,7 @@ func _physics_process(delta):
 			spawn_bullet(aim, 14 if enemy_role == "guard" else 10)
 		elif not is_shooter and dist <= 58.0 and punch_timer <= 0:
 			punch_timer = 0.85
-			if target.has_method("take_damage"): target.take_damage(18 if enemy_role == "runner" else 25)
+			if target.has_method("take_damage"): target.take_damage(int((18 if enemy_role == "runner" else 25) * damage_mult))
 			
 	if enemy_visual: enemy_visual.queue_redraw()
 
@@ -228,7 +238,7 @@ func spawn_bullet(dir: Vector2, dmg: int):
 	b.global_position = global_position + dir * 42.0
 	b.direction = dir.rotated(randf_range(-0.05, 0.05))
 	b.is_enemy_bullet = true
-	b.set("damage", dmg)
+	b.set("damage", int(round(dmg * damage_mult)))
 	get_parent().add_child(b)
 # Округла частина тіла з чорним контуром
 func capsule(v: Node2D, a: Vector2, b: Vector2, r: float, col: Color):
