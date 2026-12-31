@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#08081c"/>
+      <stop offset="1" stop-color="#5c1650"/>
+    </linearGradient>
+    <clipPath id="card"><rect x="8" y="8" width="240" height="240" rx="44"/></clipPath>
+  </defs>
+  <g clip-path="url(#card)">
+    <rect width="256" height="256" fill="url(#sky)"/>
+    <circle cx="128" cy="112" r="88" fill="#fff2cc" fill-opacity="0.14"/>
+    <circle cx="128" cy="112" r="76" fill="#ffc726"/>
+    <path d="M0 150h36v-28h34v44h116v-56h36v34h34v112H0z" fill="#0f0d1f"/>
+    <path d="M18 162h10v12H18zM46 136h10v12H46zM46 160h10v12H46zM196 126h10v12h-10zM196 152h10v12h-10zM230 160h10v12h-10z" fill="#ffc74d"/>
+    <path d="M38 256c0-52 34-76 90-76s90 24 90 76z" fill="#1c1c24" stroke="#0d0d12" stroke-width="8"/>
+    <path d="M94 186l34 34 34-34" fill="none" stroke="#ffd626" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="128" cy="128" r="60" fill="#f2c29e" stroke="#0d0d12" stroke-width="8"/>
+    <path d="M70 116c-4-42 24-64 58-64s62 22 58 64c-14-22-32-28-58-28s-44 6-58 28z" fill="#5c361f" stroke="#0d0d12" stroke-width="8" stroke-linejoin="round"/>
+    <path d="M78 122h100v14c0 12-8 18-20 18s-22-8-24-20h-12c-2 12-12 20-24 20s-20-6-20-18z" fill="#0f0f16"/>
+    <path d="M88 130h24M144 130h24" stroke="#ff4099" stroke-width="6" stroke-linecap="round"/>
+    <path d="M114 170h28" stroke="#0d0d12" stroke-width="6" stroke-linecap="round"/>
+  </g>
+  <rect x="12" y="12" width="232" height="232" rx="40" fill="none" stroke="#ff4099" stroke-width="8"/>
+</svg>
