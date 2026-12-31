@@ -80,6 +80,7 @@ var bg_node: Node2D = null
 var preview_node: Node2D = null
 var tab_container: Control = null
 var play_btn: Button = null
+var endings_lbl: Label = null
 var money_lbl: Label = null
 var tab_btns = {}
 
@@ -240,6 +241,23 @@ func add_reset_btn():
 		if g: g.reset_progress()
 		get_tree().reload_current_scene())
 	tab_container.add_child(b)
+
+# Після першого проходження показує, скільки кінцівок відкрито
+func update_endings_label():
+	var g = get_node_or_null("/root/Global")
+	if not g or g.endings.is_empty(): return
+	if not endings_lbl:
+		endings_lbl = Label.new()
+		endings_lbl.position = Vector2(815, 480)
+		endings_lbl.size = Vector2(300, 26)
+		endings_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		endings_lbl.add_theme_font_size_override("font_size", 16)
+		endings_lbl.add_theme_constant_override("outline_size", 5)
+		endings_lbl.add_theme_color_override("font_outline_color", Color.BLACK)
+		endings_lbl.add_theme_color_override("font_color", Color(1.0, 0.8, 0.3))
+		add_child(endings_lbl)
+	var txt = "ГРУ ПРОЙДЕНО! КІНЦІВКИ %d/2" if lang == "ua" else "GAME COMPLETED! ENDINGS %d/2"
+	endings_lbl.text = txt % g.endings.size()
 
 func spawn_gold_splash():
 	dive_timer = 0.7
@@ -433,6 +451,7 @@ func _on_preview_draw():
 		Hero.capsule(preview_node, Vector2(side * 17, 9), Vector2(side * 17, 10), 2.8, look["skin"])
 
 func switch_tab(tab_name: String):
+	update_endings_label()
 	current_tab = tab_name
 	for child in tab_container.get_children():
 		child.queue_free()
