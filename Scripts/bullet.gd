@@ -6,6 +6,7 @@ var is_enemy_bullet = false
 var damage: int = 25
 
 func _ready():
+	process_mode = Node.PROCESS_MODE_PAUSABLE
 	body_entered.connect(_on_body_entered)
 	# Якщо в кулі є квадрат — робимо його витягнутим, як справжня куля-трасер!
 	if has_node("ColorRect"):

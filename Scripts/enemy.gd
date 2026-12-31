@@ -30,6 +30,7 @@ var reaction = 0.5
 var wake_timer = 2.5 # вороги не одразу помічають гравця
 
 func _ready():
+	process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_to_group("enemies")
 	# Частина бандитів стає "танками" (15%) або "бігунами" (15%)
 	if enemy_role == "bandit":

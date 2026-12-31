@@ -22,7 +22,8 @@ var story_panel: PanelContainer
 var win_stats_label: Label
 var death_stats_label: Label
 var story_label: Label
-var hud_label: RichTextLabel
+const HUD_SCRIPT = preload("res://Scripts/hud.gd")
+var hud: Control = null
 
 const NAV_CELL = 24.0
 const Hero = preload("res://Scripts/hero_draw.gd")
@@ -605,7 +606,7 @@ func trigger_death():
 		g.money = $Player.money
 		if g.has_method("save_game"): g.save_game()
 	if death_stats_label:
-		death_stats_label.text = "Давід загинув на рівні %d.\nОбери дію нижче або натисни R:" % current_level
+		death_stats_label.text = "Рівень %d: %s\nЗалишилось ворогів: %d" % [current_level, theme_info["name"], get_tree().get_nodes_in_group("enemies").size()]
 	if death_panel:
 		death_panel.visible = true
 	get_tree().paused = true
@@ -754,62 +755,59 @@ func style_hud():
 	if has_node("CanvasLayer/Label"):
 		$CanvasLayer/Label.visible = false
 	var layer = CanvasLayer.new(); layer.layer = 15; add_child(layer)
-	var panel = PanelContainer.new(); panel.position = Vector2(14, 14)
-	var sb = StyleBoxFlat.new()
-	sb.bg_color = Color(0.06, 0.06, 0.09, 0.88); sb.border_color = Color(1.0, 0.18, 0.45, 0.95)
-	sb.set_border_width_all(2); sb.set_corner_radius_all(8)
-	sb.content_margin_left = 12; sb.content_margin_right = 12; sb.content_margin_top = 6; sb.content_margin_bottom = 6
-	panel.add_theme_stylebox_override("panel", sb); layer.add_child(panel)
-	hud_label = RichTextLabel.new()
-	hud_label.bbcode_enabled = true; hud_label.fit_content = true; hud_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	hud_label.add_theme_font_size_override("normal_font_size", 15)
-	panel.add_child(hud_label)
+	hud = HUD_SCRIPT.new()
+	hud.world = self
+	layer.add_child(hud)
 
 func update_hud_text():
-	if not hud_label or not has_node("Player"): return
-	var p = $Player
-	var p_hp = get_player_hp()
-	var p_money = int(p.get("money")) if p.get("money") != null else 0
-	var gun = str(p.get("current_gun")) if p.get("current_gun") != null else "pistol"
-	var gun_name = gun.to_upper()
-	var ammo_str = "∞"
-	if gun == "pistol" and p.get("pistol_mag") != null:
-		gun_name = "ПІСТОЛЕТ"; ammo_str = "%d/%d" % [p.pistol_mag, p.pistol_reserve]
-	elif gun == "ak47" and p.get("ak_mag") != null:
-		gun_name = "АК-47"; ammo_str = "%d/%d" % [p.ak_mag, p.ak_reserve]
-	elif gun == "uzi" and p.get("uzi_mag") != null:
-		gun_name = "УЗІ"; ammo_str = "%d/%d" % [p.uzi_mag, p.uzi_reserve]
-	elif gun == "shotgun" and p.get("shotgun_mag") != null:
-		gun_name = "ДРОБОВИК"; ammo_str = "%d/%d" % [p.shotgun_mag, p.shotgun_reserve]
-	elif p.get("melee_weapon") != null:
-		var m = str(p.get("melee_weapon"))
-		var m_names = {"knuckles": "КАСТЕТ", "knife": "НІЖ", "bat": "БИТА"}
-		gun_name = m_names.get(m, m.to_upper())
-	var hp_col = "#ff3b5c" if p_hp <= 35 else "#3dff7f"
-	hud_label.text = "[b][color=#ff2e7a]LVL %d/15[/color] | HP: [color=%s]%d[/color] | %s: [color=#ffd23f]%s[/color] | [G]: [color=#4dd2ff]%d[/color] | [color=#4dff88]%d$[/color][/b]" % [
-		current_level, hp_col, p_hp, gun_name, ammo_str, flashbang_ammo, p_money
-	]
+	if not hud: return
+	hud.visible = not is_dead and not level_finished
+	hud.queue_redraw()
+
 func make_neon_button(txt: String, col: Color) -> Button:
-	var btn = Button.new(); btn.text = txt; btn.custom_minimum_size = Vector2(340, 44)
+	var btn = Button.new(); btn.text = txt; btn.custom_minimum_size = Vector2(360, 52)
 	btn.process_mode = Node.PROCESS_MODE_ALWAYS
-	btn.add_theme_font_size_override("font_size", 17)
-	var norm = StyleBoxFlat.new(); norm.bg_color = Color(0.08, 0.07, 0.16); norm.border_color = col
-	norm.set_border_width_all(2); norm.set_corner_radius_all(8)
-	var hov = norm.duplicate(); hov.bg_color = col.darkened(0.55)
+	btn.add_theme_font_size_override("font_size", 19)
+	var norm = StyleBoxFlat.new(); norm.bg_color = col.darkened(0.55); norm.border_color = col
+	norm.set_border_width_all(2); norm.set_corner_radius_all(26)
+	norm.shadow_color = Color(col.r, col.g, col.b, 0.3); norm.shadow_size = 6
+	var hov = norm.duplicate(); hov.bg_color = col.darkened(0.2); hov.shadow_size = 12
 	btn.add_theme_stylebox_override("normal", norm)
 	btn.add_theme_stylebox_override("hover", hov)
 	btn.add_theme_stylebox_override("pressed", hov)
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	return btn
 
 func make_neon_card(border_col: Color) -> PanelContainer:
-	var panel = PanelContainer.new(); panel.custom_minimum_size = Vector2(560, 400)
+	var panel = PanelContainer.new(); panel.custom_minimum_size = Vector2(520, 430)
 	panel.process_mode = Node.PROCESS_MODE_ALWAYS
 	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.offset_left = -280; panel.offset_right = 280; panel.offset_top = -200; panel.offset_bottom = 200
-	var sb = StyleBoxFlat.new(); sb.bg_color = Color(0.05, 0.04, 0.1, 0.97); sb.border_color = border_col
-	sb.set_border_width_all(3); sb.set_corner_radius_all(14); sb.set_content_margin_all(24)
+	panel.offset_left = -260; panel.offset_right = 260; panel.offset_top = -215; panel.offset_bottom = 215
+	var sb = StyleBoxFlat.new(); sb.bg_color = Color(0.06, 0.05, 0.11, 0.98); sb.border_color = border_col
+	sb.border_width_top = 10; sb.border_width_bottom = 2; sb.border_width_left = 2; sb.border_width_right = 2
+	sb.set_corner_radius_all(22); sb.set_content_margin_all(24)
+	sb.shadow_color = Color(border_col.r, border_col.g, border_col.b, 0.35); sb.shadow_size = 30
 	panel.add_theme_stylebox_override("panel", sb)
 	return panel
+
+# Череп для вікна смерті
+func make_skull() -> Control:
+	var icon = Control.new()
+	icon.custom_minimum_size = Vector2(0, 92)
+	icon.draw.connect(func():
+		var c = Vector2(icon.size.x * 0.5, 42)
+		var bone = Color(0.93, 0.92, 0.86)
+		var dark = Color(0.08, 0.03, 0.07)
+		icon.draw_circle(c, 44, Color(1.0, 0.2, 0.35, 0.18))
+		icon.draw_circle(c + Vector2(0, -4), 30, bone)
+		icon.draw_rect(Rect2(c.x - 18, c.y + 14, 36, 22), bone)
+		icon.draw_circle(c + Vector2(-12, 0), 9, dark)
+		icon.draw_circle(c + Vector2(12, 0), 9, dark)
+		icon.draw_colored_polygon(PackedVector2Array([c + Vector2(0, 8), c + Vector2(-5, 17), c + Vector2(5, 17)]), dark)
+		for tx in [-9, 0, 9]:
+			icon.draw_line(c + Vector2(tx, 24), c + Vector2(tx, 36), dark, 3.0)
+	)
+	return icon
 
 func create_win_menu():
 	win_panel = make_neon_card(Color(0.2, 0.95, 0.45))
@@ -835,11 +833,19 @@ func create_win_menu():
 func create_death_menu():
 	death_panel = make_neon_card(Color(1.0, 0.2, 0.35))
 	death_panel.visible = false
+	var dim = ColorRect.new()
+	dim.color = Color(0.12, 0.0, 0.03, 0.72)
+	dim.visible = false
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	$CanvasLayer.add_child(dim)
 	$CanvasLayer.add_child(death_panel)
+	death_panel.visibility_changed.connect(func(): dim.visible = death_panel.visible)
 	var vbox = VBoxContainer.new(); vbox.alignment = BoxContainer.ALIGNMENT_CENTER
 	vbox.add_theme_constant_override("separation", 14); death_panel.add_child(vbox)
 	var t = Label.new(); t.text = "ТИ ЗАГИНУВ"; t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	t.add_theme_font_size_override("font_size", 28); t.add_theme_color_override("font_color", Color(1.0, 0.2, 0.35))
+	t.add_theme_font_size_override("font_size", 44); t.add_theme_color_override("font_color", Color(1.0, 0.25, 0.4))
+	t.add_theme_color_override("font_outline_color", Color(0.3, 0.0, 0.05)); t.add_theme_constant_override("outline_size", 10)
+	vbox.add_child(make_skull())
 	vbox.add_child(t)
 	death_stats_label = Label.new(); death_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	death_stats_label.add_theme_font_size_override("font_size", 17); vbox.add_child(death_stats_label)

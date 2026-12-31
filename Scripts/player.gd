@@ -56,6 +56,7 @@ const WEAPON_STATS = {
 }
 func _ready():
 	add_to_group("player")
+	process_mode = Node.PROCESS_MODE_PAUSABLE
 	collision_layer = 1
 	collision_mask = 1
 	if has_node("Sprite2D"): $Sprite2D.visible = false
@@ -134,6 +135,29 @@ func equip_weapon(w_name: String):
 
 func stun(sec: float):
 	stun_timer = max(stun_timer, sec)
+# Слоти: 1 - основна зброя, 2 - пістолет, 3 - ближній бій
+const SLOTS = [["ak47", "shotgun", "uzi"], ["pistol"], ["knife", "bat", "knuckles"]]
+
+func slot_weapon(i: int) -> String:
+	if SLOTS[i].has(current_weapon): return current_weapon
+	for w in SLOTS[i]:
+		if owned_weapons.has(w): return w
+	return ""
+
+# Повторне натискання тієї ж цифри перемикає зброю всередині слота
+func _unhandled_key_input(event):
+	if not event.pressed or event.echo or hp <= 0 or not visible or get_tree().paused: return
+	var i = [KEY_1, KEY_2, KEY_3].find(event.physical_keycode)
+	if i < 0: return
+	var mine = SLOTS[i].filter(func(w): return owned_weapons.has(w))
+	if mine.is_empty(): return
+	var next = mine[0]
+	if mine.has(current_weapon):
+		next = mine[(mine.find(current_weapon) + 1) % mine.size()]
+	if next != current_weapon:
+		equip_weapon(next)
+		save_loadout_to_global()
+
 func _physics_process(delta):
 	if hp <= 0: return
 	if shield_timer > 0: shield_timer -= delta
@@ -154,16 +178,6 @@ func _physics_process(delta):
 		reload_timer -= delta
 		if reload_timer <= 0:
 			finish_reload()
-			
-	# Перемикання купленої зброї клавішами 1-7
-	var weapon_keys = [
-		[KEY_1, "knuckles"], [KEY_2, "bat"], [KEY_3, "knife"],
-		[KEY_4, "pistol"], [KEY_5, "uzi"], [KEY_6, "shotgun"], [KEY_7, "ak47"]
-	]
-	for wk in weapon_keys:
-		if Input.is_key_pressed(wk[0]) and owned_weapons.has(wk[1]) and current_weapon != wk[1]:
-			equip_weapon(wk[1])
-			save_loadout_to_global()
 			
 	if Input.is_key_pressed(KEY_R) and reload_timer <= 0:
 		start_reload()
