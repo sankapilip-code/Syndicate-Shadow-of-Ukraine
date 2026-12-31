@@ -50,6 +50,7 @@ var clue_pos = Vector2.ZERO
 var clue_collected = false
 var max_toilet_pos = Vector2.ZERO
 var max_event_done = false
+var need_find_max = false # 5 рівень: ворогів немає, але Макса ще не знайдено
 func _ready():
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	get_tree().paused = false
@@ -536,8 +537,10 @@ func _process(delta):
 						trigger_boss_finale(en)
 						return
 		if alive_enemies.is_empty():
-			if current_level == 5 and not max_event_done: pass
-			else: trigger_level_win()
+			# Рівень 5 не завершується без вибору щодо Макса, HUD показує дорогу до нього
+			need_find_max = current_level == 5 and not max_event_done
+			var choosing = choice_panel and choice_panel.visible
+			if not need_find_max and not choosing: trigger_level_win()
 	update_hud_text()
 	queue_redraw()
 
@@ -575,7 +578,11 @@ func get_level_story(lvl: int) -> String:
 		1: return "ЗВЯГЕЛЬ. БУДИНОК #1 ЗАЧИЩЕНО.\nДавід знайшов записи з адресами людей кримінальної організації!"
 		3: return "ЗВЯГЕЛЬ. БУДИНОК #3.\nУ документах вказано ім'я заступника глави організації — ВОРОН."
 		10: return "ДОПИТ ЗАСТУПНИКА ВОРОНА:\nВін здав адреси всієї охорони та місцезнаходження головної бази!"
-		13: return "Вночі бандити приходили за Максом, але він встиг сховатися. Тепер Макс іде за спиною у Давіда!"
+		13:
+			var g = get_node_or_null("/root/Global")
+			if g and g.max_saved_with_us:
+				return "Вночі бандити приходили за Максом, але він встиг сховатися. Тепер Макс іде за спиною у Давіда!"
+			return "ЗВЯГЕЛЬ. БУНКЕР ЗАЧИЩЕНО.\nДавід згадує хлопчика, якого залишив у лікарні. Далі він іде сам..."
 		_: return "ЗВЯГЕЛЬ. РАЙОН #" + str(lvl) + " ЗАЧИЩЕНО.\nДавід продовжує помсту за свою сім'ю..."
 
 func trigger_boss_finale(_boss_node = null):
