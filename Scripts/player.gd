@@ -240,7 +240,15 @@ func try_shoot():
 	if get_current_mag() <= 0 and get_current_reserve() > 0:
 		start_reload()
 
+# Чи є стіна або двері між стрільцем і точкою
+func wall_between(to: Vector2) -> bool:
+	var query = PhysicsRayQueryParameters2D.create(global_position, to)
+	query.exclude = [get_rid()]
+	var hit = get_world_2d().direct_space_state.intersect_ray(query)
+	return not hit.is_empty() and hit.collider is StaticBody2D and not hit.collider.is_in_group("enemies")
+
 func spawn_player_bullet(dir: Vector2, dmg: int):
+	if wall_between(global_position + dir * 36.0): return
 	var b = BULLET_SCENE.instantiate()
 	b.global_position = global_position + dir * 36.0
 	b.direction = dir
@@ -257,7 +265,7 @@ func try_melee():
 	for en in get_tree().get_nodes_in_group("enemies"):
 		if not is_instance_valid(en): continue
 		var to_en = en.global_position - global_position
-		if to_en.length() <= stats["range"] and dir.dot(to_en.normalized()) > 0.25:
+		if to_en.length() <= stats["range"] and dir.dot(to_en.normalized()) > 0.25 and not wall_between(en.global_position):
 			if en.has_method("take_damage"):
 				en.take_damage(stats["damage"])
 func take_damage(amount: int, heavy_hit: bool = false):
@@ -304,6 +312,16 @@ func _on_hero_draw():
 	var wood = Color(0.72, 0.36, 0.12)
 	var light_wood = Color(0.9, 0.58, 0.24)
 	var steel = Color(0.88, 0.94, 1.0)
+	
+	# Скін, куплений або вибраний у меню
+	var g = get_node_or_null("/root/Global")
+	if g:
+		var look = g.menu_data
+		hoodie = g.hoodie_color
+		hoodie_dark = hoodie.darkened(0.35)
+		skin = [Color(0.95, 0.76, 0.62), Color(0.82, 0.58, 0.42), Color(0.36, 0.22, 0.15)][int(look.get("skin_idx", 0))]
+		hair = [Color(0.36, 0.21, 0.12), Color(0.92, 0.8, 0.35), Color(0.08, 0.08, 0.1), Color(0.8, 0.32, 0.12)][int(look.get("hair_idx", 0))]
+		pants = [Color.WHITE, Color(0.15, 0.16, 0.21), Color(0.15, 0.28, 0.48), Color(0.08, 0.08, 0.1)][int(look.get("pants_idx", 1))]
 	
 	var mouse_dir = (get_global_mouse_position() - global_position).normalized()
 	var flip = -1.0 if mouse_dir.x < 0 else 1.0

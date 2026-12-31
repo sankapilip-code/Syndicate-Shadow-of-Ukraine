@@ -392,7 +392,7 @@ func spawn_map_pickups():
 		elif i % 3 == 1:
 			item.set("loot_type", "ammo")
 		else:
-			item.set("loot_type", "money"); item.set("amount", randi_range(40, 100))
+			item.set("loot_type", "money"); item.set("amount", randi_range(15, 40))
 		item.global_position = free_pos(pos)
 		add_child(item)
 

@@ -198,8 +198,16 @@ func _physics_process(delta):
 			
 	if enemy_visual: enemy_visual.queue_redraw()
 
+# Чи є стіна або двері між стрільцем і точкою
+func wall_between(to: Vector2) -> bool:
+	var query = PhysicsRayQueryParameters2D.create(global_position, to)
+	query.exclude = [get_rid()]
+	var hit = get_world_2d().direct_space_state.intersect_ray(query)
+	return not hit.is_empty() and hit.collider is StaticBody2D and not hit.collider.is_in_group("enemies")
+
 func spawn_bullet(dir: Vector2, dmg: int):
 	muzzle_flash = 0.08
+	if wall_between(global_position + dir * 42.0): return
 	var b = BULLET_SCENE.instantiate()
 	b.global_position = global_position + dir * 42.0
 	b.direction = dir.rotated(randf_range(-0.05, 0.05))
@@ -313,7 +321,10 @@ func take_damage(amount: int):
 func die(_heavy_hit: bool = false):
 	if is_dead: return
 	is_dead = true
-	spawn_drop("money", randi_range(15, 35) if enemy_role == "guard" else randi_range(8, 18))
+	var cash = randi_range(4, 9)
+	if enemy_role == "guard": cash = randi_range(8, 16)
+	elif enemy_role == "tank": cash = randi_range(12, 20)
+	spawn_drop("money", cash)
 	var roll = randf()
 	if roll < 0.35:
 		spawn_drop("medkit", 25)

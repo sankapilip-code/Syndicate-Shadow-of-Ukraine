@@ -72,7 +72,35 @@ var play_btn: Button = null
 var money_lbl: Label = null
 var tab_btns = {}
 
+const MENU_KEYS = [\"lang\", \"upgrades_lvl\", \"car_level\", \"owned_decor\", \"skin_idx\", \"mustache_idx\", \"glasses_idx\", \"chain_idx\", \"hoodie_idx\", \"pants_idx\", \"hair_idx\", \"hat_idx\", \"owned_hoodies\", \"owned_hats\", \"owned_glasses\", \"owned_chains\"]
+
+func load_menu():
+	var g = get_node_or_null(\"/root/Global\")
+	if not g: return
+	g.load_game()
+	for key in MENU_KEYS:
+		if g.menu_data.has(key): set(key, g.menu_data[key])
+	money = g.money
+	owned_weapons = {}
+	for w in g.owned_weapons: owned_weapons[w] = true
+	selected_gun = g.equipped_weapon
+	if g.has_armor: upgrades_lvl[\"armor\"] = 1
+
+func save_menu():
+	var g = get_node_or_null(\"/root/Global\")
+	if not g: return
+	var data = {}
+	for key in MENU_KEYS: data[key] = get(key)
+	g.menu_data = data.duplicate(true)
+	g.money = money
+	g.owned_weapons = owned_weapons.keys()
+	g.equipped_weapon = selected_gun
+	g.has_armor = upgrades_lvl[\"armor\"] > 0
+	g.hoodie_color = skin_colors[skin_idx] if hoodie_idx == 0 else hoodie_colors[hoodie_idx]
+	g.save_game()
+
 func _ready():
+	load_menu()
 	bg_node = Node2D.new()
 	bg_node.draw.connect(_on_bg_draw)
 	add_child(bg_node)
@@ -141,13 +169,7 @@ func spawn_gold_splash():
 		})
 
 func _on_play():
-	var g = get_node_or_null(\"/root/Global\")
-	if g:
-		g.set(\"money\", money); g.set(\"skin_idx\", skin_idx); g.set(\"mustache_idx\", mustache_idx)
-		g.set(\"glasses_idx\", glasses_idx); g.set(\"chain_idx\", chain_idx); g.set(\"hoodie_idx\", hoodie_idx)
-		g.set(\"pants_idx\", pants_idx); g.set(\"hair_idx\", hair_idx); g.set(\"hat_idx\", hat_idx)
-		g.set(\"speed_level\", upgrades_lvl[\"speed\"]); g.set(\"reload_level\", upgrades_lvl[\"reload\"])
-		g.set(\"start_armor\", upgrades_lvl[\"armor\"] > 0)
+	save_menu()
 	get_tree().change_scene_to_file(\"res://Scenes/world.tscn\")
 
 func _process(delta):
@@ -443,6 +465,7 @@ func add_btn(txt: String, x: float, y: float, w: float, cb: Callable):
 	b.size = Vector2(w, 34)
 	b.add_theme_font_size_override(\"font_size\", 13)
 	b.pressed.connect(cb)
+	b.pressed.connect(save_menu)
 	tab_container.add_child(b)
 "
 
