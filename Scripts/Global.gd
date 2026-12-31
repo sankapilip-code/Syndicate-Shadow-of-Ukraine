@@ -1,5 +1,6 @@
 extends Node
 
+const Sfx = preload("res://Scripts/sfx.gd")
 const SAVE_PATH = "user://savegame.save"
 
 var current_level: int = 1
@@ -30,7 +31,8 @@ func save_game():
 		"hoodie_b": hoodie_color.b,
 		"owned_weapons": owned_weapons,
 		"equipped_weapon": equipped_weapon,
-		"menu_data": menu_data
+		"menu_data": menu_data,
+		"sound_on": Sfx.enabled
 	}
 	var file = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if file:
@@ -70,6 +72,7 @@ func load_game():
 	var saved_menu = data.get("menu_data", {})
 	if typeof(saved_menu) == TYPE_DICTIONARY:
 		menu_data = saved_menu
+	Sfx.enabled = bool(data.get("sound_on", true))
 
 func add_ending(id: String):
 	if not endings.has(id): endings.append(id)
@@ -85,5 +88,5 @@ func reset_progress():
 	hoodie_color = Color(0.11, 0.11, 0.14)
 	owned_weapons = ["pistol"]
 	equipped_weapon = "pistol"
-	menu_data = {}
+	menu_data = {"lang": menu_data.get("lang", "ua")}
 	save_game()
