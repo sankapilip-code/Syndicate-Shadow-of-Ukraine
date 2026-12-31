@@ -31,6 +31,10 @@ var steer_ang = 0.0
 var idle_dir = Vector2.RIGHT
 var alert_timer = 0.0
 var enemy_visual: Node2D = null
+var overlay: Node2D = null # смужка здоров'я, знаки й спалах пострілу
+var overlay_state = []
+var parts = {} # запечені частини тіла (sprite_bank.gd)
+var body_scale = 1.0
 var last_seen_pos = Vector2.ZERO
 var see_time = 0.0
 var strafe_dir = 1.0
@@ -114,8 +118,8 @@ func _ready():
 			
 	enemy_visual = Node2D.new()
 	enemy_visual.z_index = 55
-	enemy_visual.draw.connect(_on_enemy_draw)
 	add_child(enemy_visual)
+	build_look()
 	for other in get_tree().get_nodes_in_group("enemies"):
 		if other != self:
 			add_collision_exception_with(other)
@@ -210,15 +214,13 @@ func search_goal() -> Vector2:
 # Ворогів за межами екрана не малюємо
 func redraw():
 	var cam = get_viewport().get_camera_2d()
-	var was_visible = enemy_visual.visible
+
 	if cam:
 		var off = (global_position - cam.get_screen_center_position()).abs()
 		var half = get_viewport_rect().size * 0.5 / cam.zoom + Vector2(130, 130)
 		enemy_visual.visible = off.x < half.x and off.y < half.y
 	else: enemy_visual.visible = true
-	# Хто йде, того малюємо щокадру, щоб хода була плавна. Хто стоїть, через кадр
-	var turn = walk_power > 0.05 or (Engine.get_physics_frames() + variant) % 2 == 0
-	if enemy_visual.visible and (turn or not was_visible): enemy_visual.queue_redraw()
+	if enemy_visual.visible: pose()
 
 func way_length(from: Vector2, to: Vector2) -> float:
 	if not get_parent().has_method("get_nav_path"): return from.distance_to(to)
@@ -441,84 +443,128 @@ func spawn_bullet(dir: Vector2, dmg: int):
 	get_parent().add_child(b)
 
 
-func _on_enemy_draw():
-	var black = Color(0.05, 0.05, 0.07)
+# Малюнок ворога запікається один раз, далі частини тіла лише рухаються
+func build_look():
 	var skin: Color = SKINS[variant % SKINS.size()]
-	var jacket: Color = JACKETS[variant / 3 % JACKETS.size()]
-	if enemy_role == "boss": jacket = Color(0.62, 0.06, 0.12)
-	elif enemy_role == "guard": jacket = Color(0.15, 0.18, 0.26)
-	var sc = 1.35 if enemy_role == "boss" else 1.0
-	if enemy_role == "tank":
-		jacket = Color(0.2, 0.55, 0.25)
-		sc = 1.3
-	elif enemy_role == "runner":
-		jacket = Color(0.55, 0.2, 0.85)
-		sc = 0.85
-	
-	var look_dir = facing
-	var flip = face_flip
-	var heading = velocity.normalized() * walk_power
-	var walk = Vector3(walk_time, heading.x, heading.y)
-
-	enemy_visual.draw_set_transform(Vector2.ZERO, 0.0, Vector2(sc, sc))
-	
-	enemy_visual.draw_rect(Rect2(-18, -42, 36, 4), Color(0.1, 0.05, 0.05, 0.9))
-	var hp_col = Color(1.0, 0.78, 0.1) if enemy_role == "boss" else Color(1.0, 0.2, 0.25)
-	enemy_visual.draw_rect(Rect2(-17, -41, 34.0 * (float(hp) / max_hp), 2.5), hp_col)
-	
-	# Знак оклику: ворог помітив або почув гравця
-	if notice > 0.05 and alert_timer <= 0 and stun_timer <= 0:
-		enemy_visual.draw_string_outline(ThemeDB.fallback_font, Vector2(-5, -46), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 4, black)
-		enemy_visual.draw_string(ThemeDB.fallback_font, Vector2(-5, -46), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1.0, 0.95, 0.6))
-	if alert_timer > ALERT_TIME - 1.2 and stun_timer <= 0:
-		enemy_visual.draw_rect(Rect2(-2, -60, 4, 9), Color(1.0, 0.85, 0.2))
-		enemy_visual.draw_rect(Rect2(-2, -49, 4, 4), Color(1.0, 0.85, 0.2))
-	if stun_timer > 0:
-		enemy_visual.draw_circle(Vector2(-7, -49), 3.0, Color(1.0, 0.95, 0.2))
-		enemy_visual.draw_circle(Vector2(7, -49), 3.0, Color(0.3, 0.85, 1.0))
-	
-	var coat = Color(0.4, 0.85, 1.0) if stun_timer > 0 else jacket
-	draw_body(coat, skin, walk, flip, sc)
-
-	enemy_visual.draw_set_transform(Vector2(sin(walk_time) * 0.9 * walk_power, Hero.bob(walk) * 1.3) * sc, look_dir.angle(), Vector2(sc, sc * flip))
-	var held = weapon_type if Gun.CENTER.has(weapon_type) and enemy_role != "boss" else "knuckles"
-	var r = 0.0
-	if punch_timer > 0.5: r = sin((punch_timer - 0.5) * 12.0) * 12.0 # випад під час удару
-	elif muzzle_flash > 0: r = -3.0
-	Gun.weapon(enemy_visual, held, r)
-	Gun.hands(enemy_visual, held, coat.darkened(0.12), Color(0.12, 0.12, 0.14) if enemy_role in ["guard", "tank"] else skin, r)
-	if muzzle_flash > 0: Gun.flash(enemy_visual, held, r)
-	enemy_visual.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-
-# Ноги, одяг і голова. Кожна роль має своє спорядження
-func draw_body(coat: Color, skin: Color, walk: Vector3, flip: float, sc: float):
-	var v = enemy_visual
-	var black = Hero.BLACK
-	var gold = Color(1.0, 0.82, 0.2)
+	var coat: Color = JACKETS[variant / 3 % JACKETS.size()]
+	match enemy_role:
+		"boss": coat = Color(0.62, 0.06, 0.12); body_scale = 1.35
+		"guard": coat = Color(0.15, 0.18, 0.26)
+		"tank": coat = Color(0.2, 0.55, 0.25); body_scale = 1.3
+		"runner": coat = Color(0.55, 0.2, 0.85); body_scale = 0.85
 	var legs = Color(0.14, 0.15, 0.2)
 	if enemy_role == "tank": legs = Color(0.25, 0.27, 0.18)
 	elif enemy_role == "boss": legs = Color(0.09, 0.08, 0.1)
 	elif enemy_role == "bandit" and variant % 2 == 0: legs = Color(0.17, 0.24, 0.38)
 	var wide = 8.0 if enemy_role == "tank" else (3.0 if enemy_role == "runner" else 5.0)
+	var bank = get_parent().bank
+	if bank == null: return # заготовки зі сцени: рівень одразу їх прибирає
+	var role = enemy_role
+	var leg_key = "%s %s" % [role, legs]
+	add_part("shadow", bank.sprite("shadow %s" % wide, Vector2(36, 8), Vector2(18, 4), func(v): v.draw_rect(Rect2(-wide - 8, -2.5, wide * 2 + 16, 5), Color(0, 0, 0, 0.35))))
+	for i in range(2):
+		add_part("shin%d" % i, bank.sprite("shin " + leg_key, Vector2(20, 26), Vector2(9, 7), func(v): draw_shin(v, role, legs)))
+		add_part("thigh%d" % i, bank.sprite("thigh " + leg_key, Vector2(16, 20), Vector2(8, 7), func(v): draw_thigh(v, role, legs)))
+	add_part("body", bank.sprite("body %s %d" % [role, variant], Vector2(64, 66), Vector2(32, 45), func(v): draw_body(v, coat, skin)))
+	var held = held_weapon()
+	var glove = Color(0.12, 0.12, 0.14) if role in ["guard", "tank"] else skin
+	add_part("gun", bank.sprite("gun %s %s %s" % [held, coat, glove], Vector2(100, 56), Vector2(10, 28), func(v):
+		Gun.weapon(v, held)
+		Gun.hands(v, held, coat.darkened(0.12), glove)))
+	parts["shadow"].position = Vector2(0, 26.5 * body_scale)
+	parts["shadow"].scale = Vector2.ONE * body_scale
+	overlay = Node2D.new()
+	overlay.z_index = 1
+	overlay.draw.connect(draw_overlay)
+	enemy_visual.add_child(overlay)
+	pose()
+
+func add_part(id: String, node: Node2D):
+	parts[id] = node
+	enemy_visual.add_child(node)
+
+func held_weapon() -> String:
+	return weapon_type if Gun.CENTER.has(weapon_type) and enemy_role != "boss" else "knuckles"
+
+# Зсув зброї: випад під час удару, віддача під час пострілу
+func gun_push() -> float:
+	if punch_timer > 0.5: return sin((punch_timer - 0.5) * 12.0) * 12.0
+	return -3.0 if muzzle_flash > 0 else 0.0
+
+func gun_place() -> Transform2D:
+	var walk_sway = Vector2(sin(walk_time) * 0.9 * walk_power, -absf(cos(walk_time)) * 3.1 * walk_power) * body_scale
+	return Transform2D(facing.angle(), Vector2(body_scale, body_scale * face_flip), 0.0, walk_sway + facing * gun_push() * body_scale)
+
+# Розставляє частини тіла для цієї миті ходи
+func pose():
+	if parts.is_empty(): return
+	var sc = body_scale
+	var heading = velocity.normalized() * walk_power
+	var walk = Vector3(walk_time, heading.x, heading.y)
+	var up = Hero.bob(walk)
+	for i in range(2):
+		var s = -1.0 if i == 0 else 1.0
+		Hero.pose_leg(parts["thigh%d" % i], parts["shin%d" % i], walk, s, up, sc, face_flip)
+	parts["body"].transform = Transform2D(Hero.lean(walk), Vector2(sc * face_flip, sc), 0.0, Vector2(0, up * sc))
+	parts["gun"].transform = gun_place()
+	var tint = Color(0.55, 0.9, 1.35) if stun_timer > 0 else Color.WHITE
+	parts["body"].modulate = tint
+	parts["gun"].modulate = tint
+	# Смужку перемальовуємо, лише коли на ній щось змінилося
+	var state = [hp, max_hp, stun_timer > 0, notice > 0.05 and alert_timer <= 0, alert_timer > ALERT_TIME - 1.2, facing if muzzle_flash > 0 else null]
+	if state != overlay_state:
+		overlay_state = state
+		overlay.queue_redraw()
+
+func draw_overlay():
+	var v = overlay
+	var sc = body_scale
+	var black = Color(0.05, 0.05, 0.07)
+	v.draw_set_transform(Vector2.ZERO, 0.0, Vector2(sc, sc))
+	v.draw_rect(Rect2(-18, -42, 36, 4), Color(0.1, 0.05, 0.05, 0.9))
+	var hp_col = Color(1.0, 0.78, 0.1) if enemy_role == "boss" else Color(1.0, 0.2, 0.25)
+	v.draw_rect(Rect2(-17, -41, 34.0 * (float(hp) / max_hp), 2.5), hp_col)
+	# Знак оклику: ворог помітив або почув гравця
+	if stun_timer > 0:
+		v.draw_circle(Vector2(-7, -49), 3.0, Color(1.0, 0.95, 0.2))
+		v.draw_circle(Vector2(7, -49), 3.0, Color(0.3, 0.85, 1.0))
+	elif notice > 0.05 and alert_timer <= 0:
+		v.draw_string_outline(ThemeDB.fallback_font, Vector2(-5, -46), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 4, black)
+		v.draw_string(ThemeDB.fallback_font, Vector2(-5, -46), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1.0, 0.95, 0.6))
+	elif alert_timer > ALERT_TIME - 1.2:
+		v.draw_rect(Rect2(-2, -60, 4, 9), Color(1.0, 0.85, 0.2))
+		v.draw_rect(Rect2(-2, -49, 4, 4), Color(1.0, 0.85, 0.2))
+	if muzzle_flash > 0:
+		v.draw_set_transform_matrix(gun_place())
+		Gun.flash(v, held_weapon())
+
+# Стегно: без контуру на коліні, щоб нога виглядала цілою
+static func draw_thigh(v: CanvasItem, role: String, col: Color):
+	v.draw_line(Vector2.ZERO, Vector2(0, 6), Hero.BLACK, 10.2)
+	v.draw_circle(Vector2.ZERO, 5.1, Hero.BLACK)
+	v.draw_line(Vector2.ZERO, Vector2(0, 6), col, 7.0)
+	v.draw_circle(Vector2.ZERO, 3.5, col)
+	v.draw_circle(Vector2(0, 6), 3.5, col)
+	if role == "runner": v.draw_line(Vector2(1.6, 0), Vector2(1.6, 7), Color.WHITE, 1.3)
+	elif role in ["guard", "tank"]: v.draw_circle(Vector2(0, 6), 2.8, Hero.BLACK)
+
+static func draw_shin(v: CanvasItem, role: String, col: Color):
+	Hero.capsule(v, Vector2.ZERO, Vector2(0, 5.4), 3.4, col)
+	if role == "runner":
+		v.draw_line(Vector2(1.6, 0), Vector2(1.6, 5), Color.WHITE, 1.3)
+		Hero.shoe(v, 0.0, 1.0, Color(1.0, 0.45, 0.15), -15.6)
+	else:
+		Hero.capsule(v, Vector2(-1.5, 8.4), Vector2(3.5, 8.4), 2.6, Color(0.17, 0.14, 0.13))
+		v.draw_line(Vector2(-3.4, 10.7), Vector2(5.4, 10.7), Color(0.36, 0.33, 0.32), 1.3)
+
+# Одяг і голова (дивиться праворуч). Кожна роль має своє спорядження
+func draw_body(v: CanvasItem, coat: Color, skin: Color):
+	var flip = 1.0
+	var black = Hero.BLACK
+	var gold = Color(1.0, 0.82, 0.2)
+	var wide = 8.0 if enemy_role == "tank" else (3.0 if enemy_role == "runner" else 5.0)
 	var shade = coat.darkened(0.35)
-	v.draw_rect(Rect2(-wide - 8, 24, wide * 2 + 16, 5), Color(0, 0, 0, 0.35))
-	for s in [-1.0, 1.0]:
-		var hip = Vector2(s * (6.0 - absf(walk.y) * 1.5), 10 + Hero.bob(walk))
-		var bend = Hero.leg(walk, s, hip)
-		var foot: Vector2 = bend[1]
-		var up = foot.y - 21.0
-		Hero.capsule(v, hip, bend[0], 3.5, legs)
-		Hero.capsule(v, bend[0], foot, 3.4, legs)
-		v.draw_line(hip, bend[0], legs, 6.0)
-		if enemy_role == "runner": v.draw_polyline(PackedVector2Array([hip + Vector2(s * 1.6, 1), bend[0] + Vector2(s * 1.6, 0), foot + Vector2(s * 1.6, -1)]), Color.WHITE, 1.3)
-		elif enemy_role in ["guard", "tank"]: v.draw_circle(bend[0], 2.8, black)
-		if enemy_role == "runner":
-			Hero.shoe(v, foot.x, flip, Color(1.0, 0.45, 0.15), up)
-		else:
-			Hero.capsule(v, Vector2(foot.x - 1.5, 24 + up), Vector2(foot.x + 1.5 + flip * 2.0, 24 + up), 2.6, Color(0.17, 0.14, 0.13))
-			v.draw_line(Vector2(foot.x - 3.4, 26.3 + up), Vector2(foot.x + 3.4 + flip * 2.0, 26.3 + up), Color(0.36, 0.33, 0.32), 1.3)
-	# Тулуб і голова похитуються разом
-	v.draw_set_transform(Vector2(0, Hero.bob(walk) * sc), Hero.lean(walk), Vector2(sc, sc))
+	Hero.capsule(v, Vector2(-wide, -2), Vector2(wide, -2), 9.0, coat)
 	Hero.capsule(v, Vector2(-wide, -2), Vector2(wide, -2), 9.0, coat)
 	v.draw_line(Vector2(-flip * (wide + 6.0), -6), Vector2(-flip * (wide + 6.0), 4), shade, 2.6)
 	v.draw_line(Vector2(-wide - 7, 7.4), Vector2(wide + 7, 7.4), Color(0.1, 0.08, 0.07), 2.4)
@@ -600,7 +646,6 @@ func draw_body(coat: Color, skin: Color, walk: Vector3, flip: float, sc: float):
 					v.draw_arc(head, 8.6, PI * 0.1, PI * 0.9, 14, Color(0.75, 0.75, 0.78), 5.0)
 				_: # ірокез
 					for i in range(5): Hero.capsule(v, Vector2(-7 + i * 3.5, -29), Vector2(-7.6 + i * 3.8, -33 + abs(i - 2) * 1.2), 1.6, hair)
-	enemy_visual.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 func take_damage(amount: int):
 	if is_dead: return

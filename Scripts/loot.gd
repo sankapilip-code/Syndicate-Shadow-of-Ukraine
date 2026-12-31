@@ -21,9 +21,8 @@ func _ready():
 	body_entered.connect(_on_body_entered)
 	body_exited.connect(_on_body_exited)
 	
-	visual_node = Node2D.new()
+	visual_node = make_sprite(get_parent().bank, loot_type)
 	visual_node.z_index = 20
-	visual_node.draw.connect(_on_loot_draw)
 	add_child(visual_node)
 	
 	label_node = Label.new()
@@ -35,6 +34,10 @@ func _ready():
 	label_node.add_theme_constant_override("outline_size", 4)
 	add_child(label_node)
 	update_label()
+
+# Кожен вид предмета малюється один раз на спільний аркуш (sprite_bank.gd)
+static func make_sprite(bank, kind: String) -> Node2D:
+	return bank.sprite("loot " + kind, Vector2(116, 84), Vector2(58, 42), func(v): draw_loot(v, kind))
 
 func update_label():
 	match loot_type:
@@ -82,8 +85,7 @@ func _on_body_exited(body):
 	if body == player_in_range:
 		player_in_range = null
 		update_label()
-func _on_loot_draw():
-	var v = visual_node
+static func draw_loot(v: CanvasItem, loot_type: String):
 	var black = Color(0.05, 0.05, 0.07)
 	var gold = Color(1.0, 0.82, 0.15)
 	var glow = Color(0.2, 1.0, 0.4) if loot_type == "money" else (Color(1.0, 0.2, 0.3) if loot_type == "medkit" else (Color(1.0, 0.75, 0.2) if Gun.CENTER.has(loot_type) else Color(0.2, 0.85, 1.0)))

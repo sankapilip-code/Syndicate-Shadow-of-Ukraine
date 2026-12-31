@@ -120,10 +120,33 @@ static func lean(walk: Vector3) -> float:
 	return walk.y * 0.075 + sin(walk.x) * 0.025 * minf(1.0, Vector2(walk.y, walk.z).length())
 
 # Давід на повний зріст (без рук)
+# Стегно й гомілка для запікання (sprite_bank.gd). Нуль у суглобі, нога дивиться вниз
+static func thigh(v: CanvasItem, pants: Color):
+	v.draw_line(Vector2.ZERO, Vector2(0, 6), BLACK, 10.2)
+	v.draw_circle(Vector2.ZERO, 5.1, BLACK)
+	v.draw_line(Vector2.ZERO, Vector2(0, 6), pants, 7.0)
+	v.draw_circle(Vector2.ZERO, 3.5, pants)
+	v.draw_circle(Vector2(0, 6), 3.5, pants)
+	v.draw_line(Vector2(-1.6, 0.5), Vector2(1.4, 3.4), pants.darkened(0.35), 0.9) # кишеня
+
+static func shin(v: CanvasItem, pants: Color):
+	capsule(v, Vector2.ZERO, Vector2(0, 5.4), 3.4, pants)
+	v.draw_line(Vector2(1.8, 0), Vector2(1.8, 4.4), pants.darkened(0.3), 1.2)
+	v.draw_line(Vector2(-2.4, 0), Vector2(2.0, 0.8), pants.lightened(0.15), 1.0)
+	v.draw_line(Vector2(-3.2, 4.2), Vector2(3.2, 4.2), pants.lightened(0.2), 1.0) # підгин
+	shoe(v, 0.0, 1.0, Color.WHITE, -15.6)
+
+# Ставить запечену ногу в потрібну фазу ходи
+static func pose_leg(upper: Node2D, lower: Node2D, walk: Vector3, s: float, up: float, sc: float, flip: float):
+	var hip = Vector2(s * (6.0 - absf(walk.y) * 1.5), 10 + up)
+	var bend = leg(walk, s, hip)
+	var a: Vector2 = bend[0] - hip
+	var b: Vector2 = bend[1] - bend[0]
+	upper.transform = Transform2D(a.angle() - PI * 0.5, Vector2(sc, sc * a.length() / 6.0), 0.0, hip * sc)
+	lower.transform = Transform2D((b.angle() - PI * 0.5) * 0.6, Vector2(sc * flip, sc * b.length() / 5.4), 0.0, bend[0] * sc)
+
 static func body(v: CanvasItem, look: Dictionary, body_col: Color, walk: Vector3, y: float, flip: float):
 	var pants: Color = look["pants"]
-	var shade = body_col.darkened(0.3)
-	var light = body_col.lightened(0.16)
 	v.draw_rect(Rect2(-13, 24, 26, 5), Color(0, 0, 0, 0.35))
 	for s in [-1.0, 1.0]:
 		var hip = Vector2(s * (6.0 - absf(walk.y) * 1.5), 10 + y)
@@ -137,6 +160,12 @@ static func body(v: CanvasItem, look: Dictionary, body_col: Color, walk: Vector3
 		v.draw_line(hip + Vector2(-s * 1.6, 0.5), hip + Vector2(s * 1.4, 3.4), pants.darkened(0.35), 0.9) # кишеня
 		v.draw_line(foot + Vector2(-3.2, -1.2), foot + Vector2(3.2, -1.2), pants.lightened(0.2), 1.0) # підгин
 		shoe(v, foot.x, flip, Color.WHITE, foot.y - 21.0)
+	torso(v, look, body_col, y, flip)
+
+static func torso(v: CanvasItem, look: Dictionary, body_col: Color, y: float, flip: float):
+	var pants: Color = look["pants"]
+	var shade = body_col.darkened(0.3)
+	var light = body_col.lightened(0.16)
 	if not look["bare"] and not look["bomber"]: # капюшон за шиєю
 		capsule(v, Vector2(-5, -10 + y), Vector2(5, -10 + y), 4.4, shade)
 	capsule(v, Vector2(-4, -2 + y), Vector2(4, -2 + y), 9.0, body_col)

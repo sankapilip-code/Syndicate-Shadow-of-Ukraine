@@ -57,7 +57,7 @@ func play(world_node, boss_node: Node2D, with_max: bool):
 	var grab_pos = player.global_position + Vector2(side * 40.0, 0)
 	# Зброя випадає з рук (прогрес уже збережено, тож магазинна зброя не губиться)
 	player.current_weapon = "knuckles"
-	player.hero_visual.queue_redraw()
+	player.pose()
 	var tw = create_tween()
 	tw.tween_property(boss, "global_position", grab_pos, 0.5)
 	tw.tween_property(player.hero_visual, "position", Vector2(0, -10), 0.3)
@@ -97,7 +97,7 @@ func david_strikes():
 
 func hit_boss():
 	boss.hp = 0
-	boss.enemy_visual.queue_redraw()
+	boss.pose()
 	get_tree().call_group("sfx", "play", "kill")
 	get_tree().call_group("fx", "burst", boss.global_position, Color(0.6, 0.03, 0.08), 18)
 	get_tree().call_group("fx", "shake", 8.0)

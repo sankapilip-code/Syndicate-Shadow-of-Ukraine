@@ -168,6 +168,8 @@ func make_label(pos: Vector2, area: Vector2, px: int, col: Color, align: Horizon
 	add_child(l)
 	return l
 
+var redraw_timer = 0.0
+
 func layer(draw_func: Callable) -> Node2D:
 	var n = Node2D.new()
 	n.draw.connect(draw_func)
@@ -372,9 +374,13 @@ func _process(delta):
 		coins[i]["life"] -= delta
 		if coins[i]["life"] <= 0: coins.remove_at(i)
 	move_camera(minf(1.0, delta * 6.0))
-	preview_node.queue_redraw()
-	live_node.queue_redraw()
-	rain_node.queue_redraw()
+	# Дощ і блиск оновлюємо 60 разів на секунду, хоч би скільки було кадрів
+	redraw_timer -= delta
+	if redraw_timer <= 0.0:
+		redraw_timer = maxf(0.0, redraw_timer + 1.0 / 60.0)
+		preview_node.queue_redraw()
+		live_node.queue_redraw()
+		rain_node.queue_redraw()
 	var key = "%d %d %.3f %s %s" % [money, view_car, vault_open_progress, owned_decor, cars]
 	if key != scene_key:
 		scene_key = key

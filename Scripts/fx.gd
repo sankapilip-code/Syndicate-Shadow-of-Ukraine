@@ -4,6 +4,7 @@ extends Node2D
 var parts = []
 var texts = []
 var shake_power = 0.0
+var was_busy = false
 
 func _ready():
 	add_to_group("fx")
@@ -38,7 +39,10 @@ func _process(delta):
 	if cam:
 		shake_power = move_toward(shake_power, 0.0, delta * 30.0)
 		cam.offset = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * shake_power
-	queue_redraw()
+	# Перемальовуємо, лише поки щось летить, і ще раз, щоб прибрати останнє
+	var busy = not parts.is_empty() or not texts.is_empty()
+	if busy or was_busy: queue_redraw()
+	was_busy = busy
 
 func _draw():
 	for p in parts:

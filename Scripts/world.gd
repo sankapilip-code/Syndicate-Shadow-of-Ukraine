@@ -25,6 +25,10 @@ var level_time = 0.0
 var arena = Rect2() # межі двору, далі вийти не можна
 const StreetCars = preload("res://Scripts/street_cars.gd")
 var parked = [] # машини на вулиці
+const BANK_SCRIPT = preload("res://Scripts/sprite_bank.gd")
+const LOOT_SCRIPT = preload("res://Scripts/loot.gd")
+var bank = null # запечені малюнки ворогів і предметів
+var redraw_timer = 0.0
 var house = Rect2()
 var entered = false # чи гравець уже зайшов у будинок
 var choice_panel: PanelContainer
@@ -88,6 +92,10 @@ func _ready():
 	var map = MAP_SCRIPT.new()
 	map.world = self
 	add_child(map)
+	bank = BANK_SCRIPT.new()
+	add_child(bank)
+	# Усі предмети запікаємо одразу, щоб не було ривка, коли випаде перший
+	for kind in ["money", "medkit", "ammo", "pistol", "uzi", "shotgun", "ak47", "knife", "bat", "knuckles"]: LOOT_SCRIPT.make_sprite(bank, kind).free()
 	spawn_level_enemies()
 	spawn_map_pickups()
 	if has_node("Player"):
@@ -726,8 +734,12 @@ func _process(delta):
 			need_find_max = current_level == 5 and not max_event_done
 			var choosing = choice_panel and choice_panel.visible
 			if not need_find_max and not choosing: trigger_level_win()
-	update_hud_text()
-	queue_redraw()
+	# Двері, гранати й панель оновлюємо 60 разів на секунду, хоч би скільки було кадрів
+	redraw_timer -= delta
+	if redraw_timer <= 0.0:
+		redraw_timer = maxf(0.0, redraw_timer + 1.0 / 60.0)
+		update_hud_text()
+		queue_redraw()
 
 func explode_flashbang(pos: Vector2):
 	# Крізь стіну спалах ледь видно

@@ -205,7 +205,7 @@ func _physics_process(delta):
 	if stun_timer > 0:
 		stun_timer -= delta
 		velocity = Vector2.ZERO
-		if hero_visual: hero_visual.queue_redraw()
+		pose()
 		return
 		
 	if reload_timer > 0:
@@ -252,7 +252,8 @@ func _physics_process(delta):
 		else:
 			try_melee()
 			
-	if hero_visual: hero_visual.queue_redraw()
+	pose()
+
 func get_current_mag() -> int:
 	match current_weapon:
 		"pistol": return pistol_mag
@@ -400,20 +401,85 @@ func pickup_loot(l_type: String, amt: int):
 		equip_weapon(l_type)
 		save_loadout_to_global()
 # Округла частина тіла з чорним контуром
-func _on_hero_draw():
+var parts = {} # запечені частини тіла (sprite_bank.gd)
+var hero_state = []
 
-	# Скін з меню
+# Вигляд героя: у блоці й під оглушенням одяг синіє, броня видна лише поза блоком
+func hero_look() -> Dictionary:
 	var g = get_node_or_null("/root/Global")
 	var look = Hero.make_look(g.menu_data if g else {})
-	look["armor"] = has_armor and not is_blocking
-	var hoodie: Color = look["body"]
-	
+	look["armor"] = false
+	return look
+
+func bake_torso(bank, look: Dictionary, col: Color, flip: float) -> Dictionary:
+	return bank.bake("hero %s %s %s" % [look, col, flip], Vector2(76, 84), Vector2(38, 58), func(v): Hero.torso(v, look, col, 0.0, flip))
+
+func bake_gun(bank, look: Dictionary, id: String) -> Dictionary:
+	var sleeve: Color = look["body"] if look["bare"] else look["body"].lightened(0.07)
+	return bank.bake("hero gun %s %s %s" % [id, sleeve, look["skin"]], Vector2(110, 60), Vector2(12, 30), func(v):
+		Gun.weapon(v, id)
+		Gun.hands(v, id, sleeve, look["skin"]))
+
+func build_parts(bank):
+	var look = hero_look()
+	parts["look"] = look
+	parts["shadow"] = bank.sprite("hero shadow", Vector2(30, 8), Vector2(15, 4), func(v): v.draw_rect(Rect2(-13, -2.5, 26, 5), Color(0, 0, 0, 0.35)))
+	parts["shadow"].position = Vector2(0, 26.5)
+	for i in range(2):
+		parts["shin%d" % i] = bank.sprite("hero shin %s" % look["pants"], Vector2(22, 26), Vector2(10, 7), func(v): Hero.shin(v, look["pants"]))
+		parts["thigh%d" % i] = bank.sprite("hero thigh %s" % look["pants"], Vector2(16, 20), Vector2(8, 7), func(v): Hero.thigh(v, look["pants"]))
+	# Усі варіанти запікаємо на старті, щоб у бою не було ривків
+	for flip in [1.0, -1.0]:
+		for col in [look["body"], BLOCK_COLOR, STUN_COLOR]:
+			for vest in [false, true]:
+				look["armor"] = vest
+				bake_torso(bank, look.duplicate(), col, flip)
+	look["armor"] = false
+	for id in WEAPON_STATS: bake_gun(bank, look, id)
+	parts["body"] = bank.sprite("hero shadow", Vector2.ZERO, Vector2.ZERO, Callable())
+	parts["gun"] = bank.sprite("hero shadow", Vector2.ZERO, Vector2.ZERO, Callable())
+	for id in ["shadow", "shin0", "thigh0", "shin1", "thigh1", "body", "gun"]: hero_visual.add_child(parts[id])
+
+const BLOCK_COLOR = Color(0.3, 0.7, 1.0)
+const STUN_COLOR = Color(0.45, 0.75, 1.0)
+
+# Розставляє запечені частини героя для цієї миті
+func pose():
+	if not hero_visual: return
+	var bank = get_parent().get("bank")
+	if bank == null: return
+	if parts.is_empty(): build_parts(bank)
 	var mouse_dir = (get_global_mouse_position() - global_position).normalized()
 	var flip = -1.0 if mouse_dir.x < 0 else 1.0
 	var heading = velocity.normalized() * walk_power
 	var walk = Vector3(walk_time, heading.x, heading.y)
 	var bounce = Hero.bob(walk)
-	
+	for i in range(2): Hero.pose_leg(parts["thigh%d" % i], parts["shin%d" % i], walk, -1.0 if i == 0 else 1.0, bounce, 1.0, flip)
+	var look: Dictionary = parts["look"]
+	var col: Color = BLOCK_COLOR if is_blocking else (STUN_COLOR if stun_timer > 0 else look["body"])
+	look["armor"] = has_armor and not is_blocking
+	var state = [col, look["armor"], flip, current_weapon]
+	if state != parts.get("state"):
+		parts["state"] = state
+		parts["body"].show_cell(bake_torso(bank, look.duplicate(), col, flip))
+		parts["gun"].show_cell(bake_gun(bank, look, current_weapon))
+	parts["body"].transform = Transform2D(Hero.lean(walk), Vector2(0, bounce))
+	var swing = sin(swing_timer * 25.0) * 1.2 if swing_timer > 0 else 0.0
+	var turn = mouse_dir.angle() + swing
+	parts["gun"].transform = Transform2D(turn, Vector2(1.0, flip), 0.0, Vector2(sin(walk_time) * 0.9 * walk_power, bounce * 1.3) + Vector2.from_angle(turn) * gun_push())
+	# Смужки, щит і спалах перемальовуємо, лише коли вони є або щойно зникли
+	var busy = [reload_timer > 0, stamina if stamina < max_stamina or block_broken_timer > 0 else -1.0, shield_timer > 0, recoil_offset > 1.6]
+	if busy != hero_state or busy[0] or busy[3]:
+		hero_state = busy
+		hero_visual.queue_redraw()
+
+func gun_push() -> float:
+	if WEAPON_STATS[current_weapon]["type"] == "melee":
+		return sin(swing_timer * 15.0) * (18.0 if current_weapon == "knuckles" else 11.0) if swing_timer > 0 else 0.0
+	return -recoil_offset
+
+func _on_hero_draw():
+	var bounce = 0.0
 	if reload_timer > 0:
 		hero_visual.draw_rect(Rect2(-20, -48 + bounce, 40, 5), Color(0.1, 0.1, 0.14, 0.9))
 		var max_r = reload_time()
@@ -424,19 +490,10 @@ func _on_hero_draw():
 		var bar_col = Color(1.0, 0.2, 0.25) if block_broken_timer > 0 else Color(0.2, 0.85, 1.0)
 		hero_visual.draw_rect(Rect2(-17, -43 + bounce, 34.0 * (stamina / max_stamina), 3), bar_col)
 		
-	var body_col = Color(0.3, 0.7, 1.0) if is_blocking else (Color(0.45, 0.75, 1.0) if stun_timer > 0 else hoodie)
-	hero_visual.draw_set_transform(Vector2.ZERO, Hero.lean(walk))
-	Hero.body(hero_visual, look, body_col, walk, bounce, flip)
-	hero_visual.draw_set_transform(Vector2.ZERO)
+
 	if shield_timer > 0:
 		hero_visual.draw_arc(Vector2(0, -3), 34.0, 0, TAU, 32, Color(0.3, 0.85, 1.0, 0.8), 2.5)
 	
-	var swing_offset = sin(swing_timer * 25.0) * 1.2 if swing_timer > 0 else 0.0
-	hero_visual.draw_set_transform(Vector2(sin(walk_time) * 0.9 * walk_power, bounce * 1.3), mouse_dir.angle() + swing_offset, Vector2(1.0, flip))
-	var r = -recoil_offset
-	if WEAPON_STATS[current_weapon]["type"] == "melee":
-		r = sin(swing_timer * 15.0) * (18.0 if current_weapon == "knuckles" else 11.0) if swing_timer > 0 else 0.0
-	Gun.weapon(hero_visual, current_weapon, r)
-	Gun.hands(hero_visual, current_weapon, hoodie if look["bare"] else hoodie.lightened(0.07), look["skin"], r)
-	if recoil_offset > 1.6: Gun.flash(hero_visual, current_weapon, r)
+	if parts.has("gun"): hero_visual.draw_set_transform_matrix(parts["gun"].transform)
+	if recoil_offset > 1.6: Gun.flash(hero_visual, current_weapon)
 	hero_visual.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
