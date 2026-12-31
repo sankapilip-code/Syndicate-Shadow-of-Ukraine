@@ -127,7 +127,7 @@ func load_settings(data: Dictionary):
 	for key in DEFAULT_SETTINGS:
 		if typeof(saved.get(key)) == typeof(DEFAULT_SETTINGS[key]): settings[key] = saved[key]
 	if not Loc.LANGS.has(settings["lang"]): settings["lang"] = "ua"
-	settings["difficulty"] = clampi(settings["difficulty"], 0, 2)
+	settings["difficulty"] = clampi(settings["difficulty"], 0, 3)
 	settings["volume"] = clampi(settings["volume"], 0, 10)
 	settings["zoom"] = clampi(settings["zoom"], 80, 140)
 

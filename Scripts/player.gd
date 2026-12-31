@@ -377,7 +377,7 @@ func take_damage(amount: int, heavy_hit: bool = false):
 	if hp <= 0 or in_safe_zone or shield_timer > 0: return
 	# Після влучання є мить перепочинку, щоб кілька ворогів не вбивали миттєво
 	if Engine.get_physics_frames() * 1000 / Engine.physics_ticks_per_second < next_hit_ms: return
-	next_hit_ms = Engine.get_physics_frames() * 1000 / Engine.physics_ticks_per_second + [350, 200, 110][get_node("/root/Global").settings["difficulty"]]
+	next_hit_ms = Engine.get_physics_frames() * 1000 / Engine.physics_ticks_per_second + [350, 170, 110, 70][get_node("/root/Global").settings["difficulty"]]
 	if upgrade("reflex") > 0 and randf() < 0.2: return # ухилення
 	
 	# Блок на ПКМ поглинає удар

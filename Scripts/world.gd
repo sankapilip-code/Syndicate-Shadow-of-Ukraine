@@ -719,7 +719,7 @@ func spawn_level_enemies():
 		
 
 	var diff = get_node("/root/Global").settings["difficulty"]
-	var cnt = int(round((5.0 + 1.25 * current_level) * [0.75, 1.0, 1.25][diff]))
+	var cnt = int(round((5.0 + 1.25 * current_level) * [0.75, 1.15, 1.35, 1.55][diff]))
 	var has_boss = BOSS_ROLES.has(current_level)
 	if has_boss:
 		cnt -= 3

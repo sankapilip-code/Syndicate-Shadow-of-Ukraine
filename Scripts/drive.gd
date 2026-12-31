@@ -391,7 +391,7 @@ func crash(dmg: float, keep: float):
 
 func hurt(dmg: float):
 	if over: return
-	hp -= dmg * [0.7, 1.0, 1.3][g.settings["difficulty"]]
+	hp -= dmg * [0.7, 1.0, 1.3, 1.6][g.settings["difficulty"]]
 	if hp <= 0.0:
 		hp = 0.0
 		boom(pos)

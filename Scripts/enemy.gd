@@ -46,9 +46,14 @@ var damage_mult = 1.0
 var reaction = 0.5
 var wake_timer = 1.2 # вороги не одразу помічають гравця
 
-# Складність з налаштувань: легко, нормально, важко
-const DIFF_DAMAGE = [0.75, 1.0, 1.3]
-const DIFF_REACTION = [1.5, 1.0, 0.75]
+# Складність з налаштувань: легко, нормально, важко, кошмар
+const DIFF_DAMAGE = [0.75, 1.1, 1.35, 1.6]
+const DIFF_REACTION = [1.5, 0.8, 0.55, 0.4]
+const DIFF_HP = [1.0, 1.3, 1.5, 1.8]
+const DIFF_SPEED = [1.0, 1.08, 1.14, 1.2]
+const DIFF_PACE = [1.0, 1.18, 1.38, 1.65] # як часто стріляє й б'є
+const DIFF_CALL = [280.0, 360.0, 440.0, 520.0] # як далеко чути крик про допомогу
+const DODGE_WAIT = [99.0, 1.4, 1.0, 0.7]
 var diff = 1
 var home = Vector2.ZERO # тут ворог патрулює, поки нічого не чув
 var goal = Vector2.ZERO
@@ -77,6 +82,7 @@ var hurt_sum = 0
 var called_dogs = false
 var patient: Node2D = null # кого лікує медик
 var heal_timer = 0.0
+var ambush = 0.0 # скільки ще сидить у засідці, а не лізе у двері під кулі
 var checked_spot = false # чи вже зазирнув туди, де востаннє помітив гравця
 
 func _ready():
@@ -102,12 +108,12 @@ func _ready():
 	if enemy_role == "guard":
 		max_hp = 100; speed = 215.0
 	elif enemy_role == "boss":
-		max_hp = [900, 1200, 1500][diff]; speed = 240.0
+		max_hp = [900, 1400, 1800, 2300][diff]; speed = 240.0
 	elif enemy_role == "brute":
-		max_hp = [550, 750, 950][diff]; speed = 175.0
+		max_hp = [550, 850, 1100, 1400][diff]; speed = 175.0
 		slam_cooldown = 2.0
 	elif enemy_role == "hawk":
-		max_hp = [480, 650, 850][diff]; speed = 215.0
+		max_hp = [480, 750, 1000, 1300][diff]; speed = 215.0
 	elif enemy_role == "dog":
 		max_hp = 35; speed = 330.0
 	elif enemy_role == "shield":
@@ -126,8 +132,9 @@ func _ready():
 	grenade_cooldown = randf_range(3.0, 8.0)
 	if is_boss(): add_to_group("bosses")
 	if not is_boss():
-		max_hp = int(max_hp * (1.0 + 0.05 * (level - 1)))
-		speed *= 0.88 + 0.015 * (level - 1)
+		max_hp = int(max_hp * (1.0 + 0.05 * (level - 1)) * DIFF_HP[diff])
+		speed *= (0.88 + 0.015 * (level - 1)) * DIFF_SPEED[diff]
+	reset_ambush()
 	damage_mult = (0.85 + 0.03 * (level - 1)) * DIFF_DAMAGE[diff]
 	reaction = max(0.3, 0.6 - 0.02 * (level - 1)) * DIFF_REACTION[diff]
 	idle_dir = facing
@@ -148,6 +155,10 @@ func _ready():
 		if other != self:
 			add_collision_exception_with(other)
 			other.add_collision_exception_with(self)
+
+# Третина стрільців чекає гравця в кімнаті з наведеною зброєю, решта йде на нього
+func reset_ambush():
+	ambush = randf_range(3.0, 6.0) if diff > 0 and weapon_type in GUNS and flank > 4.1 and not is_boss() else 0.0
 
 func is_boss() -> bool:
 	return enemy_role in ["boss", "brute", "hawk"]
@@ -242,8 +253,11 @@ func path_dir(goal: Vector2) -> Vector2:
 # Куди йти, коли гравця не видно: туди, де бачив востаннє, потім пошук поруч
 func search_goal() -> Vector2:
 	if not checked_spot:
-		if global_position.distance_to(goal) > 34.0 or goal.distance_to(last_seen_pos) > 90.0:
-			goal = reachable(last_seen_pos + Vector2.from_angle(flank) * 22.0)
+		# Частина заходить збоку, а не всі в одну точку
+		var side = 100.0 if diff > 0 and flank < 2.6 else 22.0
+		if global_position.distance_to(goal) > 34.0 or goal.distance_to(last_seen_pos) > side + 68.0:
+			goal = reachable(last_seen_pos + Vector2.from_angle(flank * (2.4 if side > 50.0 else 1.0)) * side)
+			if side > 50.0 and way_length(goal, last_seen_pos) > 260.0: goal = reachable(last_seen_pos)
 			return goal
 		checked_spot = true
 		goal_timer = randf_range(0.6, 1.2)
@@ -309,8 +323,9 @@ func _physics_process(delta):
 		redraw()
 		return
 
-	if shoot_timer > 0: shoot_timer -= delta
-	if punch_timer > 0: punch_timer -= delta
+	var pace = delta if is_boss() else delta * DIFF_PACE[diff]
+	if shoot_timer > 0: shoot_timer -= pace
+	if punch_timer > 0: punch_timer -= pace
 	if slam_cooldown > 0: slam_cooldown -= delta
 	if alert_timer > 0: alert_timer -= delta
 	if dodge_cooldown > 0: dodge_cooldown -= delta
@@ -367,7 +382,7 @@ func _physics_process(delta):
 		# Кличе друзів поруч
 		for other in (get_tree().get_nodes_in_group("enemies") if call_timer <= 0 else []):
 			call_timer = 0.25
-			if other != self and other.has_method("alert") and global_position.distance_to(other.global_position) < 280.0 and not wall_to(other.global_position):
+			if other != self and other.has_method("alert") and global_position.distance_to(other.global_position) < DIFF_CALL[diff] and not wall_to(other.global_position):
 				other.alert(target.global_position)
 	else:
 		see_time = 0.0
@@ -382,8 +397,11 @@ func _physics_process(delta):
 		move_speed = speed * 0.4
 	elif not has_los:
 		goal_timer -= delta
-		var to = search_goal()
-		if global_position.distance_to(to) > 24.0: move_dir = path_dir(to)
+		if is_shooter: flush_out()
+		if ambush > 0.0: ambush -= delta
+		else:
+			var to = search_goal()
+			if global_position.distance_to(to) > 24.0: move_dir = path_dir(to)
 		if checked_spot: move_speed = speed * 0.6
 	elif retreat_timer > 0:
 		move_dir = -dir
@@ -404,7 +422,7 @@ func _physics_process(delta):
 			move_dir = -dir
 			move_speed = speed * 0.7
 		else:
-			move_speed = speed * 0.5
+			move_speed = speed * [0.5, 0.65, 0.75, 0.85][diff]
 			if test_move(global_transform, dir.orthogonal() * strafe_dir * 30.0): strafe_dir = -strafe_dir
 			move_dir = dir.orthogonal() * strafe_dir
 	elif dist > (34.0 if enemy_role == "dog" else 46.0):
@@ -412,6 +430,7 @@ func _physics_process(delta):
 		# Біжить зигзагом, щоб у нього було важче влучити
 		if dist > 130.0 and enemy_role in ["bandit", "runner", "dog"]:
 			move_dir = (dir + dir.orthogonal() * strafe_dir * 0.3).normalized()
+		elif diff > 0 and not enemy_role in ["tank", "shield"]: move_speed = speed * 1.2 # кидок на останніх метрах
 
 	if has_los:
 		# Поранений стрілець один раз відступає
@@ -420,7 +439,7 @@ func _physics_process(delta):
 			retreat_timer = 1.3
 		# Ухиляється, коли гравець стріляє прямо в нього
 		if diff > 0 and dodge_cooldown <= 0 and not is_boss() and not enemy_role in ["tank", "shield"] and dist > 110.0 and in_crosshair(target, -dir):
-			dodge_cooldown = randf_range(1.4, 2.6) if diff == 1 else randf_range(0.9, 1.7)
+			dodge_cooldown = DODGE_WAIT[diff] * randf_range(0.75, 1.3)
 			dodge_timer = 0.35
 			dodge_dir = dir.orthogonal() * (strafe_dir if strafe_dir != 0.0 else 1.0)
 		# Глава робить ривок
@@ -428,7 +447,7 @@ func _physics_process(delta):
 			charge_timer = 4.5
 	if dodge_timer > 0:
 		move_dir = dodge_dir
-		move_speed = speed * 1.1
+		move_speed = speed * [1.1, 1.3, 1.45, 1.6][diff]
 	elif charge_timer > 3.9:
 		move_speed = speed * (2.9 if enemy_role == "brute" else 2.2)
 	if tired > 0.0 or aim_time > 0.0: move_speed *= 0.25
@@ -436,7 +455,7 @@ func _physics_process(delta):
 
 	if move_dir != Vector2.ZERO and has_los and dist >= 90.0: move_dir = steer(move_dir)
 	# Розганяється й гальмує плавно, а не миттєво стрибає вбік
-	velocity = velocity.move_toward(move_dir * move_speed + push_apart(), delta * (1000.0 if has_los else 1500.0))
+	velocity = velocity.move_toward(move_dir * move_speed + push_apart(), delta * (2600.0 if dodge_timer > 0 else (1000.0 if has_los else 1500.0)))
 	walk_power = move_toward(walk_power, minf(1.0, velocity.length() / 110.0), delta * 6.0)
 	walk_time += delta * velocity.length() * 0.06
 	# Дивиться на гравця, лише коли справді бачить його, інакше туди, куди йде
@@ -450,6 +469,14 @@ func _physics_process(delta):
 	if has_los and see_time > reaction:
 		attack(target, dist, is_shooter)
 	redraw()
+
+# Гравець щойно сховався: викурює його гранатою. Крізь стіну throw_frag не кидає
+func flush_out():
+	if diff == 0 or level < 4 or grenade_cooldown > 0.0 or alert_timer < ALERT_TIME - 4.0: return
+	grenade_cooldown = 0.6
+	var far = global_position.distance_to(last_seen_pos)
+	if far < 170.0 or far > 460.0 or not get_parent().has_method("throw_frag"): return
+	if get_parent().throw_frag(global_position, last_seen_pos, int(32 * damage_mult)): grenade_cooldown = randf_range(9.0, 15.0) / (1.0 + 0.25 * diff)
 
 # Медик шукає найслабшого пораненого поруч і лікує його
 func heal(delta: float):
@@ -496,7 +523,7 @@ func hawk_attack(aim: Vector2, dist: float):
 			shoot_timer = randf_range(0.7, 1.2)
 			spawn_bullet(aim_dir, 42)
 	elif shoot_timer <= 0:
-		aim_time = [1.15, 0.95, 0.8][diff]
+		aim_time = [1.15, 0.9, 0.75, 0.6][diff]
 		aim_dir = aim
 		get_tree().call_group("sfx", "play", "aim")
 
@@ -523,7 +550,7 @@ func attack(target: Node2D, dist: float, is_shooter: bool):
 	var aim = global_position.direction_to(target.global_position + target_vel * (dist / 750.0) * 0.8)
 	if enemy_role == "hawk": return hawk_attack(global_position.direction_to(target.global_position + target_vel * (dist / 1300.0) * 0.6), dist)
 	var is_guard = enemy_role == "guard"
-	if is_shooter and level >= 6 and grenade_cooldown <= 0 and dist > 190.0 and dist < 460.0:
+	if is_shooter and level >= 6 - diff and grenade_cooldown <= 0 and dist > 190.0 and dist < 460.0:
 		grenade_cooldown = randf_range(9.0, 15.0) / (1.0 + 0.25 * diff)
 		if get_parent().has_method("throw_frag") and get_parent().throw_frag(global_position, target.global_position, int(32 * damage_mult)):
 			shoot_timer = 0.8
@@ -974,4 +1001,4 @@ func spawn_drop(l_type: String, amt: int):
 	item.set("loot_type", l_type)
 	item.set("amount", amt)
 	item.global_position = global_position + Vector2(randf_range(-32, 32), randf_range(-26, 26))
-	get_parent().add_child(item)
+	get_parent().add_child.call_deferred(item) # куля влучає посеред розрахунку фізики

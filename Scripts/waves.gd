@@ -44,7 +44,8 @@ func start_wave():
 	world.enemy_level = mini(wave + 1, 30)
 	var boss = wave % 5 == 0
 	if boss: world.spawn_enemy("brute" if wave % 10 == 5 else "hawk", "", far_pos())
-	var count = mini(4 + wave * 2, MAX_ENEMIES) - (4 if boss else 0)
+	var more = [0.8, 1.0, 1.2, 1.4][get_node("/root/Global").settings["difficulty"]]
+	var count = maxi(2, mini(int((4 + wave * 2) * more), MAX_ENEMIES) - (4 if boss else 0))
 	for i in range(count):
 		var kit = world.pick_enemy(mini(wave + 1, 15))
 		world.spawn_enemy(kit[0], kit[1], far_pos())

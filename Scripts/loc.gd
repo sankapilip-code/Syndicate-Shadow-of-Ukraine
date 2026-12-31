@@ -91,6 +91,7 @@ const T = {
 	"s_difficulty": ["СКЛАДНІСТЬ", "DIFFICULTY", "TRUDNOŚĆ", "SCHWIERIGKEIT", "DIFFICULTÉ", "DIFICULTAD", "DIFICULDADE", "DIFFICOLTÀ", "ZORLUK", "难度", "難易度", "난이도"],
 	"diff0": ["ЛЕГКО", "EASY", "ŁATWY", "LEICHT", "FACILE", "FÁCIL", "FÁCIL", "FACILE", "KOLAY", "简单", "やさしい", "쉬움"],
 	"diff1": ["НОРМАЛЬНО", "NORMAL", "NORMALNY", "NORMAL", "NORMAL", "NORMAL", "NORMAL", "NORMALE", "NORMAL", "普通", "ふつう", "보통"],
+	"diff3": ["КОШМАР", "NIGHTMARE", "KOSZMAR", "ALBTRAUM", "CAUCHEMAR", "PESADILLA", "PESADELO", "INCUBO", "KABUS", "噩梦", "悪夢", "악몽"],
 	"diff2": ["ВАЖКО", "HARD", "TRUDNY", "SCHWER", "DIFFICILE", "DIFÍCIL", "DIFÍCIL", "DIFFICILE", "ZOR", "困难", "むずかしい", "어려움"],
 	"s_volume": ["ГУЧНІСТЬ", "VOLUME", "GŁOŚNOŚĆ", "LAUTSTÄRKE", "VOLUME", "VOLUMEN", "VOLUME", "VOLUME", "SES", "音量", "音量", "음량"],
 	"s_fullscreen": ["НА ВЕСЬ ЕКРАН", "FULLSCREEN", "PEŁNY EKRAN", "VOLLBILD", "PLEIN ÉCRAN", "PANTALLA COMPLETA", "TELA CHEIA", "SCHERMO INTERO", "TAM EKRAN", "全屏", "全画面", "전체 화면"],
