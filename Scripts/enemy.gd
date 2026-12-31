@@ -777,44 +777,138 @@ func build_dog():
 	var fur = [Color(0.36, 0.24, 0.14), Color(0.17, 0.16, 0.18), Color(0.5, 0.36, 0.2)][variant % 3]
 	add_part("shadow", bank.sprite("dog shadow", Vector2(48, 8), Vector2(24, 4), func(v): v.draw_rect(Rect2(-21, -2.5, 42, 5), Color(0, 0, 0, 0.35))))
 	parts["shadow"].position = Vector2(0, 22)
-	for i in range(4):
-		var col = fur.darkened(0.25) if i % 2 else fur
-		add_part("leg%d" % i, bank.sprite("dog leg %s" % col, Vector2(12, 22), Vector2(6, 5), func(v):
-			Hero.capsule(v, Vector2.ZERO, Vector2(0, 11), 2.4, col)
-			v.draw_line(Vector2(0, 12), Vector2(3, 12), Hero.BLACK, 3.0)))
-	add_part("body", bank.sprite("dog body %s" % fur, Vector2(72, 50), Vector2(34, 30), func(v): draw_dog(v, fur)))
+	# Дальні лапи й хвіст позаду тулуба, ближні лапи та голова попереду
+	for i in [0, 2]: add_dog_leg(bank, i, fur.darkened(0.3))
+	add_part("tail", bank.sprite("dog tail %s" % fur, Vector2(24, 28), Vector2(20, 22), func(v): draw_dog_tail(v, fur)))
+	add_part("body", bank.sprite("dog body %s" % fur, Vector2(48, 30), Vector2(26, 14), func(v): draw_dog(v, fur)))
+	for i in [1, 3]: add_dog_leg(bank, i, fur)
+	var jaws = []
+	for open in [false, true]: jaws.append(bank.bake("dog head %s %s" % [fur, open], Vector2(38, 38), Vector2(9, 24), func(v): draw_dog_head(v, fur, open)))
+	dog_jaws = jaws
+	add_part("ear0", bank.sprite("dog ear %s" % fur, Vector2(14, 18), Vector2(7, 14), func(v): draw_dog_ear(v, fur)))
+	add_part("head", bank.sprite("dog head %s false" % fur, Vector2.ZERO, Vector2.ZERO, Callable()))
+	add_part("ear1", bank.sprite("dog ear %s" % fur, Vector2.ZERO, Vector2.ZERO, Callable()))
 	add_overlay()
 
-static func draw_dog(v: CanvasItem, fur: Color):
-	var black = Hero.BLACK
-	v.draw_polyline(PackedVector2Array([Vector2(-15, 1), Vector2(-23, -5), Vector2(-26, -13)]), black, 6.0) # хвіст
-	v.draw_polyline(PackedVector2Array([Vector2(-15, 1), Vector2(-23, -5), Vector2(-26, -13)]), fur, 3.2)
-	Hero.capsule(v, Vector2(-12, 4), Vector2(9, 3), 7.5, fur)
-	v.draw_line(Vector2(-13, -1), Vector2(9, -2), fur.lightened(0.2), 2.2)
-	v.draw_line(Vector2(-8, 9.5), Vector2(8, 8.5), fur.darkened(0.3), 2.4)
-	Hero.capsule(v, Vector2(12, 0), Vector2(17, -8), 5.4, fur)
-	v.draw_line(Vector2(9.5, -5), Vector2(17.5, 2), Color(0.8, 0.12, 0.12), 3.2) # нашийник
-	v.draw_circle(Vector2(18, 3), 1.8, Color(1.0, 0.82, 0.2))
-	Hero.capsule(v, Vector2(17, -11), Vector2(20, -10), 6.4, fur)
-	Hero.capsule(v, Vector2(23, -8), Vector2(29, -7), 3.2, fur.lightened(0.12))
-	v.draw_circle(Vector2(31.4, -8.6), 2.0, black)
-	v.draw_line(Vector2(23, -4.4), Vector2(30, -4.4), black, 1.2)
-	for x in [25.0, 28.0]: v.draw_colored_polygon(PackedVector2Array([Vector2(x - 1.1, -4.6), Vector2(x + 1.1, -4.6), Vector2(x, -1.8)]), Color.WHITE)
-	for e in [Vector2(12.5, -14), Vector2(19, -16)]: # вуха
-		v.draw_colored_polygon(PackedVector2Array([e + Vector2(-3.4, 2), e + Vector2(3.4, 1), e + Vector2(-1.5, -9)]), black)
-		v.draw_colored_polygon(PackedVector2Array([e + Vector2(-1.8, 1), e + Vector2(1.8, 0.4), e + Vector2(-1.1, -5.8)]), fur.darkened(0.2))
-	v.draw_circle(Vector2(21.4, -11.6), 1.9, Color(1.0, 0.75, 0.2))
-	v.draw_circle(Vector2(22, -11.4), 0.9, black)
-	v.draw_line(Vector2(18.6, -14.6), Vector2(23.4, -13), black, 1.4)
+var dog_jaws = [] # голова із закритою й відкритою пащею
+const DOG_HIPS = [Vector2(-14, 5), Vector2(-11, 6), Vector2(8, 5), Vector2(11, 6)] # дві задні, дві передні
+const DOG_NECK = Vector2(12, 1)
 
+func add_dog_leg(bank, i: int, col: Color):
+	var hind = i < 2
+	add_part("shin%d" % i, bank.sprite("dog shin %s" % col, Vector2(14, 18), Vector2(5, 5), func(v): draw_dog_shin(v, col)))
+	add_part("thigh%d" % i, bank.sprite("dog thigh %s %s" % [col, hind], Vector2(16, 20), Vector2(8, 7), func(v): draw_dog_thigh(v, col, hind)))
+
+# Стегно й гомілка завдовжки 7. Нуль у суглобі, лапа дивиться вниз
+static func draw_dog_thigh(v: CanvasItem, col: Color, hind: bool):
+	var r = 4.0 if hind else 3.1
+	v.draw_circle(Vector2.ZERO, r + 1.5, Hero.BLACK)
+	v.draw_line(Vector2.ZERO, Vector2(0, 7), Hero.BLACK, 7.6)
+	v.draw_circle(Vector2.ZERO, r, col)
+	v.draw_line(Vector2.ZERO, Vector2(0, 7), col, 4.8)
+	v.draw_circle(Vector2(0, 7), 2.4, col)
+	v.draw_arc(Vector2.ZERO, r - 1.0, PI * 0.6, PI * 1.3, 8, col.darkened(0.3), 1.0)
+
+static func draw_dog_shin(v: CanvasItem, col: Color):
+	Hero.capsule(v, Vector2.ZERO, Vector2(0, 6), 1.9, col)
+	Hero.capsule(v, Vector2(0.4, 7), Vector2(2.8, 7), 1.6, col.lightened(0.14)) # лапа
+	v.draw_line(Vector2(2.6, 6.4), Vector2(2.6, 8.4), col.darkened(0.5), 0.8)
+
+static func draw_dog_tail(v: CanvasItem, fur: Color):
+	var pts = PackedVector2Array([Vector2(1, 0), Vector2(-7, -5), Vector2(-11, -13)])
+	v.draw_polyline(pts, Hero.BLACK, 6.0)
+	v.draw_circle(pts[2], 3.0, Hero.BLACK)
+	v.draw_polyline(pts, fur, 3.2)
+	v.draw_circle(pts[2], 1.7, fur.lightened(0.2))
+
+static func draw_dog_ear(v: CanvasItem, fur: Color):
+	v.draw_colored_polygon(PackedVector2Array([Vector2(-3.4, 2), Vector2(3.4, 1), Vector2(-1.5, -9)]), Hero.BLACK)
+	v.draw_colored_polygon(PackedVector2Array([Vector2(-1.8, 1), Vector2(1.8, 0.4), Vector2(-1.1, -5.8)]), fur.darkened(0.2))
+
+# Шия й голова, нуль в основі шиї
+static func draw_dog_head(v: CanvasItem, fur: Color, open: bool):
+	var black = Hero.BLACK
+	Hero.capsule(v, Vector2(0, -1), Vector2(5, -9), 5.4, fur)
+	v.draw_line(Vector2(-2.5, -6), Vector2(5.5, 1), Color(0.8, 0.12, 0.12), 3.2) # нашийник
+	v.draw_circle(Vector2(6, 2), 1.8, Color(1.0, 0.82, 0.2))
+	if open: # нижня щелепа, язик і зуби
+		Hero.capsule(v, Vector2(10, -6), Vector2(15, -2.4), 1.9, fur.darkened(0.12))
+		v.draw_colored_polygon(PackedVector2Array([Vector2(9, -8), Vector2(18, -6.4), Vector2(15, -3.4), Vector2(10, -6)]), Color(0.4, 0.06, 0.09))
+		v.draw_line(Vector2(11, -6), Vector2(16, -3.4), Color(0.95, 0.45, 0.5), 2.2)
+	Hero.capsule(v, Vector2(5, -12), Vector2(8, -11), 6.4, fur)
+	Hero.capsule(v, Vector2(11, -9), Vector2(17, -8), 3.0, fur.lightened(0.12))
+	v.draw_circle(Vector2(19.4, -9.6), 2.0, black)
+	v.draw_circle(Vector2(18.9, -10.2), 0.6, Color(0.6, 0.6, 0.65))
+	if not open: v.draw_line(Vector2(11, -5.4), Vector2(18, -5.4), black, 1.2)
+	for x in [13.0, 16.4]: v.draw_colored_polygon(PackedVector2Array([Vector2(x - 1.1, -5.8), Vector2(x + 1.1, -5.8), Vector2(x, -2.8)]), Color.WHITE)
+	v.draw_circle(Vector2(9.4, -12.6), 1.9, Color(1.0, 0.75, 0.2))
+	v.draw_circle(Vector2(10, -12.4), 0.9, black)
+	v.draw_line(Vector2(6.6, -15.6), Vector2(11.4, -14), black, 1.4)
+
+static func draw_dog(v: CanvasItem, fur: Color):
+	Hero.capsule(v, Vector2(-13, 3), Vector2(-8, 3), 6.8, fur)
+	Hero.capsule(v, Vector2(4, 2), Vector2(9, 2), 7.8, fur) # груди ширші за живіт
+	v.draw_line(Vector2(-13, 3), Vector2(9, 2.4), fur, 12.4)
+	v.draw_line(Vector2(-14, -2), Vector2(9, -3.4), fur.lightened(0.2), 2.2)
+	v.draw_line(Vector2(-7, 8.4), Vector2(6, 8.4), fur.darkened(0.3), 2.2)
+	for i in range(3): v.draw_line(Vector2(-3 + i * 3.2, 1.5), Vector2(-4 + i * 3.2, 6), fur.darkened(0.18), 1.0) # ребра
+
+# Повільно йде риссю (лапи навхрест), а швидко переходить у галоп (задні разом, передні разом)
 func pose_dog():
-	var hop = absf(sin(walk_time * 1.3)) * 3.0 * walk_power
-	var bite = 7.0 if punch_timer > 0.62 else 0.0
+	var now = Time.get_ticks_msec() * 0.001 + variant * 0.37
+	var run = smoothstep(110.0, 210.0, velocity.length()) * walk_power
+	var angry = alert_timer > 0.0
+	var dazed = stun_timer > 0.0
+	var calm = 1.0 - walk_power
+	var a = walk_time * lerpf(1.25, 0.95, run)
+	var way = velocity.normalized() * walk_power
+	way.x *= face_flip # дзеркало вже враховано: вперед - це туди, куди дивиться
+	var side = maxf(absf(way.x), 0.35 * walk_power) * (signf(way.x) if absf(way.x) > 0.1 else 1.0)
+	# Кидок під час укусу: присів, стрибнув, відкинувся назад
+	var t = clampf((0.8 - punch_timer) / 0.34, 0.0, 1.0) if punch_timer > 0.0 else 1.0
+	var bite = sin(t * PI)
+	var hop = absf(sin(a)) * lerpf(1.4, 4.6, run) * walk_power + bite * 3.0
+	var breath = sin(now * (7.0 if angry else 2.6)) * 0.45 * calm
+	var pitch = sin(a + 0.9) * 0.15 * run - bite * 0.16 + (0.1 if dazed else 0.0)
+	var mirror = Transform2D(0.0, Vector2(face_flip, 1.0), 0.0, Vector2.ZERO)
+	var trunk = mirror * Transform2D(pitch, Vector2(bite * 8.0, breath - hop + (2.5 if dazed else 0.0)))
+	parts["body"].transform = trunk * Transform2D(0.0, Vector2(1.0 + 0.05 * sin(a) * run, 1.0 + breath * 0.03), 0.0, Vector2.ZERO)
 	for i in range(4):
-		var x = [-13.0, -9.0, 7.0, 11.0][i]
-		var swing = sin(walk_time * 1.3 + [0.0, 0.7, PI, PI + 0.7][i]) * 0.75 * walk_power
-		parts["leg%d" % i].transform = Transform2D(swing * face_flip, Vector2(face_flip, 1), 0.0, Vector2(x * face_flip, 8 - hop))
-	parts["body"].transform = Transform2D(0.0, Vector2(face_flip, 1), 0.0, Vector2(bite * face_flip, -hop))
+		var trot = [0.0, PI, PI, 0.0][i]
+		var gallop = [0.0, 0.55, PI * 0.85, PI * 0.85 + 0.55][i]
+		var b = a + lerpf(trot, gallop, run)
+		var hip: Vector2 = mirror.affine_inverse() * trunk * DOG_HIPS[i]
+		var foot = Vector2(DOG_HIPS[i].x + sin(b) * lerpf(5.0, 10.0, run) * side, 18.0 + way.y * sin(b) * 2.0 - maxf(0.0, cos(b)) * lerpf(3.6, 6.5, run) * walk_power)
+		foot.x += bite * (9.0 if i > 1 else 3.0)
+		foot.y -= bite * (6.0 if i > 1 else 0.0)
+		if dazed: foot.x += [-3.0, -2.0, 3.0, 4.0][i]
+		bend_dog_leg(i, mirror, hip, foot)
+	# Хвіст: на бігу витягнутий, спокійний собака ним виляє, злий тримає сторчма
+	var wag = sin(now * (17.0 if angry else 6.0)) * (0.12 if angry else 0.4) * calm + sin(a - 0.8) * 0.25 * walk_power
+	parts["tail"].transform = trunk * Transform2D(wag - run * 0.75 + (0.25 if angry and calm > 0.5 else 0.0) - (0.9 if dazed else 0.0), Vector2(-15, 0))
+	# Голова тримається рівно, поки тулуб гойдається. Спокійний собака принюхується
+	var sniff = smoothstep(0.55, 0.85, sin(now * 0.7)) * calm if not angry and not dazed else 0.0
+	var nod = -pitch * 0.8 + sin(a + 2.2) * 0.08 * walk_power + run * 0.18 - bite * 0.22 + sniff * (0.75 + sin(now * 15.0) * 0.04) + (0.65 + sin(now * 5.0) * 0.12 if dazed else 0.0)
+	var head = trunk * Transform2D(nod, DOG_NECK + Vector2(bite * 4.0 + sniff * 2.0, sniff * 3.0))
+	parts["head"].transform = head
+	var open = (t > 0.05 and t < 0.6) or (angry and not dazed and sin(now * (15.0 if run > 0.5 else 10.0)) > 0.1)
+	parts["head"].show_cell(dog_jaws[int(open)])
+	var flap = sin(a * 1.0 - 1.2) * 0.4 * run - run * 0.5 - (0.35 if angry else 0.0) - (0.7 if dazed else 0.0)
+	parts["ear0"].transform = head * Transform2D(flap * 0.8, Vector2(7.5, -16))
+	parts["ear1"].transform = head * Transform2D(flap, Vector2(1.5, -15))
+	parts["shadow"].scale = Vector2(1.0 - hop * 0.025, 1.0)
+	parts["shadow"].position.x = bite * 6.0 * face_flip
+
+# Коліно шукаємо так, щоб обидві кісточки по 7 дістали від тулуба до землі. Згин завжди назад
+func bend_dog_leg(i: int, mirror: Transform2D, hip: Vector2, foot: Vector2):
+	var line = foot - hip
+	var far = maxf(line.length(), 1.0)
+	var out = sqrt(maxf(0.0, 49.0 - far * far * 0.25))
+	var knee = hip + line * 0.5 + Vector2(-line.y, line.x) / far * (out + 0.8)
+	var up = knee - hip
+	var down = foot - knee
+	parts["thigh%d" % i].transform = mirror * Transform2D(up.angle() - PI * 0.5, Vector2(1.0, up.length() / 7.0), 0.0, hip)
+	parts["shin%d" % i].transform = mirror * Transform2D(down.angle() - PI * 0.5, Vector2(1.0, down.length() / 7.0), 0.0, knee)
 
 static func draw_shield(v: CanvasItem, role: String):
 	var col = Color(0.42, 0.45, 0.5) if role == "brute" else Color(0.13, 0.16, 0.22)
@@ -848,8 +942,8 @@ func pose():
 	if enemy_role == "dog": pose_dog()
 	else: pose_human()
 	var tint = Color(0.55, 0.9, 1.35) if stun_timer > 0 else (Color(1.25, 0.8, 0.75) if tired > 0.0 else Color.WHITE)
-	parts["body"].modulate = tint
-	if parts.has("gun"): parts["gun"].modulate = tint
+	for id in (["body", "gun"] if enemy_role != "dog" else parts):
+		if parts.has(id) and id != "shadow": parts[id].modulate = tint
 	# Смужку перемальовуємо, лише коли на ній щось змінилося
 	var state = [hp, max_hp, facing if muzzle_flash > 0 else null, [aim_time, global_position] if aim_time > 0.0 else null]
 	if state != overlay_state:

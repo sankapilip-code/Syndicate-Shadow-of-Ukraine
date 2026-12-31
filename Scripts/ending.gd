@@ -79,6 +79,9 @@ func max_strikes(grab_pos: Vector2):
 	tw.tween_property(mx, "global_position", grab_pos + Vector2(side * 34.0, 0), 0.8)
 	await say(Loc.t("e_sneak"), 3.0)
 	if tw.is_running(): tw.custom_step(10.0)
+	mx.flip = -side
+	mx.strike = 0.45
+	await get_tree().create_timer(0.22).timeout
 	hit_boss()
 	create_tween().tween_property(player.hero_visual, "position", Vector2.ZERO, 0.2)
 	create_tween().tween_property(mx, "global_position", grab_pos + Vector2(side * 85.0, 0), 0.3)
