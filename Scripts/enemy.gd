@@ -6,6 +6,7 @@ extends CharacterBody2D
 const BULLET_SCENE = preload("res://Scenes/bullet.tscn")
 const LOOT_SCENE = preload("res://Scenes/loot.tscn")
 const WEAPON_DROP = 0.45 # шанс, що ворог впустить свою зброю
+const ALERT_TIME = 9.0 # скільки секунд шукає гравця, коли не бачить його
 const Hero = preload("res://Scripts/hero_draw.gd")
 const Gun = preload("res://Scripts/gun_draw.gd")
 const SKINS = [Color(0.95, 0.76, 0.6), Color(0.87, 0.66, 0.5), Color(0.7, 0.48, 0.34)]
@@ -22,6 +23,12 @@ var punch_timer = 0.0
 var muzzle_flash = 0.0
 var slam_cooldown = 4.0
 var walk_time = 0.0
+var walk_power = 0.0
+var facing = Vector2.from_angle(randf() * TAU) # куди дивиться: спиною гравця не бачить
+var face_flip = 1.0
+var notice = 0.0 # скільки вже придивляється
+var steer_ang = 0.0
+var idle_dir = Vector2.RIGHT
 var alert_timer = 0.0
 var enemy_visual: Node2D = null
 var last_seen_pos = Vector2.ZERO
@@ -94,7 +101,8 @@ func _ready():
 		max_hp = int(max_hp * (1.0 + 0.05 * (level - 1)))
 		speed *= 0.88 + 0.015 * (level - 1)
 	damage_mult = (0.85 + 0.03 * (level - 1)) * DIFF_DAMAGE[diff]
-	reaction = max(0.14, 0.42 - 0.022 * (level - 1)) * DIFF_REACTION[diff]
+	reaction = max(0.3, 0.6 - 0.02 * (level - 1)) * DIFF_REACTION[diff]
+	idle_dir = facing
 	hp = max_hp
 	
 	for child in get_children():
@@ -134,12 +142,23 @@ func can_see_target(target: Node2D) -> bool:
 func alert(pos: Vector2):
 	if pos.distance_to(last_seen_pos) > 120.0: checked_spot = false
 	last_seen_pos = pos
-	alert_timer = maxf(alert_timer, 14.0)
+	alert_timer = maxf(alert_timer, ALERT_TIME)
 
-# Постріл гравця чути навіть крізь стіни
+# Постріл гравця чути поруч, а за стіною набагато гірше
 func hear(pos: Vector2):
-	if wake_timer <= 0 and global_position.distance_to(pos) < 420.0 + level * 20.0:
-		alert(pos)
+	if wake_timer > 0: return
+	var far = global_position.distance_to(pos)
+	if far > 420.0 + level * 12.0: return
+	if far < 340.0 + level * 6.0 or not wall_to(pos): alert(pos)
+
+func wall_to(pos: Vector2) -> bool:
+	return get_parent().has_method("wall_hit") and not get_parent().wall_hit(global_position, pos).is_empty()
+
+# Наскільки далеко видно гравця. З дому на вулицю видно погано, тож до дверей можна підійти
+func sight_range(pos: Vector2) -> float:
+	var far = 640.0 if alert_timer > 0 else 420.0 + level * 6.0
+	if get_parent().has_method("is_outside") and get_parent().is_outside(pos) and not get_parent().is_outside(global_position): far *= 0.5
+	return far
 
 func notice_player():
 	var players = get_tree().get_nodes_in_group("player")
@@ -148,9 +167,11 @@ func notice_player():
 
 # Якщо прямо стіна, шукаємо обхід збоку
 func steer(dir: Vector2) -> Vector2:
-	for ang in [0.0, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9]:
-		var test_dir = dir.rotated(ang * strafe_dir)
+	# Спершу той самий обхід, що й минулого кадру, щоб не смикатись туди-сюди
+	for ang in [0.0, steer_ang, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9]:
+		var test_dir = dir.rotated(ang)
 		if not test_move(global_transform, test_dir * 28.0):
+			steer_ang = ang
 			return test_dir
 	return -dir
 
@@ -163,24 +184,25 @@ func path_dir(goal: Vector2) -> Vector2:
 		path = get_parent().get_nav_path(global_position, goal)
 	while path.size() > 0 and global_position.distance_to(path[0]) < 14.0:
 		path.remove_at(0)
+	# Зрізає кути: іде прямо, а не сходинками по сітці
+	for i in range(2):
+		if path.size() > 1 and not test_move(global_transform, path[1] - global_position): path.remove_at(0)
 	if path.is_empty():
 		return steer(global_position.direction_to(goal))
 	return global_position.direction_to(path[0])
 
-# Куди йти, коли гравця не видно: обхід збоку, потім саме місце, потім пошук поруч
+# Куди йти, коли гравця не видно: туди, де бачив востаннє, потім пошук поруч
 func search_goal() -> Vector2:
-	if global_position.distance_to(goal) < 30.0 or goal_timer <= 0:
-		goal_timer = randf_range(1.8, 3.2)
-		var near = global_position.distance_to(last_seen_pos) < 150.0
-		if near and not checked_spot:
-			checked_spot = true
-			goal_timer = 20.0 # до сусідньої кімнати треба ще обійти стіну
-			alert_timer = maxf(alert_timer, 20.0)
-			goal = reachable(last_seen_pos)
+	if not checked_spot:
+		if global_position.distance_to(goal) > 34.0 or goal.distance_to(last_seen_pos) > 90.0:
+			goal = reachable(last_seen_pos + Vector2.from_angle(flank) * 22.0)
 			return goal
-		var reach = randf_range(90.0, 260.0) if near else 110.0
-		if near: flank = randf() * TAU
-		goal = reachable(last_seen_pos + Vector2.from_angle(flank) * reach)
+		checked_spot = true
+		goal_timer = randf_range(0.6, 1.2)
+	if goal_timer <= 0:
+		goal_timer = randf_range(2.0, 3.5)
+		var reach = randf_range(90.0, 240.0)
+		goal = reachable(last_seen_pos + Vector2.from_angle(randf() * TAU) * reach)
 		# Точка за стіною змусила б бігти через увесь будинок
 		if way_length(goal, last_seen_pos) > reach * 2.0 + 60.0: goal = reachable(last_seen_pos)
 	return goal
@@ -194,8 +216,8 @@ func redraw():
 		var half = get_viewport_rect().size * 0.5 / cam.zoom + Vector2(130, 130)
 		enemy_visual.visible = off.x < half.x and off.y < half.y
 	else: enemy_visual.visible = true
-	# Детальних ворогів перемальовуємо через кадр фізики, по черзі: 30 разів на секунду вистачає
-	var turn = (Engine.get_physics_frames() + variant) % 2 == 0
+	# Хто йде, того малюємо щокадру, щоб хода була плавна. Хто стоїть, через кадр
+	var turn = walk_power > 0.05 or (Engine.get_physics_frames() + variant) % 2 == 0
 	if enemy_visual.visible and (turn or not was_visible): enemy_visual.queue_redraw()
 
 func way_length(from: Vector2, to: Vector2) -> float:
@@ -221,7 +243,8 @@ func patrol(delta: float) -> Vector2:
 	goal_timer -= delta
 	if goal_timer <= 0:
 		goal_timer = randf_range(2.5, 6.0)
-		goal = reachable(home + Vector2.from_angle(randf() * TAU) * randf_range(30.0, 130.0))
+		idle_dir = Vector2.from_angle(randf() * TAU)
+		goal = reachable(home + Vector2.from_angle(randf() * TAU) * randf_range(40.0, 200.0))
 	return path_dir(goal) if global_position.distance_to(goal) > 24.0 else Vector2.ZERO
 
 # Чи цілиться гравець саме в цього ворога і чи стріляє
@@ -236,6 +259,7 @@ func _physics_process(delta):
 	if stun_timer > 0:
 		stun_timer -= delta
 		velocity = Vector2.ZERO
+		walk_power = 0.0
 		redraw()
 		return
 
@@ -251,8 +275,8 @@ func _physics_process(delta):
 	strafe_timer -= delta
 	path_timer -= delta
 	if strafe_timer <= 0:
-		strafe_timer = randf_range(0.6, 1.6)
-		strafe_dir = 1.0 if randf() < 0.5 else -1.0
+		strafe_timer = randf_range(1.2, 2.6)
+		strafe_dir = [-1.0, 0.0, 1.0].pick_random() # 0 - стоїть і цілиться
 
 	var players = get_tree().get_nodes_in_group("player")
 	var target = players[0] if players.size() > 0 else get_parent().get_node_or_null("Player")
@@ -268,8 +292,16 @@ func _physics_process(delta):
 	look_timer -= delta
 	if look_timer <= 0:
 		look_timer = 0.08
-		sees_player = dist < 750.0 and can_see_target(target)
+		# Поки спокійний, бачить лише те, що перед ним
+		var in_front = alert_timer > 0 or dist < 60.0 or facing.dot(dir) > 0.2
+		sees_player = in_front and dist < sight_range(target.global_position) and can_see_target(target)
 	var has_los = sees_player
+	# Спокійний ворог спершу придивляється (знак питання), а вже потім кидається в бій
+	if has_los and alert_timer <= 0.0:
+		notice += delta * (2.0 if dist < 160.0 else 1.0)
+		if notice < 0.55 * DIFF_REACTION[diff]: has_los = false
+	else: notice = maxf(0.0, notice - delta)
+	var watching = sees_player and not has_los
 	call_timer -= delta
 
 	if has_los:
@@ -279,7 +311,7 @@ func _physics_process(delta):
 		# Кличе друзів поруч
 		for other in (get_tree().get_nodes_in_group("enemies") if call_timer <= 0 else []):
 			call_timer = 0.25
-			if other != self and other.has_method("alert") and global_position.distance_to(other.global_position) < 350.0:
+			if other != self and other.has_method("alert") and global_position.distance_to(other.global_position) < 280.0 and not wall_to(other.global_position):
 				other.alert(target.global_position)
 	else:
 		see_time = 0.0
@@ -287,27 +319,33 @@ func _physics_process(delta):
 	var is_shooter = weapon_type in ["pistol", "ak47", "uzi", "shotgun"] and enemy_role != "boss"
 	var move_dir = Vector2.ZERO
 	var move_speed = speed
-	if alert_timer <= 0.0:
+	if watching: pass
+	elif alert_timer <= 0.0:
 		move_dir = patrol(delta)
 		move_speed = speed * 0.4
 	elif not has_los:
 		goal_timer -= delta
-		move_dir = path_dir(search_goal())
+		var to = search_goal()
+		if global_position.distance_to(to) > 24.0: move_dir = path_dir(to)
+		if checked_spot: move_speed = speed * 0.6
 	elif retreat_timer > 0:
 		move_dir = -dir
 	elif is_shooter:
 		var keep = 140.0 if weapon_type == "shotgun" else 260.0
 		if dist > keep + 60.0:
-			move_dir = (dir + dir.orthogonal() * strafe_dir * 0.6).normalized()
+			move_dir = (dir + dir.orthogonal() * strafe_dir * 0.3).normalized()
 		elif dist < keep - 90.0:
 			move_dir = -dir
+			move_speed = speed * 0.7
 		else:
+			move_speed = speed * 0.5
+			if test_move(global_transform, dir.orthogonal() * strafe_dir * 30.0): strafe_dir = -strafe_dir
 			move_dir = dir.orthogonal() * strafe_dir
 	elif dist > 46.0:
 		move_dir = dir
 		# Біжить зигзагом, щоб у нього було важче влучити
 		if dist > 130.0 and enemy_role in ["bandit", "runner"]:
-			move_dir = (dir + dir.orthogonal() * strafe_dir * 0.5).normalized()
+			move_dir = (dir + dir.orthogonal() * strafe_dir * 0.3).normalized()
 
 	if has_los:
 		# Поранений стрілець один раз відступає
@@ -317,25 +355,27 @@ func _physics_process(delta):
 		# Ухиляється, коли гравець стріляє прямо в нього
 		if diff > 0 and dodge_cooldown <= 0 and not enemy_role in ["tank", "boss"] and dist > 110.0 and in_crosshair(target, -dir):
 			dodge_cooldown = randf_range(1.4, 2.6) if diff == 1 else randf_range(0.9, 1.7)
-			dodge_timer = 0.2
-			dodge_dir = dir.orthogonal() * strafe_dir
+			dodge_timer = 0.35
+			dodge_dir = dir.orthogonal() * (strafe_dir if strafe_dir != 0.0 else 1.0)
 		# Глава робить ривок
 		if enemy_role == "boss" and charge_timer <= -0.0 and dist > 130.0 and dist < 480.0:
 			charge_timer = 4.5
 	if dodge_timer > 0:
 		move_dir = dodge_dir
-		move_speed = speed * 1.8
+		move_speed = speed * 1.1
 	elif charge_timer > 3.9:
 		move_speed = speed * 2.2
 
-	if move_dir != Vector2.ZERO:
-		if has_los and dist >= 90.0:
-			move_dir = steer(move_dir)
-		velocity = move_dir * move_speed + push_apart()
-		walk_time += delta * 15.0 * clampf(move_speed / speed, 0.5, 1.5)
-	else:
-		velocity = push_apart()
-		walk_time = 0.0
+	if move_dir != Vector2.ZERO and has_los and dist >= 90.0: move_dir = steer(move_dir)
+	# Розганяється й гальмує плавно, а не миттєво стрибає вбік
+	velocity = velocity.move_toward(move_dir * move_speed + push_apart(), delta * (1000.0 if has_los else 1500.0))
+	walk_power = move_toward(walk_power, minf(1.0, velocity.length() / 110.0), delta * 6.0)
+	walk_time += delta * velocity.length() * 0.06
+	# Дивиться на гравця, лише коли справді бачить його, інакше туди, куди йде
+	var look = dir
+	if not has_los and not watching: look = velocity.normalized() if velocity.length() > 20.0 else (idle_dir if alert_timer <= 0 else global_position.direction_to(last_seen_pos))
+	facing = Vector2.from_angle(lerp_angle(facing.angle(), look.angle(), 1.0 - exp(-11.0 * delta)))
+	if absf(facing.x) > 0.15: face_flip = signf(facing.x)
 	move_and_slide()
 
 	# Час на реакцію, щоб гра була чесною
@@ -415,13 +455,11 @@ func _on_enemy_draw():
 		jacket = Color(0.55, 0.2, 0.85)
 		sc = 0.85
 	
-	var players = get_tree().get_nodes_in_group("player")
-	var target = players[0] if players.size() > 0 else null
-	var look_dir = Vector2.RIGHT
-	if target and alert_timer > 0: look_dir = (target.global_position - global_position).normalized()
-	elif velocity.length() > 5.0: look_dir = velocity.normalized()
-	var flip = -1.0 if look_dir.x < 0 else 1.0
-	
+	var look_dir = facing
+	var flip = face_flip
+	var heading = velocity.normalized() * walk_power
+	var walk = Vector3(walk_time, heading.x, heading.y)
+
 	enemy_visual.draw_set_transform(Vector2.ZERO, 0.0, Vector2(sc, sc))
 	
 	enemy_visual.draw_rect(Rect2(-18, -42, 36, 4), Color(0.1, 0.05, 0.05, 0.9))
@@ -429,7 +467,10 @@ func _on_enemy_draw():
 	enemy_visual.draw_rect(Rect2(-17, -41, 34.0 * (float(hp) / max_hp), 2.5), hp_col)
 	
 	# Знак оклику: ворог помітив або почув гравця
-	if alert_timer > 12.8 and stun_timer <= 0:
+	if notice > 0.05 and alert_timer <= 0 and stun_timer <= 0:
+		enemy_visual.draw_string_outline(ThemeDB.fallback_font, Vector2(-5, -46), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 4, black)
+		enemy_visual.draw_string(ThemeDB.fallback_font, Vector2(-5, -46), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1.0, 0.95, 0.6))
+	if alert_timer > ALERT_TIME - 1.2 and stun_timer <= 0:
 		enemy_visual.draw_rect(Rect2(-2, -60, 4, 9), Color(1.0, 0.85, 0.2))
 		enemy_visual.draw_rect(Rect2(-2, -49, 4, 4), Color(1.0, 0.85, 0.2))
 	if stun_timer > 0:
@@ -437,9 +478,9 @@ func _on_enemy_draw():
 		enemy_visual.draw_circle(Vector2(7, -49), 3.0, Color(0.3, 0.85, 1.0))
 	
 	var coat = Color(0.4, 0.85, 1.0) if stun_timer > 0 else jacket
-	draw_body(coat, skin, sin(walk_time) * 5.0, flip)
+	draw_body(coat, skin, walk, flip, sc)
 
-	enemy_visual.draw_set_transform(Vector2.ZERO, look_dir.angle(), Vector2(sc, sc * flip))
+	enemy_visual.draw_set_transform(Vector2(sin(walk_time) * 0.9 * walk_power, Hero.bob(walk) * 1.3) * sc, look_dir.angle(), Vector2(sc, sc * flip))
 	var held = weapon_type if Gun.CENTER.has(weapon_type) and enemy_role != "boss" else "knuckles"
 	var r = 0.0
 	if punch_timer > 0.5: r = sin((punch_timer - 0.5) * 12.0) * 12.0 # випад під час удару
@@ -450,7 +491,7 @@ func _on_enemy_draw():
 	enemy_visual.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 # Ноги, одяг і голова. Кожна роль має своє спорядження
-func draw_body(coat: Color, skin: Color, step: float, flip: float):
+func draw_body(coat: Color, skin: Color, walk: Vector3, flip: float, sc: float):
 	var v = enemy_visual
 	var black = Hero.BLACK
 	var gold = Color(1.0, 0.82, 0.2)
@@ -462,15 +503,22 @@ func draw_body(coat: Color, skin: Color, step: float, flip: float):
 	var shade = coat.darkened(0.35)
 	v.draw_rect(Rect2(-wide - 8, 24, wide * 2 + 16, 5), Color(0, 0, 0, 0.35))
 	for s in [-1.0, 1.0]:
-		var foot = Vector2(s * 6.0 - s * step, 21)
-		Hero.capsule(v, Vector2(s * 6.0, 10), foot, 3.5, legs)
-		if enemy_role == "runner": v.draw_line(Vector2(s * 7.6, 11), foot + Vector2(s * 1.6, -1), Color.WHITE, 1.3)
-		elif enemy_role in ["guard", "tank"]: v.draw_circle(Vector2(s * 6.0, 10).lerp(foot, 0.55), 2.8, black)
+		var hip = Vector2(s * (6.0 - absf(walk.y) * 1.5), 10 + Hero.bob(walk))
+		var bend = Hero.leg(walk, s, hip)
+		var foot: Vector2 = bend[1]
+		var up = foot.y - 21.0
+		Hero.capsule(v, hip, bend[0], 3.5, legs)
+		Hero.capsule(v, bend[0], foot, 3.4, legs)
+		v.draw_line(hip, bend[0], legs, 6.0)
+		if enemy_role == "runner": v.draw_polyline(PackedVector2Array([hip + Vector2(s * 1.6, 1), bend[0] + Vector2(s * 1.6, 0), foot + Vector2(s * 1.6, -1)]), Color.WHITE, 1.3)
+		elif enemy_role in ["guard", "tank"]: v.draw_circle(bend[0], 2.8, black)
 		if enemy_role == "runner":
-			Hero.shoe(v, foot.x, flip, Color(1.0, 0.45, 0.15))
+			Hero.shoe(v, foot.x, flip, Color(1.0, 0.45, 0.15), up)
 		else:
-			Hero.capsule(v, Vector2(foot.x - 1.5, 24), Vector2(foot.x + 1.5 + flip * 2.0, 24), 2.6, Color(0.17, 0.14, 0.13))
-			v.draw_line(Vector2(foot.x - 3.4, 26.3), Vector2(foot.x + 3.4 + flip * 2.0, 26.3), Color(0.36, 0.33, 0.32), 1.3)
+			Hero.capsule(v, Vector2(foot.x - 1.5, 24 + up), Vector2(foot.x + 1.5 + flip * 2.0, 24 + up), 2.6, Color(0.17, 0.14, 0.13))
+			v.draw_line(Vector2(foot.x - 3.4, 26.3 + up), Vector2(foot.x + 3.4 + flip * 2.0, 26.3 + up), Color(0.36, 0.33, 0.32), 1.3)
+	# Тулуб і голова похитуються разом
+	v.draw_set_transform(Vector2(0, Hero.bob(walk) * sc), Hero.lean(walk), Vector2(sc, sc))
 	Hero.capsule(v, Vector2(-wide, -2), Vector2(wide, -2), 9.0, coat)
 	v.draw_line(Vector2(-flip * (wide + 6.0), -6), Vector2(-flip * (wide + 6.0), 4), shade, 2.6)
 	v.draw_line(Vector2(-wide - 7, 7.4), Vector2(wide + 7, 7.4), Color(0.1, 0.08, 0.07), 2.4)
@@ -576,9 +624,9 @@ func die(_heavy_hit: bool = false):
 	get_tree().call_group("fx", "burst", global_position, Color(0.6, 0.03, 0.08), 18)
 	for p in get_tree().get_nodes_in_group("player"):
 		if p.has_method("on_enemy_killed"): p.on_enemy_killed()
-	var cash = randi_range(2, 5)
-	if enemy_role == "guard": cash = randi_range(4, 8)
-	elif enemy_role == "tank": cash = randi_range(6, 12)
+	var cash = randi_range(8, 15)
+	if enemy_role == "guard": cash = randi_range(15, 25)
+	elif enemy_role == "tank": cash = randi_range(22, 35)
 	spawn_drop("money", cash)
 	var roll = randf()
 	if roll < 0.35:

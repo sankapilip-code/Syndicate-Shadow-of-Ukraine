@@ -15,6 +15,7 @@ var hp: int = 100
 var next_hit_ms = 0
 var max_hp: int = 100
 var walk_time = 0.0
+var walk_power = 0.0 # 0 - стоїть, 1 - іде: хода плавно починається й зупиняється
 var money = 0
 var has_armor = false
 var is_blocking = false
@@ -120,7 +121,7 @@ func on_enemy_killed():
 	Quests.add(g, "kill")
 	if streak == 3: Quests.add(g, "streak")
 	if streak >= 2:
-		var pay = 2 * mini(streak, 6)
+		var pay = 5 * mini(streak, 6)
 		money += pay
 		get_tree().call_group("fx", "number", global_position, "x%d  +$%d" % [streak, pay], Color(1.0, 0.65, 0.2))
 	if upgrade("vampire") > 0 and hp > 0:
@@ -234,15 +235,14 @@ func _physics_process(delta):
 		input_dir = Vector2(kx, ky).normalized()
 		
 	var cur_speed = BLOCK_SPEED if is_blocking else SPEED * (1.0 + 0.05 * bonus("speed"))
-	velocity = input_dir * cur_speed
+	velocity = velocity.move_toward(input_dir * cur_speed, delta * 2800.0)
+	walk_power = move_toward(walk_power, minf(1.0, velocity.length() / 150.0), delta * 7.0)
 	if velocity.length() > 10.0:
-		walk_time += delta * 15.0
+		walk_time += delta * velocity.length() * 0.055
 		step_timer -= delta
 		if step_timer <= 0:
 			step_timer = 0.42 if is_blocking else 0.25
 			get_tree().call_group("sfx", "play", "step")
-	else:
-		walk_time = 0.0
 	move_and_slide()
 	
 	# Атака на ліву кнопку миші
@@ -410,9 +410,9 @@ func _on_hero_draw():
 	
 	var mouse_dir = (get_global_mouse_position() - global_position).normalized()
 	var flip = -1.0 if mouse_dir.x < 0 else 1.0
-	var is_moving = velocity.length() > 10.0
-	var step = sin(walk_time) * 5.0 if is_moving else 0.0
-	var bounce = -abs(sin(walk_time)) * 3.0 if is_moving else 0.0
+	var heading = velocity.normalized() * walk_power
+	var walk = Vector3(walk_time, heading.x, heading.y)
+	var bounce = Hero.bob(walk)
 	
 	if reload_timer > 0:
 		hero_visual.draw_rect(Rect2(-20, -48 + bounce, 40, 5), Color(0.1, 0.1, 0.14, 0.9))
@@ -425,12 +425,14 @@ func _on_hero_draw():
 		hero_visual.draw_rect(Rect2(-17, -43 + bounce, 34.0 * (stamina / max_stamina), 3), bar_col)
 		
 	var body_col = Color(0.3, 0.7, 1.0) if is_blocking else (Color(0.45, 0.75, 1.0) if stun_timer > 0 else hoodie)
-	Hero.body(hero_visual, look, body_col, step, bounce, flip)
+	hero_visual.draw_set_transform(Vector2.ZERO, Hero.lean(walk))
+	Hero.body(hero_visual, look, body_col, walk, bounce, flip)
+	hero_visual.draw_set_transform(Vector2.ZERO)
 	if shield_timer > 0:
 		hero_visual.draw_arc(Vector2(0, -3), 34.0, 0, TAU, 32, Color(0.3, 0.85, 1.0, 0.8), 2.5)
 	
 	var swing_offset = sin(swing_timer * 25.0) * 1.2 if swing_timer > 0 else 0.0
-	hero_visual.draw_set_transform(Vector2(0, bounce), mouse_dir.angle() + swing_offset, Vector2(1.0, flip))
+	hero_visual.draw_set_transform(Vector2(sin(walk_time) * 0.9 * walk_power, bounce * 1.3), mouse_dir.angle() + swing_offset, Vector2(1.0, flip))
 	var r = -recoil_offset
 	if WEAPON_STATS[current_weapon]["type"] == "melee":
 		r = sin(swing_timer * 15.0) * (18.0 if current_weapon == "knuckles" else 11.0) if swing_timer > 0 else 0.0

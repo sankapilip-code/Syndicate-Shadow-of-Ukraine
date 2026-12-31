@@ -95,27 +95,48 @@ static func head(v: CanvasItem, pos: Vector2, look: Dictionary, flip: float):
 		v.draw_line(pos + Vector2(-10, -1.6), pos + Vector2(10, -1.6), BLACK, 1.2)
 
 # Кросівок із підошвою
-static func shoe(v: CanvasItem, x: float, flip: float, col: Color):
-	capsule(v, Vector2(x - 1.5, 24), Vector2(x + 1.5 + flip * 2.0, 24), 2.5, col)
-	v.draw_line(Vector2(x - 3.4, 26.2), Vector2(x + 3.4 + flip * 2.0, 26.2), Color(0.55, 0.57, 0.62), 1.4)
-	v.draw_line(Vector2(x + flip * 0.5, 22.6), Vector2(x + flip * 2.5, 23.2), Color(0.9, 0.2, 0.25), 1.2)
-	v.draw_line(Vector2(x - flip * 2.6, 23.4), Vector2(x - flip * 0.6, 24.8), col.darkened(0.3), 0.9)
+static func shoe(v: CanvasItem, x: float, flip: float, col: Color, up: float = 0.0):
+	capsule(v, Vector2(x - 1.5, 24 + up), Vector2(x + 1.5 + flip * 2.0, 24 + up), 2.5, col)
+	v.draw_line(Vector2(x - 3.4, 26.2 + up), Vector2(x + 3.4 + flip * 2.0, 26.2 + up), Color(0.55, 0.57, 0.62), 1.4)
+	v.draw_line(Vector2(x + flip * 0.5, 22.6 + up), Vector2(x + flip * 2.5, 23.2 + up), Color(0.9, 0.2, 0.25), 1.2)
+	v.draw_line(Vector2(x - flip * 2.6, 23.4 + up), Vector2(x - flip * 0.6, 24.8 + up), col.darkened(0.3), 0.9)
+
+# Хода. walk: x - фаза кроку, y і z - напрямок руху по екрану, помножений на силу ходи (0 - стоїть).
+# Повертає коліно й стопу: нога, що йде вперед, піднімається й згинається, опорна тягнеться назад
+static func leg(walk: Vector3, s: float, hip: Vector2) -> Array:
+	var amount = minf(1.0, Vector2(walk.y, walk.z).length())
+	var a = walk.x + (PI if s > 0 else 0.0)
+	var swing = sin(a) * 7.5
+	var lift = maxf(0.0, cos(a)) * 5.5 * amount
+	var foot = Vector2(s * (6.0 - absf(walk.y) * 2.2) + walk.y * swing, 21.0 + walk.z * swing * 0.45 - lift)
+	var knee = hip.lerp(foot, 0.52) + Vector2(walk.y * (1.2 + lift * 0.55), -lift * 0.25)
+	return [knee, foot]
+
+# Тіло підіймається, коли ноги сходяться, і ледь нахиляється в бік руху
+static func bob(walk: Vector3) -> float:
+	return -absf(cos(walk.x)) * 2.4 * minf(1.0, Vector2(walk.y, walk.z).length())
+
+static func lean(walk: Vector3) -> float:
+	return walk.y * 0.075 + sin(walk.x) * 0.025 * minf(1.0, Vector2(walk.y, walk.z).length())
 
 # Давід на повний зріст (без рук)
-static func body(v: CanvasItem, look: Dictionary, body_col: Color, step: float, y: float, flip: float):
+static func body(v: CanvasItem, look: Dictionary, body_col: Color, walk: Vector3, y: float, flip: float):
 	var pants: Color = look["pants"]
 	var shade = body_col.darkened(0.3)
 	var light = body_col.lightened(0.16)
 	v.draw_rect(Rect2(-13, 24, 26, 5), Color(0, 0, 0, 0.35))
 	for s in [-1.0, 1.0]:
-		var hip = Vector2(s * 6.0, 10 + y)
-		var foot = Vector2(s * 6.0 - s * step, 21)
-		capsule(v, hip, foot, 3.5, pants)
-		v.draw_line(hip + Vector2(s * 1.8, 1), foot + Vector2(s * 1.8, -1), pants.darkened(0.3), 1.2)
-		v.draw_line(hip.lerp(foot, 0.6) + Vector2(-2.4, 0), hip.lerp(foot, 0.6) + Vector2(2.0, 0.8), pants.lightened(0.15), 1.0)
+		var hip = Vector2(s * (6.0 - absf(walk.y) * 1.5), 10 + y)
+		var bend = leg(walk, s, hip)
+		var foot: Vector2 = bend[1]
+		capsule(v, hip, bend[0], 3.5, pants)
+		capsule(v, bend[0], foot, 3.4, pants)
+		v.draw_line(hip, bend[0], pants, 6.0) # без контуру на коліні
+		v.draw_line(bend[0] + Vector2(s * 1.8, 0), foot + Vector2(s * 1.8, -1), pants.darkened(0.3), 1.2)
+		v.draw_line(bend[0] + Vector2(-2.4, 0), bend[0] + Vector2(2.0, 0.8), pants.lightened(0.15), 1.0)
 		v.draw_line(hip + Vector2(-s * 1.6, 0.5), hip + Vector2(s * 1.4, 3.4), pants.darkened(0.35), 0.9) # кишеня
 		v.draw_line(foot + Vector2(-3.2, -1.2), foot + Vector2(3.2, -1.2), pants.lightened(0.2), 1.0) # підгин
-		shoe(v, s * 6.0 - s * step, flip, Color.WHITE)
+		shoe(v, foot.x, flip, Color.WHITE, foot.y - 21.0)
 	if not look["bare"] and not look["bomber"]: # капюшон за шиєю
 		capsule(v, Vector2(-5, -10 + y), Vector2(5, -10 + y), 4.4, shade)
 	capsule(v, Vector2(-4, -2 + y), Vector2(4, -2 + y), 9.0, body_col)

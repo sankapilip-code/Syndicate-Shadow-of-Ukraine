@@ -775,7 +775,7 @@ func _on_preview_draw():
 		"upgrades_lvl": upgrades_lvl
 	})
 	var y = sin(clock * 2.2) * 0.45 # дихає
-	Hero.body(preview_node, look, look["body"], 0.0, y, 1.0)
+	Hero.body(preview_node, look, look["body"], Vector3.ZERO, y, 1.0)
 	var sleeve = look["body"] if look["bare"] else look["body"].lightened(0.07)
 	if dive_timer > 0 or current_tab == "locker":
 		for side in [-1.0, 1.0]:

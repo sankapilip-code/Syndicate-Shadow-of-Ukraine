@@ -287,7 +287,7 @@ func draw_hero(at: Vector2):
 		if i % 3 == 0: Gun.part(self, p.x, p.y, 58, 20, Color(0.22, 0.62, 0.34)); Gun.part(self, p.x + 23, p.y, 12, 20, Color(0.95, 0.9, 0.7))
 		else: coin(p, 11, 1.0)
 	draw_set_transform(at + Vector2(0, 20), 0.0, Vector2(z, z))
-	Hero.body(self, look, look["body"], 0.0, y, 1.0)
+	Hero.body(self, look, look["body"], Vector3.ZERO, y, 1.0)
 	draw_set_transform(at + Vector2(36, 26 + y * z), -0.92 + sin(t * 2.4) * 0.03, Vector2(z, z))
 	Gun.weapon(self, hero_gun)
 	Gun.hands(self, hero_gun, look["body"].darkened(0.12), look["skin"])

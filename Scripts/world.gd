@@ -25,6 +25,8 @@ var level_time = 0.0
 var arena = Rect2() # межі двору, далі вийти не можна
 const StreetCars = preload("res://Scripts/street_cars.gd")
 var parked = [] # машини на вулиці
+var house = Rect2()
+var entered = false # чи гравець уже зайшов у будинок
 var choice_panel: PanelContainer
 var story_panel: PanelContainer
 
@@ -276,12 +278,16 @@ func add_wall(x: float, y: float, w: float, h: float):
 func add_arena_edges():
 	var h: Rect2 = rooms[0]["rect"]
 	for r in rooms: h = h.merge(r["rect"])
+	house = h
 	var tall = clampf(h.end.y + 260.0, 720.0, 860.0)
 	arena = Rect2(-1460, -tall, h.end.x + 320 + 1460, tall * 2.0)
 	for e in [Rect2(arena.position.x - 60, -tall - 60, 60, tall * 2.0 + 120), Rect2(arena.end.x, -tall - 60, 60, tall * 2.0 + 120),
 			Rect2(arena.position.x, -tall - 60, arena.size.x, 60), Rect2(arena.position.x, tall, arena.size.x, 60)]:
 		add_wall(e.position.x, e.position.y, e.size.x, e.size.y)
 		walls.pop_back() # на мінікарті їх не показуємо
+
+func is_outside(pos: Vector2) -> bool:
+	return not house.has_point(pos)
 
 func add_door(hinge_x: float, hinge_y: float, length: float, vertical: bool):
 	var center = Vector2(hinge_x, hinge_y + length * 0.5) if vertical else Vector2(hinge_x + length * 0.5, hinge_y)
@@ -608,7 +614,7 @@ func spawn_map_pickups():
 		elif i % 3 == 1:
 			item.set("loot_type", "ammo")
 		else:
-			item.set("loot_type", "money"); item.set("amount", randi_range(8, 20))
+			item.set("loot_type", "money"); item.set("amount", randi_range(25, 60))
 		# На кожному рівні десь лежить зброя ближнього бою
 		if i == 0: item.set("loot_type", ["bat", "bat", "knife", "knuckles"].pick_random())
 		item.global_position = free_pos(pos)
@@ -648,7 +654,7 @@ func spawn_level_enemies():
 		var r: Rect2 = room_data["rect"]
 		if r.size.x < 200 or r.size.y < 180: continue
 		var pos = Vector2(randf_range(r.position.x + 75, r.end.x - 75), randf_range(r.position.y + 75, r.end.y - 75))
-		if pos.distance_to(Vector2(-240, 0)) < 250.0: continue
+		if pos.distance_to(Vector2(-240, 0)) < 430.0: continue # біля входу спершу порожньо
 		var too_close = false
 		for up in used_positions:
 			if up.distance_to(pos) < 105.0:
@@ -676,6 +682,10 @@ func get_player_hp() -> int:
 func _process(delta):
 	if get_tree().paused: return # раніше гранати й двері рухались навіть на паузі
 	if not level_finished and not is_dead: level_time += delta
+	# Щойно зайшов у дім: коротка мить захисту, щоб роздивитися
+	if not entered and has_node("Player") and house.grow(-20).has_point($Player.global_position):
+		entered = true
+		$Player.shield_timer = maxf($Player.shield_timer, 1.5)
 	update_frags(delta)
 	for d in doors:
 		d["angle"] = lerp_angle(d["angle"], d["target_angle"], delta * 12.0)
@@ -775,7 +785,9 @@ func trigger_level_win():
 	var g = get_node_or_null("/root/Global")
 	var found = []
 	if g:
-		if has_node("Player"): found = $Player.keep_found_weapons()
+		if has_node("Player"):
+			$Player.money += 50 + current_level * 15 # нагорода за рівень
+			found = $Player.keep_found_weapons()
 		Quests.add(g, "level")
 		g.current_level = min(15, current_level + 1)
 		g.max_level = max(g.max_level, g.current_level)
