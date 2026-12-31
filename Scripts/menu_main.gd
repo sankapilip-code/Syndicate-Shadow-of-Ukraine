@@ -203,7 +203,7 @@ func _ready():
 	add_child(level_lbl)
 	for step in [-1, 1]:
 		var arrow = Button.new()
-		arrow.text = "◄" if step < 0 else "►"
+		arrow.text = "<" if step < 0 else ">"
 		arrow.position = Vector2(660 if step < 0 else 704, 504)
 		arrow.size = Vector2(40, 34)
 		arrow.pressed.connect(func(): change_level(step))
@@ -522,7 +522,9 @@ func switch_tab(tab_name: String):
 					
 	elif tab_name == "settings":
 		add_btn(loc("МОВА: УКРАЇНСЬКА", "LANGUAGE: ENGLISH"), 30, 180, 310, func(): lang = "en" if lang == "ua" else "ua"; switch_tab("settings"))
-		add_btn(loc("ВИХІД", "QUIT"), 30, 230, 310, func(): get_tree().quit())
+		# У браузері quit() лише зупиняє гру
+		if not OS.has_feature("web"):
+			add_btn(loc("ВИХІД", "QUIT"), 30, 230, 310, func(): get_tree().quit())
 		add_reset_btn()
 
 func add_shop_btn(label_txt: String, prices: Dictionary, owned: Dictionary, cur_idx: int, x: float, y: float, w: float, setter: Callable):
