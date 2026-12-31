@@ -4,6 +4,7 @@ const Hero = preload("res://Scripts/hero_draw.gd")
 const Levels = preload("res://Scripts/levels.gd")
 var current_tab = "lobby"
 var level_lbl: Label = null
+var title_lbl: Label = null
 
 var lang = "ua"
 var money = 300
@@ -17,13 +18,13 @@ var upgrades_lvl = {
 var owned_weapons = {"pistol": true}
 var selected_gun = "pistol"
 var weapon_shop = [
-	["pistol", "ПІСТОЛЕТ GLOCK", 0],
-	["knuckles", "СТАЛЕВИЙ КАСТЕТ", 250],
-	["bat", "БЕЙСБОЛЬНА БИТА", 400],
-	["knife", "ТАКТИЧНИЙ НІЖ", 550],
-	["uzi", "ПІСТОЛЕТ-КУЛЕМЕТ УЗІ", 1100],
-	["shotgun", "БОЙОВИЙ ДРОБОВИК", 1800],
-	["ak47", "АВТОМАТ АК-47", 2800]
+	["pistol", "ПІСТОЛЕТ GLOCK", 0, "GLOCK PISTOL"],
+	["knuckles", "СТАЛЕВИЙ КАСТЕТ", 250, "STEEL KNUCKLES"],
+	["bat", "БЕЙСБОЛЬНА БИТА", 400, "BASEBALL BAT"],
+	["knife", "ТАКТИЧНИЙ НІЖ", 550, "TACTICAL KNIFE"],
+	["uzi", "ПІСТОЛЕТ-КУЛЕМЕТ УЗІ", 1100, "UZI SUBMACHINE GUN"],
+	["shotgun", "БОЙОВИЙ ДРОБОВИК", 1800, "COMBAT SHOTGUN"],
+	["ak47", "АВТОМАТ АК-47", 2800, "AK-47 RIFLE"]
 ]
 
 var car_level = 0
@@ -35,16 +36,24 @@ var car_stage_names = [
 	"4: Ксенон та неон днища ($2200)",
 	"5: Золотий гіперкар ($3500)"
 ]
+var car_stage_names_en = [
+	"0: Rusty wreck",
+	"1: Bodywork and black paint ($450)",
+	"2: Sport titanium rims ($850)",
+	"3: Carbon spoiler and body kit ($1400)",
+	"4: Xenon and underbody neon ($2200)",
+	"5: Golden hypercar ($3500)"
+]
 var car_prices = {1: 450, 2: 850, 3: 1400, 4: 2200, 5: 3500}
 
 # Декор для бази у Звягелі!
 var owned_decor = {"plant": false, "neon": false, "statue": false, "aquarium": false, "chandelier": false}
 var decor_list = [
-	["plant", "ВАЗОН ІЗ ПАЛЬМОЮ", 200],
-	["neon", "НЕОН ВИВІСКА «ZVYAGEL»", 450],
-	["statue", "ЗОЛОТА СТАТУЯ ДРАКОНА", 800],
-	["aquarium", "НЕОНОВИЙ АКВАРІУМ", 1200],
-	["chandelier", "КРИШТАЛЕВА ЛЮСТРА", 1600]
+	["plant", "ВАЗОН ІЗ ПАЛЬМОЮ", 200, "POTTED PALM"],
+	["neon", "НЕОН ВИВІСКА «ZVYAGEL»", 450, "NEON SIGN «ZVYAGEL»"],
+	["statue", "ЗОЛОТА СТАТУЯ ДРАКОНА", 800, "GOLDEN DRAGON STATUE"],
+	["aquarium", "НЕОНОВИЙ АКВАРІУМ", 1200, "NEON AQUARIUM"],
+	["chandelier", "КРИШТАЛЕВА ЛЮСТРА", 1600, "CRYSTAL CHANDELIER"]
 ]
 
 var skin_idx = 0; var mustache_idx = 0; var glasses_idx = 0; var chain_idx = 0
@@ -75,6 +84,10 @@ var money_lbl: Label = null
 var tab_btns = {}
 
 const MENU_KEYS = ["lang", "upgrades_lvl", "car_level", "owned_decor", "skin_idx", "mustache_idx", "glasses_idx", "chain_idx", "hoodie_idx", "pants_idx", "hair_idx", "hat_idx", "owned_hoodies", "owned_hats", "owned_glasses", "owned_chains"]
+
+# Текст мовою, вибраною в опціях
+func loc(ua, en):
+	return ua if lang == "ua" else en
 
 func load_menu():
 	var g = get_node_or_null("/root/Global")
@@ -134,14 +147,13 @@ func _ready():
 	preview_node.draw.connect(_on_preview_draw)
 	add_child(preview_node)
 	
-	var title = Label.new()
-	title.text = "SYNDICATE: ТІНЬ УКРАЇНИ"
-	title.position = Vector2(30, 68)
-	title.add_theme_font_size_override("font_size", 32)
-	title.add_theme_color_override("font_color", Color(1.0, 0.78, 0.15))
-	title.add_theme_color_override("font_outline_color", Color(0.7, 0.05, 0.05))
-	title.add_theme_constant_override("outline_size", 8)
-	add_child(title)
+	title_lbl = Label.new()
+	title_lbl.position = Vector2(30, 68)
+	title_lbl.add_theme_font_size_override("font_size", 32)
+	title_lbl.add_theme_color_override("font_color", Color(1.0, 0.78, 0.15))
+	title_lbl.add_theme_color_override("font_outline_color", Color(0.7, 0.05, 0.05))
+	title_lbl.add_theme_constant_override("outline_size", 8)
+	add_child(title_lbl)
 	
 	money_lbl = Label.new()
 	money_lbl.position = Vector2(930, 18)
@@ -189,7 +201,6 @@ func _ready():
 	level_lbl.add_theme_constant_override("outline_size", 5)
 	level_lbl.add_theme_color_override("font_outline_color", Color.BLACK)
 	add_child(level_lbl)
-	update_level_label()
 	for step in [-1, 1]:
 		var arrow = Button.new()
 		arrow.text = "◄" if step < 0 else "►"
@@ -202,7 +213,8 @@ func _ready():
 func update_level_label():
 	var g = get_node_or_null("/root/Global")
 	var lvl = g.current_level if g else 1
-	level_lbl.text = "РІВЕНЬ %d/15: %s" % [lvl, Levels.info(lvl)["name"]]
+	var info = Levels.info(lvl)
+	level_lbl.text = loc("РІВЕНЬ", "LEVEL") + " %d/15: %s" % [lvl, loc(info["name"], info["name_en"])]
 
 # Вибір серед уже відкритих рівнів
 func change_level(step: int):
@@ -215,13 +227,14 @@ func change_level(step: int):
 # Два натискання, щоб не стерти прогрес випадково
 func add_reset_btn():
 	var b = Button.new()
-	b.text = "ПОЧАТИ ГРУ ЗАНОВО"
+	var confirm_txt = loc("ТОЧНО СТЕРТИ ВСЕ?", "REALLY ERASE EVERYTHING?")
+	b.text = loc("ПОЧАТИ ГРУ ЗАНОВО", "START THE GAME OVER")
 	b.position = Vector2(30, 280)
 	b.size = Vector2(310, 34)
 	b.add_theme_font_size_override("font_size", 13)
 	b.pressed.connect(func():
-		if b.text != "ТОЧНО СТЕРТИ ВСЕ?":
-			b.text = "ТОЧНО СТЕРТИ ВСЕ?"
+		if b.text != confirm_txt:
+			b.text = confirm_txt
 			return
 		var g = get_node_or_null("/root/Global")
 		if g: g.reset_progress()
@@ -425,60 +438,62 @@ func switch_tab(tab_name: String):
 		child.queue_free()
 		
 	money_lbl.text = "$" + str(money)
-	play_btn.text = "В БІЙ!" if lang == "ua" else "FIGHT!"
-	tab_btns["lobby"].text = "СХОВИЩЕ" if lang == "ua" else "VAULT"
-	tab_btns["locker"].text = "ШАФКА" if lang == "ua" else "LOCKER"
-	tab_btns["weapons"].text = "ЗБРОЯ" if lang == "ua" else "WEAPONS"
-	tab_btns["garage"].text = "ГАРАЖ" if lang == "ua" else "GARAGE"
-	tab_btns["decor"].text = "ДЕКОР" if lang == "ua" else "DECOR"
-	tab_btns["upgrades"].text = "ПРОКАЧКА" if lang == "ua" else "UPGRADES"
-	tab_btns["settings"].text = "ОПЦІЇ" if lang == "ua" else "OPTIONS"
+	title_lbl.text = loc("SYNDICATE: ТІНЬ УКРАЇНИ", "SYNDICATE: SHADOW OF UKRAINE")
+	update_level_label()
+	play_btn.text = loc("В БІЙ!", "FIGHT!")
+	tab_btns["lobby"].text = loc("СХОВИЩЕ", "VAULT")
+	tab_btns["locker"].text = loc("ШАФКА", "LOCKER")
+	tab_btns["weapons"].text = loc("ЗБРОЯ", "WEAPONS")
+	tab_btns["garage"].text = loc("ГАРАЖ", "GARAGE")
+	tab_btns["decor"].text = loc("ДЕКОР", "DECOR")
+	tab_btns["upgrades"].text = loc("ПРОКАЧКА", "UPGRADES")
+	tab_btns["settings"].text = loc("ОПЦІЇ", "OPTIONS")
 	
 	if tab_name == "lobby":
-		var bank_hint = "БАНК ВІДКРИТО! ПІРНУТИ В ЗОЛОТО!" if money >= 2000 else "БАНК ВІДКРИЄТЬСЯ НА $2000 (ПІРНУТИ)"
+		var bank_hint = loc("БАНК ВІДКРИТО! ПІРНУТИ В ЗОЛОТО!", "BANK IS OPEN! DIVE INTO THE GOLD!") if money >= 2000 else loc("БАНК ВІДКРИЄТЬСЯ НА $2000 (ПІРНУТИ)", "BANK OPENS AT $2000 (DIVE)")
 		add_btn(bank_hint, 520, 545, 330, spawn_gold_splash)
 		
 	elif tab_name == "locker":
 		var y = 150
-		add_btn("КОЛІР ШКІРИ", 30, y, 215, func(): skin_idx = (skin_idx + 1) % 3)
-		add_btn("ВУСА / БОРОДА", 30, y + 40, 215, func(): mustache_idx = (mustache_idx + 1) % 3)
-		add_btn("КОЛІР ВОЛОССЯ", 30, y + 80, 215, func(): hair_idx = (hair_idx + 1) % 4)
-		add_btn("ШТАНИ / В ТРУСАХ", 30, y + 120, 215, func(): pants_idx = (pants_idx + 1) % 4)
-		var g_names = ["Без окулярів", "Чорні окуляри", "Неон окуляри"]
+		add_btn(loc("КОЛІР ШКІРИ", "SKIN COLOR"), 30, y, 215, func(): skin_idx = (skin_idx + 1) % 3)
+		add_btn(loc("ВУСА / БОРОДА", "MUSTACHE / BEARD"), 30, y + 40, 215, func(): mustache_idx = (mustache_idx + 1) % 3)
+		add_btn(loc("КОЛІР ВОЛОССЯ", "HAIR COLOR"), 30, y + 80, 215, func(): hair_idx = (hair_idx + 1) % 4)
+		add_btn(loc("ШТАНИ / В ТРУСАХ", "PANTS / UNDERWEAR"), 30, y + 120, 215, func(): pants_idx = (pants_idx + 1) % 4)
+		var g_names = loc(["Без окулярів", "Чорні окуляри", "Неон окуляри"], ["No glasses", "Black glasses", "Neon glasses"])
 		add_shop_btn(g_names[glasses_idx], glasses_prices, owned_glasses, glasses_idx, 30, y + 165, 225, func(ni): glasses_idx = ni)
-		var c_names = ["Без цепочки", "Срібний ланцюг", "Золота голда"]
+		var c_names = loc(["Без цепочки", "Срібний ланцюг", "Золота голда"], ["No chain", "Silver chain", "Gold chain"])
 		add_shop_btn(c_names[chain_idx], chain_prices, owned_chains, chain_idx, 30, y + 205, 225, func(ni): chain_idx = ni)
-		var h_names = ["Голий торс", "Чорне худі", "Біле худі", "Неон худі", "Червоний бомбер"]
+		var h_names = loc(["Голий торс", "Чорне худі", "Біле худі", "Неон худі", "Червоний бомбер"], ["Bare torso", "Black hoodie", "White hoodie", "Neon hoodie", "Red bomber"])
 		add_shop_btn(h_names[hoodie_idx], hoodie_prices, owned_hoodies, hoodie_idx, 265, y, 240, func(ni): hoodie_idx = ni)
-		var hat_names = ["Зачіска", "Червона кепка", "Балаклава"]
+		var hat_names = loc(["Зачіска", "Червона кепка", "Балаклава"], ["Hairstyle", "Red cap", "Balaclava"])
 		add_shop_btn(hat_names[hat_idx], hat_prices, owned_hats, hat_idx, 265, y + 40, 240, func(ni): hat_idx = ni)
 		
 	elif tab_name == "weapons":
 		for i in range(weapon_shop.size()):
 			var w = weapon_shop[i]
-			var w_id = w.get(0); var w_name = w.get(1); var w_cost = w.get(2)
+			var w_id = w.get(0); var w_name = loc(w.get(1), w.get(3)); var w_cost = w.get(2)
 			var is_own = owned_weapons.has(w_id)
-			var status = " [В РУКАХ]" if selected_gun == w_id else (" [КУПЛЕНО]" if is_own else " - $" + str(w_cost))
+			var status = loc(" [В РУКАХ]", " [EQUIPPED]") if selected_gun == w_id else (loc(" [КУПЛЕНО]", " [OWNED]") if is_own else " - $" + str(w_cost))
 			add_btn(w_name + status, 30, 145 + i * 40, 350, func():
 				if is_own: selected_gun = w_id
 				elif money >= w_cost: money -= w_cost; owned_weapons[w_id] = true; selected_gun = w_id
 				switch_tab("weapons"))
 				
 	elif tab_name == "garage":
-		add_btn("ТАЧКА: " + car_stage_names[car_level], 30, 175, 380, func(): pass)
+		add_btn(loc("ТАЧКА: ", "CAR: ") + loc(car_stage_names, car_stage_names_en)[car_level], 30, 175, 380, func(): pass)
 		if car_level < 5:
 			var next_cost = car_prices[car_level + 1]
-			add_btn("ПРОКАЧАТИ ТАЧКУ - $" + str(next_cost), 30, 225, 380, func():
+			add_btn(loc("ПРОКАЧАТИ ТАЧКУ - $", "UPGRADE CAR - $") + str(next_cost), 30, 225, 380, func():
 				if money >= next_cost:
 					money -= next_cost; car_level += 1; spawn_gold_splash(); switch_tab("garage"))
 		else:
-			add_btn("МАКСИМАЛЬНИЙ ЗОЛОТИЙ ТЮНІНГ!", 30, 225, 380, func(): pass)
+			add_btn(loc("МАКСИМАЛЬНИЙ ЗОЛОТИЙ ТЮНІНГ!", "MAXIMUM GOLD TUNING!"), 30, 225, 380, func(): pass)
 			
 	elif tab_name == "decor":
 		for i in range(decor_list.size()):
 			var d = decor_list[i]
-			var d_id = d.get(0); var d_name = d.get(1); var d_cost = d.get(2)
-			var status = " [ВСТАНОВЛЕНО]" if owned_decor[d_id] else " - $" + str(d_cost)
+			var d_id = d.get(0); var d_name = loc(d.get(1), d.get(3)); var d_cost = d.get(2)
+			var status = loc(" [ВСТАНОВЛЕНО]", " [INSTALLED]") if owned_decor[d_id] else " - $" + str(d_cost)
 			add_btn(d_name + status, 30, 155 + i * 44, 360, func():
 				if not owned_decor[d_id] and money >= d_cost:
 					money -= d_cost; owned_decor[d_id] = true; spawn_gold_splash()
@@ -486,12 +501,12 @@ func switch_tab(tab_name: String):
 				
 	elif tab_name == "upgrades":
 		var up_list = [
-			["speed", "ШВИДКІСТЬ", 5, 300], ["reload", "ПЕРЕЗАРЯДКА", 5, 300],
-			["fire_rate", "ТЕМП СТРІЛЬБИ", 5, 450], ["melee_dmg", "УДАР БИТИ/НОЖА", 5, 380],
-			["max_ammo", "ЗАПАС ПАТРОНІВ", 5, 400], ["looting", "БОНУС БАКСІВ", 5, 550],
-			["stamina", "БЛОК ЩИТОМ", 5, 350], ["crit", "КРИТ. ПОСТРІЛ", 5, 650],
-			["armor", "БРОНЕЖИЛЕТ", 1, 800], ["reflex", "УХИЛЕННЯ", 1, 1100],
-			["magnet", "МАГНІТ БАКСІВ", 1, 900], ["vampire", "ЛІКУВАННЯ В БОЮ", 1, 1500]
+			["speed", loc("ШВИДКІСТЬ", "SPEED"), 5, 300], ["reload", loc("ПЕРЕЗАРЯДКА", "RELOAD"), 5, 300],
+			["fire_rate", loc("ТЕМП СТРІЛЬБИ", "FIRE RATE"), 5, 450], ["melee_dmg", loc("УДАР БИТИ/НОЖА", "BAT/KNIFE DMG"), 5, 380],
+			["max_ammo", loc("ЗАПАС ПАТРОНІВ", "AMMO CAPACITY"), 5, 400], ["looting", loc("БОНУС БАКСІВ", "CASH BONUS"), 5, 550],
+			["stamina", loc("БЛОК ЩИТОМ", "SHIELD BLOCK"), 5, 350], ["crit", loc("КРИТ. ПОСТРІЛ", "CRIT SHOT"), 5, 650],
+			["armor", loc("БРОНЕЖИЛЕТ", "BODY ARMOR"), 1, 800], ["reflex", loc("УХИЛЕННЯ", "DODGE"), 1, 1100],
+			["magnet", loc("МАГНІТ БАКСІВ", "CASH MAGNET"), 1, 900], ["vampire", loc("ЛІКУВАННЯ В БОЮ", "COMBAT HEALING"), 1, 1500]
 		]
 		for i in range(up_list.size()):
 			var u = up_list[i]
@@ -500,20 +515,20 @@ func switch_tab(tab_name: String):
 			cost = cost * max(cur, 1)
 			var col_x = 30 if i < 6 else 275
 			var row_y = 155 + (i % 6) * 40
-			var txt = title + " (" + str(cur) + "/" + str(max_l) + ")" + (" [МАКС]" if cur >= max_l else " - $" + str(cost))
+			var txt = title + " (" + str(cur) + "/" + str(max_l) + ")" + (loc(" [МАКС]", " [MAX]") if cur >= max_l else " - $" + str(cost))
 			add_btn(txt, col_x, row_y, 235, func():
 				if upgrades_lvl[key] < max_l and money >= cost:
 					money -= cost; upgrades_lvl[key] += 1; switch_tab("upgrades"))
 					
 	elif tab_name == "settings":
-		add_btn("МОВА: УКРАЇНСЬКА" if lang == "ua" else "LANGUAGE: ENGLISH", 30, 180, 310, func(): lang = "en" if lang == "ua" else "ua"; switch_tab("settings"))
-		add_btn("ВИХІД" if lang == "ua" else "QUIT", 30, 230, 310, func(): get_tree().quit())
+		add_btn(loc("МОВА: УКРАЇНСЬКА", "LANGUAGE: ENGLISH"), 30, 180, 310, func(): lang = "en" if lang == "ua" else "ua"; switch_tab("settings"))
+		add_btn(loc("ВИХІД", "QUIT"), 30, 230, 310, func(): get_tree().quit())
 		add_reset_btn()
 
 func add_shop_btn(label_txt: String, prices: Dictionary, owned: Dictionary, cur_idx: int, x: float, y: float, w: float, setter: Callable):
 	var next_idx = (cur_idx + 1) % prices.size()
 	var next_price = prices[next_idx]
-	var status = " -> КУПИТИ ($" + str(next_price) + ")" if not owned.has(next_idx) else " -> ОДЯГНУТИ"
+	var status = loc(" -> КУПИТИ ($", " -> BUY ($") + str(next_price) + ")" if not owned.has(next_idx) else loc(" -> ОДЯГНУТИ", " -> WEAR")
 	add_btn(label_txt + status, x, y, w, func():
 		if owned.has(next_idx): setter.call(next_idx)
 		elif money >= next_price: money -= next_price; owned[next_idx] = true; setter.call(next_idx)

@@ -31,6 +31,8 @@ func _ready():
 		get_tree().reload_current_scene())
 	sound_btn = add_item(vbox, "", func():
 		Sfx.enabled = not Sfx.enabled
+		var g = get_node_or_null("/root/Global")
+		if g: g.save_game()
 		update_sound_text())
 	update_sound_text()
 	add_item(vbox, "У МЕНЮ", func():
