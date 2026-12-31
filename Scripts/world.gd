@@ -23,6 +23,8 @@ var result: Control = null # екран перемоги або смерті
 var start_money = 0
 var level_time = 0.0
 var arena = Rect2() # межі двору, далі вийти не можна
+const StreetCars = preload("res://Scripts/street_cars.gd")
+var parked = [] # машини на вулиці
 var choice_panel: PanelContainer
 var story_panel: PanelContainer
 
@@ -329,7 +331,24 @@ func add_prop(x: float, y: float, w: float, h: float, col: Color, kind: String =
 		c.shape = s
 		body.add_child(c)
 		add_child(body)
+# Крізь машини не пройти, за ними можна сховатися від куль
+func add_parked_cars():
+	parked = StreetCars.layout(current_level)
+	for c in parked:
+		var body = StaticBody2D.new()
+		body.collision_layer = 1
+		body.collision_mask = 1
+		body.position = c["pos"]
+		body.rotation = c["rot"]
+		var col = CollisionShape2D.new()
+		var shape = RectangleShape2D.new()
+		shape.size = StreetCars.HALF * 2.0 - Vector2(6, 6)
+		col.shape = shape
+		body.add_child(col)
+		add_child(body)
+
 func build_detailed_house_level():
+	add_parked_cars()
 	trees = [
 		Vector2(randf_range(-520, -430), randf_range(-430, -340)),
 		Vector2(randf_range(-520, -430), randf_range(330, 420)),
@@ -511,6 +530,7 @@ func build_nav():
 	var solids = walls.duplicate()
 	for f in furniture:
 		if f["kind"] != "rug": solids.append(f["rect"])
+	for c in parked: solids.append(StreetCars.box(c))
 	if has_car: solids.append(Rect2(CAR_SPOT - Vector2(32, 72), Vector2(64, 144)))
 	for s in solids:
 		# Запас під розмір тіла ворога

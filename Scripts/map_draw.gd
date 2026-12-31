@@ -3,6 +3,7 @@ extends Node2D
 # Малюється один раз у текстуру (map_view.gd), тому деталей може бути багато без втрати FPS.
 
 const INK = Color(0.04, 0.04, 0.06)
+const StreetCars = preload("res://Scripts/street_cars.gd")
 
 var world = null
 var rng = RandomNumberGenerator.new()
@@ -93,8 +94,7 @@ func draw_yard():
 		var p = Vector2(rng.randf_range(h.position.x, h.end.x), h.position.y - rng.randf_range(60, 170) if top else h.end.y + rng.randf_range(60, 170))
 		draw_bush(p)
 	draw_edges()
-	draw_car(Vector2(-1010, 392), Color(0.55, 0.13, 0.13))
-	draw_car(Vector2(-1290, 578), Color(0.16, 0.3, 0.5))
+	for c in world.parked: StreetCars.draw(self, c, rng, is_snow())
 	draw_trash(Vector2(h.position.x - 30, h.end.y + 40))
 	for t in world.trees: draw_tree(t)
 
@@ -143,18 +143,6 @@ func draw_tree(t: Vector2):
 		draw_circle(t + Vector2.from_angle(a * TAU / 6.0 + 0.4) * 17 - Vector2(5, 5), 12, col)
 	draw_circle(t - Vector2(9, 10), 12, col.lightened(0.15))
 
-func draw_car(p: Vector2, col: Color):
-	var r = Rect2(p - Vector2(78, 34), Vector2(156, 68))
-	draw_rect(Rect2(r.position + Vector2(6, 8), r.size), Color(0, 0, 0, 0.35))
-	for w in [Vector2(20, -4), Vector2(112, -4), Vector2(20, 60), Vector2(112, 60)]: draw_rect(Rect2(r.position + w, Vector2(26, 12)), INK)
-	draw_rect(r, col)
-	draw_rect(r, INK, false, 2.5)
-	draw_rect(Rect2(p + Vector2(-38, -28), Vector2(72, 56)), col.darkened(0.2))
-	draw_colored_polygon(PackedVector2Array([p + Vector2(34, -26), p + Vector2(50, -30), p + Vector2(50, 30), p + Vector2(34, 26)]), Color(0.55, 0.75, 0.85))
-	draw_colored_polygon(PackedVector2Array([p + Vector2(-38, -26), p + Vector2(-52, -30), p + Vector2(-52, 30), p + Vector2(-38, 26)]), Color(0.4, 0.58, 0.68))
-	for y in [-26, 18]:
-		draw_rect(Rect2(p + Vector2(72, y), Vector2(6, 9)), Color(1.0, 0.95, 0.65))
-		draw_rect(Rect2(p + Vector2(-78, y), Vector2(5, 9)), Color(0.9, 0.12, 0.12))
 
 func draw_trash(p: Vector2):
 	draw_rect(Rect2(p + Vector2(4, 5), Vector2(58, 34)), Color(0, 0, 0, 0.35))
