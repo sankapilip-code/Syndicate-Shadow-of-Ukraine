@@ -3,6 +3,7 @@ extends CharacterBody2D
 const SPEED = 310.0
 const BLOCK_SPEED = 145.0
 const Hero = preload("res://Scripts/hero_draw.gd")
+const Gun = preload("res://Scripts/gun_draw.gd")
 const BULLET_SCENE = preload("res://Scenes/bullet.tscn")
 const LOOT_SCENE = preload("res://Scenes/loot.tscn")
 
@@ -377,23 +378,12 @@ func pickup_loot(l_type: String, amt: int):
 		save_loadout_to_global()
 # Округла частина тіла з чорним контуром
 func _on_hero_draw():
-	var black = Color(0.05, 0.05, 0.07)
-	var skin = Color(0.95, 0.76, 0.62)
-	var hoodie = Color(0.11, 0.11, 0.14)
-	var hoodie_dark = Color(0.07, 0.07, 0.09)
-	var metal = Color(0.45, 0.5, 0.58)
-	var dark_metal = Color(0.18, 0.2, 0.24)
-	var wood = Color(0.72, 0.36, 0.12)
-	var light_wood = Color(0.9, 0.58, 0.24)
-	var steel = Color(0.88, 0.94, 1.0)
-	
+
 	# Скін з меню
 	var g = get_node_or_null("/root/Global")
 	var look = Hero.make_look(g.menu_data if g else {})
 	look["armor"] = has_armor and not is_blocking
-	skin = look["skin"]
-	hoodie = look["body"]
-	hoodie_dark = hoodie.darkened(0.35)
+	var hoodie: Color = look["body"]
 	
 	var mouse_dir = (get_global_mouse_position() - global_position).normalized()
 	var flip = -1.0 if mouse_dir.x < 0 else 1.0
@@ -419,48 +409,9 @@ func _on_hero_draw():
 	var swing_offset = sin(swing_timer * 25.0) * 1.2 if swing_timer > 0 else 0.0
 	hero_visual.draw_set_transform(Vector2(0, bounce), mouse_dir.angle() + swing_offset, Vector2(1.0, flip))
 	var r = -recoil_offset
-	
-	if current_weapon == "ak47":
-		hero_visual.draw_rect(Rect2(8 + r, -2, 16, 6), hoodie_dark)
-		var stock = PackedVector2Array([Vector2(14 + r, -4), Vector2(28 + r, -5), Vector2(28 + r, 2), Vector2(14 + r, 5)])
-		hero_visual.draw_colored_polygon(stock, wood)
-		hero_visual.draw_rect(Rect2(28 + r, -6, 18, 8), dark_metal)
-		var mag_pts = PackedVector2Array([Vector2(38 + r, 2), Vector2(44 + r, 2), Vector2(48 + r, 15), Vector2(42 + r, 16)])
-		hero_visual.draw_colored_polygon(mag_pts, Color(0.86, 0.42, 0.12))
-		hero_visual.draw_rect(Rect2(46 + r, -5, 13, 6), light_wood)
-		hero_visual.draw_rect(Rect2(59 + r, -4, 16, 3), metal)
-	elif current_weapon == "shotgun":
-		hero_visual.draw_rect(Rect2(8 + r, -2, 16, 6), hoodie_dark)
-		hero_visual.draw_rect(Rect2(14 + r, -4, 16, 7), wood)
-		hero_visual.draw_rect(Rect2(30 + r, -6, 36, 6), dark_metal)
-		hero_visual.draw_rect(Rect2(42 + r, -1, 14, 5), light_wood)
-	elif current_weapon == "uzi":
-		hero_visual.draw_rect(Rect2(8 + r, -2, 16, 6), hoodie_dark)
-		hero_visual.draw_rect(Rect2(22 + r, -7, 20, 8), dark_metal)
-		hero_visual.draw_rect(Rect2(29 + r, 1, 6, 14), metal)
-		hero_visual.draw_rect(Rect2(42 + r, -5, 6, 3), steel)
-	elif current_weapon == "pistol":
-		hero_visual.draw_rect(Rect2(8 + r, -2, 16, 6), hoodie_dark)
-		var grip = PackedVector2Array([Vector2(22 + r, 0), Vector2(30 + r, 0), Vector2(28 + r, 11), Vector2(20 + r, 11)])
-		hero_visual.draw_colored_polygon(grip, dark_metal)
-		hero_visual.draw_rect(Rect2(21 + r, -6, 23, 6), metal)
-		hero_visual.draw_rect(Rect2(21 + r, -6, 23, 6), black, false, 1.5)
-	elif current_weapon == "bat":
-		var ext = sin(swing_timer * 15.0) * 10.0 if swing_timer > 0 else 0.0
-		hero_visual.draw_rect(Rect2(8 + ext, -2, 14, 6), hoodie_dark)
-		var bat_pts = PackedVector2Array([Vector2(20 + ext, -2), Vector2(62 + ext, -6), Vector2(64 + ext, 6), Vector2(20 + ext, 2)])
-		hero_visual.draw_colored_polygon(bat_pts, light_wood)
-		hero_visual.draw_polyline(bat_pts + PackedVector2Array([Vector2(20 + ext, -2)]), black, 1.8)
-	elif current_weapon == "knife":
-		var ext = sin(swing_timer * 15.0) * 12.0 if swing_timer > 0 else 0.0
-		hero_visual.draw_rect(Rect2(8 + ext, -2, 14, 6), hoodie_dark)
-		hero_visual.draw_rect(Rect2(21 + ext, -3, 9, 6), Color(0.75, 0.15, 0.15))
-		var blade = PackedVector2Array([Vector2(32 + ext, -3), Vector2(50 + ext, 0), Vector2(32 + ext, 3)])
-		hero_visual.draw_colored_polygon(blade, steel)
-	else:
-		var ext = sin(swing_timer * 15.0) * 22.0 if swing_timer > 0 else 0.0
-		hero_visual.draw_rect(Rect2(10, -7, 10 + ext, 6), hoodie_dark)
-		hero_visual.draw_rect(Rect2(18 + ext, -7, 8, 8), skin)
-		hero_visual.draw_rect(Rect2(25 + ext, -8, 4, 10), Color(0.85, 0.72, 0.15))
-		
+	if WEAPON_STATS[current_weapon]["type"] == "melee":
+		r = sin(swing_timer * 15.0) * (18.0 if current_weapon == "knuckles" else 11.0) if swing_timer > 0 else 0.0
+	Gun.weapon(hero_visual, current_weapon, r)
+	Gun.hands(hero_visual, current_weapon, hoodie if look["bare"] else hoodie.lightened(0.07), look["skin"], r)
+	if recoil_offset > 1.6: Gun.flash(hero_visual, current_weapon, r)
 	hero_visual.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

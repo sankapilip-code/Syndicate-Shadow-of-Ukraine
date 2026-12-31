@@ -2,6 +2,7 @@ extends Control
 # Панель гравця: здоров'я, гроші, слоти зброї та патрони
 
 const Loc = preload("res://Scripts/loc.gd")
+const Gun = preload("res://Scripts/gun_draw.gd")
 
 var world = null
 var boxes = {}
@@ -122,7 +123,11 @@ func _draw():
 		var r = Rect2(x0 + i * (w + 8), y - (8 if active else 0), w, 62 + (8 if active else 0))
 		box(r, Color(1.0, 0.82, 0.2) if active else Color(0.35, 0.3, 0.5), Color(0.2, 0.13, 0.05, 0.92) if active else Color(0.05, 0.04, 0.09, 0.8))
 		text(r.position + Vector2(9, 20), str(i + 1), 18, Color(1.0, 0.82, 0.2))
-		text(Vector2(r.position.x, r.end.y - 14), Loc.t("w_" + id if id != "" else "empty"), 15 if Loc.t("w_" + id).length() < 12 else 12, Color.WHITE if id != "" else Color(0.5, 0.5, 0.6), w, HORIZONTAL_ALIGNMENT_CENTER)
+		if id != "":
+			draw_set_transform(r.position + Vector2(74, 25 + (4 if active else 0)) - Gun.CENTER[id] * 1.15, 0.0, Vector2(1.15, 1.15))
+			Gun.weapon(self, id)
+			draw_set_transform(Vector2.ZERO)
+		text(Vector2(r.position.x, r.end.y - (7 if id != "" else 14)), Loc.t("w_" + id if id != "" else "empty"), 15 if Loc.t("w_" + id).length() < 12 else 12, Color.WHITE if id != "" else Color(0.5, 0.5, 0.6), w, HORIZONTAL_ALIGNMENT_CENTER)
 
 	# Знизу справа: патрони
 	var a = Rect2(size.x - 214, size.y - 112, 200, 98)

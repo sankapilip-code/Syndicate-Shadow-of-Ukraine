@@ -5,6 +5,11 @@ extends CharacterBody2D
 
 const BULLET_SCENE = preload("res://Scenes/bullet.tscn")
 const LOOT_SCENE = preload("res://Scenes/loot.tscn")
+const Hero = preload("res://Scripts/hero_draw.gd")
+const Gun = preload("res://Scripts/gun_draw.gd")
+const SKINS = [Color(0.95, 0.76, 0.6), Color(0.87, 0.66, 0.5), Color(0.7, 0.48, 0.34)]
+const JACKETS = [Color(0.93, 0.66, 0.1), Color(0.78, 0.4, 0.12), Color(0.45, 0.5, 0.24), Color(0.3, 0.42, 0.6)]
+var variant = randi() # щоб бандити були різні на вигляд
 
 var hp = 50
 var max_hp = 50
@@ -182,8 +187,15 @@ func search_goal() -> Vector2:
 # Ворогів за межами екрана не малюємо
 func redraw():
 	var cam = get_viewport().get_camera_2d()
-	enemy_visual.visible = not cam or global_position.distance_to(cam.get_screen_center_position()) < 950.0
-	if enemy_visual.visible: enemy_visual.queue_redraw()
+	var was_visible = enemy_visual.visible
+	if cam:
+		var off = (global_position - cam.get_screen_center_position()).abs()
+		var half = get_viewport_rect().size * 0.5 / cam.zoom + Vector2(130, 130)
+		enemy_visual.visible = off.x < half.x and off.y < half.y
+	else: enemy_visual.visible = true
+	# Детальних ворогів перемальовуємо через кадр фізики, по черзі: 30 разів на секунду вистачає
+	var turn = (Engine.get_physics_frames() + variant) % 2 == 0
+	if enemy_visual.visible and (turn or not was_visible): enemy_visual.queue_redraw()
 
 func way_length(from: Vector2, to: Vector2) -> float:
 	if not get_parent().has_method("get_nav_path"): return from.distance_to(to)
@@ -387,23 +399,13 @@ func spawn_bullet(dir: Vector2, dmg: int):
 	b.set("damage", int(round(dmg * damage_mult)))
 	get_parent().add_child(b)
 
-# Округла частина тіла з чорним контуром
-func capsule(v: Node2D, a: Vector2, b: Vector2, r: float, col: Color):
-	var black = Color(0.05, 0.05, 0.07)
-	v.draw_line(a, b, black, (r + 1.6) * 2.0)
-	v.draw_circle(a, r + 1.6, black)
-	v.draw_circle(b, r + 1.6, black)
-	v.draw_line(a, b, col, r * 2.0)
-	v.draw_circle(a, r, col)
-	v.draw_circle(b, r, col)
 
 func _on_enemy_draw():
 	var black = Color(0.05, 0.05, 0.07)
-	var skin = Color(0.92, 0.72, 0.56)
-	var metal = Color(0.52, 0.58, 0.66)
-	var dark_metal = Color(0.16, 0.18, 0.22)
-	var steel = Color(0.88, 0.94, 1.0)
-	var jacket = Color(0.75, 0.08, 0.14) if enemy_role == "boss" else (Color(0.12, 0.14, 0.2) if enemy_role == "guard" else Color(0.95, 0.72, 0.1))
+	var skin: Color = SKINS[variant % SKINS.size()]
+	var jacket: Color = JACKETS[variant / 3 % JACKETS.size()]
+	if enemy_role == "boss": jacket = Color(0.62, 0.06, 0.12)
+	elif enemy_role == "guard": jacket = Color(0.15, 0.18, 0.26)
 	var sc = 1.35 if enemy_role == "boss" else 1.0
 	if enemy_role == "tank":
 		jacket = Color(0.2, 0.55, 0.25)
@@ -426,95 +428,129 @@ func _on_enemy_draw():
 	enemy_visual.draw_rect(Rect2(-17, -41, 34.0 * (float(hp) / max_hp), 2.5), hp_col)
 	
 	# Знак оклику: ворог помітив або почув гравця
-	if alert_timer > 7.8 and stun_timer <= 0:
+	if alert_timer > 12.8 and stun_timer <= 0:
 		enemy_visual.draw_rect(Rect2(-2, -60, 4, 9), Color(1.0, 0.85, 0.2))
 		enemy_visual.draw_rect(Rect2(-2, -49, 4, 4), Color(1.0, 0.85, 0.2))
 	if stun_timer > 0:
 		enemy_visual.draw_circle(Vector2(-7, -49), 3.0, Color(1.0, 0.95, 0.2))
 		enemy_visual.draw_circle(Vector2(7, -49), 3.0, Color(0.3, 0.85, 1.0))
 	
-	var step = sin(walk_time) * 5.0
 	var coat = Color(0.4, 0.85, 1.0) if stun_timer > 0 else jacket
-	var legs = Color(0.14, 0.15, 0.2)
-	var wide = 8.0 if enemy_role == "tank" else (3.0 if enemy_role == "runner" else 5.0)
-	enemy_visual.draw_rect(Rect2(-13, 24, 26, 5), Color(0, 0, 0, 0.35))
-	capsule(enemy_visual, Vector2(-6, 10), Vector2(-6 + step, 21), 3.5, legs)
-	capsule(enemy_visual, Vector2(6, 10), Vector2(6 - step, 21), 3.5, legs)
-	capsule(enemy_visual, Vector2(-7 + step, 24), Vector2(-3 + step, 24), 2.5, dark_metal)
-	capsule(enemy_visual, Vector2(5 - step, 24), Vector2(9 - step, 24), 2.5, dark_metal)
-	capsule(enemy_visual, Vector2(-wide, -2), Vector2(wide, -2), 9.0, coat)
-	enemy_visual.draw_line(Vector2(0, -8), Vector2(0, 7), coat.darkened(0.4), 2.0)
-	var head = Vector2(0, -19)
-	enemy_visual.draw_circle(head, 12.5, black)
-	enemy_visual.draw_circle(head, 11.0, skin)
-	for ex in [-3.0, 4.0]:
-		var eye = Vector2(ex + flip * 2.0, -19)
-		enemy_visual.draw_circle(eye, 2.4, Color.WHITE)
-		enemy_visual.draw_circle(eye + Vector2(flip * 0.8, 0), 1.4, black)
-		enemy_visual.draw_line(eye + Vector2(-3, -5 if ex < 0 else -3), eye + Vector2(3, -3 if ex < 0 else -5), black, 1.8)
-	match enemy_role:
-		"boss":
-			capsule(enemy_visual, Vector2(-8, -30), Vector2(8, -30), 2.0, black)
-			capsule(enemy_visual, Vector2(-4, -36), Vector2(4, -36), 4.0, black)
-			enemy_visual.draw_polyline(PackedVector2Array([Vector2(-7, -9), Vector2(0, -1), Vector2(7, -9)]), Color(1.0, 0.84, 0.15), 2.5)
-		"guard":
-			capsule(enemy_visual, Vector2(-6, -28), Vector2(6, -28), 4.5, Color(0.2, 0.25, 0.3))
-			capsule(enemy_visual, Vector2(-6, 0), Vector2(6, 0), 5.0, Color(0.1, 0.1, 0.12))
-		"tank":
-			capsule(enemy_visual, Vector2(-5, -28), Vector2(5, -28), 6.0, Color(0.35, 0.4, 0.25))
-			enemy_visual.draw_rect(Rect2(-10, -4, 20, 12), Color(0.25, 0.3, 0.2))
-		"runner":
-			capsule(enemy_visual, Vector2(-7, -28), Vector2(7, -28), 3.0, Color(0.9, 0.2, 0.35))
-		_:
-			capsule(enemy_visual, Vector2(-6, -27), Vector2(6, -27), 4.5, black)
-	
+	draw_body(coat, skin, sin(walk_time) * 5.0, flip)
+
 	enemy_visual.draw_set_transform(Vector2.ZERO, look_dir.angle(), Vector2(sc, sc * flip))
-	enemy_visual.draw_rect(Rect2(8, -2, 14, 6), jacket.darkened(0.2))
-	
-	var barrel_tip = Vector2(44, -3)
-	if weapon_type == "ak47":
-		enemy_visual.draw_rect(Rect2(14, -4, 14, 6), Color(0.72, 0.36, 0.12))
-		enemy_visual.draw_rect(Rect2(28, -6, 18, 8), dark_metal)
-		enemy_visual.draw_colored_polygon(PackedVector2Array([Vector2(38, 2), Vector2(44, 2), Vector2(48, 15), Vector2(42, 16)]), Color(0.86, 0.42, 0.12))
-		enemy_visual.draw_rect(Rect2(46, -5, 13, 6), Color(0.9, 0.58, 0.24))
-		enemy_visual.draw_rect(Rect2(59, -4, 15, 3), metal)
-		barrel_tip = Vector2(75, -3)
-	elif weapon_type == "pistol":
-		var grip = PackedVector2Array([Vector2(21, -1), Vector2(29, -1), Vector2(27, 11), Vector2(19, 11)])
-		enemy_visual.draw_colored_polygon(grip, dark_metal)
-		enemy_visual.draw_polyline(grip + PackedVector2Array([Vector2(21, -1)]), black, 1.5)
-		enemy_visual.draw_rect(Rect2(29, 0, 6, 4), black, false, 1.3)
-		enemy_visual.draw_rect(Rect2(20, -7, 25, 6.5), metal)
-		enemy_visual.draw_rect(Rect2(20, -7, 25, 6.5), black, false, 1.5)
-		enemy_visual.draw_line(Vector2(23, -6), Vector2(23, -1), steel, 1.5)
-		enemy_visual.draw_line(Vector2(26, -6), Vector2(26, -1), steel, 1.5)
-		enemy_visual.draw_rect(Rect2(45, -5.5, 3, 3.5), dark_metal)
-		enemy_visual.draw_rect(Rect2(42, -9, 2, 2), black)
-		enemy_visual.draw_rect(Rect2(21, -1, 6, 6), skin)
-		barrel_tip = Vector2(48, -4)
-	elif weapon_type == "uzi":
-		enemy_visual.draw_rect(Rect2(22, -7, 20, 8), dark_metal)
-		enemy_visual.draw_rect(Rect2(29, 1, 6, 14), metal)
-		enemy_visual.draw_rect(Rect2(42, -5, 6, 3), steel)
-		barrel_tip = Vector2(49, -4)
-	elif weapon_type == "shotgun":
-		enemy_visual.draw_rect(Rect2(14, -4, 16, 7), Color(0.72, 0.36, 0.12))
-		enemy_visual.draw_rect(Rect2(30, -6, 36, 6), dark_metal)
-		enemy_visual.draw_rect(Rect2(42, -1, 14, 5), Color(0.9, 0.58, 0.24))
-		barrel_tip = Vector2(67, -3)
-	elif weapon_type == "knife":
-		enemy_visual.draw_rect(Rect2(21, -3, 9, 6), Color(0.75, 0.15, 0.15))
-		enemy_visual.draw_colored_polygon(PackedVector2Array([Vector2(30, -3), Vector2(48, 0), Vector2(30, 3)]), steel)
-	elif weapon_type == "bat":
-		enemy_visual.draw_colored_polygon(PackedVector2Array([Vector2(20, -2), Vector2(60, -6), Vector2(62, 6), Vector2(20, 2)]), Color(0.9, 0.58, 0.24))
-	else:
-		enemy_visual.draw_rect(Rect2(18, -7, 8, 8), skin)
-		enemy_visual.draw_rect(Rect2(25, -8, 4, 10), Color(0.85, 0.72, 0.15))
-		
-	if muzzle_flash > 0 and weapon_type in ["pistol", "ak47", "uzi", "shotgun"]:
-		enemy_visual.draw_circle(barrel_tip, 9.0, Color(1.0, 0.85, 0.2, 0.9))
-		enemy_visual.draw_circle(barrel_tip + Vector2(5, 0), 5.0, Color.WHITE)
-		
+	var held = weapon_type if Gun.CENTER.has(weapon_type) and enemy_role != "boss" else "knuckles"
+	var r = 0.0
+	if punch_timer > 0.5: r = sin((punch_timer - 0.5) * 12.0) * 12.0 # випад під час удару
+	elif muzzle_flash > 0: r = -3.0
+	Gun.weapon(enemy_visual, held, r)
+	Gun.hands(enemy_visual, held, coat.darkened(0.12), Color(0.12, 0.12, 0.14) if enemy_role in ["guard", "tank"] else skin, r)
+	if muzzle_flash > 0: Gun.flash(enemy_visual, held, r)
+	enemy_visual.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+# Ноги, одяг і голова. Кожна роль має своє спорядження
+func draw_body(coat: Color, skin: Color, step: float, flip: float):
+	var v = enemy_visual
+	var black = Hero.BLACK
+	var gold = Color(1.0, 0.82, 0.2)
+	var legs = Color(0.14, 0.15, 0.2)
+	if enemy_role == "tank": legs = Color(0.25, 0.27, 0.18)
+	elif enemy_role == "boss": legs = Color(0.09, 0.08, 0.1)
+	elif enemy_role == "bandit" and variant % 2 == 0: legs = Color(0.17, 0.24, 0.38)
+	var wide = 8.0 if enemy_role == "tank" else (3.0 if enemy_role == "runner" else 5.0)
+	var shade = coat.darkened(0.35)
+	v.draw_rect(Rect2(-wide - 8, 24, wide * 2 + 16, 5), Color(0, 0, 0, 0.35))
+	for s in [-1.0, 1.0]:
+		var foot = Vector2(s * 6.0 - s * step, 21)
+		Hero.capsule(v, Vector2(s * 6.0, 10), foot, 3.5, legs)
+		if enemy_role == "runner": v.draw_line(Vector2(s * 7.6, 11), foot + Vector2(s * 1.6, -1), Color.WHITE, 1.3)
+		elif enemy_role in ["guard", "tank"]: v.draw_circle(Vector2(s * 6.0, 10).lerp(foot, 0.55), 2.8, black)
+		if enemy_role == "runner":
+			Hero.shoe(v, foot.x, flip, Color(1.0, 0.45, 0.15))
+		else:
+			Hero.capsule(v, Vector2(foot.x - 1.5, 24), Vector2(foot.x + 1.5 + flip * 2.0, 24), 2.6, Color(0.17, 0.14, 0.13))
+			v.draw_line(Vector2(foot.x - 3.4, 26.3), Vector2(foot.x + 3.4 + flip * 2.0, 26.3), Color(0.36, 0.33, 0.32), 1.3)
+	Hero.capsule(v, Vector2(-wide, -2), Vector2(wide, -2), 9.0, coat)
+	v.draw_line(Vector2(-flip * (wide + 6.0), -6), Vector2(-flip * (wide + 6.0), 4), shade, 2.6)
+	v.draw_line(Vector2(-wide - 7, 7.4), Vector2(wide + 7, 7.4), Color(0.1, 0.08, 0.07), 2.4)
+	v.draw_rect(Rect2(-2.2, 6, 4.4, 3), gold.darkened(0.25))
+	match enemy_role:
+		"boss": # костюм, сорочка, краватка, ланцюг
+			v.draw_colored_polygon(PackedVector2Array([Vector2(-5, -11), Vector2(5, -11), Vector2(0, 4)]), Color(0.95, 0.93, 0.88))
+			v.draw_colored_polygon(PackedVector2Array([Vector2(-1.6, -10), Vector2(1.6, -10), Vector2(2.2, 0), Vector2(0, 3), Vector2(-2.2, 0)]), black)
+			for s in [-1.0, 1.0]:
+				v.draw_colored_polygon(PackedVector2Array([Vector2(s * 4.0, -11), Vector2(s * 8.0, -9), Vector2(s * 6.0, -3), Vector2(0, 4)]), shade)
+			v.draw_polyline(PackedVector2Array([Vector2(-7, -9), Vector2(-3, -2), Vector2(3, -2), Vector2(7, -9)]), gold, 2.2)
+			v.draw_circle(Vector2(0, -1), 2.6, gold)
+			v.draw_rect(Rect2(6, -4, 4, 2.4), Color.WHITE)
+		"guard": # розвантаження з підсумками та рація
+			Hero.capsule(v, Vector2(-5, -1), Vector2(5, -1), 6.2, Color(0.09, 0.1, 0.12))
+			v.draw_line(Vector2(-10, -3), Vector2(10, -3), Color(0.24, 0.26, 0.3), 1.3)
+			for i in range(3): v.draw_rect(Rect2(-8 + i * 5.6, -1, 4.8, 5.6), Color(0.2, 0.22, 0.26))
+			v.draw_rect(Rect2(-flip * 9.0 - 2, -10, 4, 6), black)
+			v.draw_line(Vector2(-flip * 9.0, -10), Vector2(-flip * 9.0, -16), black, 1.4)
+			v.draw_circle(Vector2(-flip * 9.0, -8), 0.9, Color(0.3, 1.0, 0.4))
+		"tank": # бронеплити й наплічники
+			var plate = Color(0.32, 0.36, 0.26)
+			for s in [-1.0, 1.0]:
+				Hero.capsule(v, Vector2(s * 13.0, -7), Vector2(s * 15.0, -4), 4.4, plate)
+				v.draw_arc(Vector2(s * 14.0, -6), 3.2, PI, TAU, 8, plate.lightened(0.3), 1.3)
+			Gun.part(v, -9, -8, 18, 13, plate)
+			v.draw_line(Vector2(-9, 0), Vector2(9, 0), plate.darkened(0.45), 1.4)
+			for c in [Vector2(-7, -6), Vector2(7, -6), Vector2(-7, 3), Vector2(7, 3)]: v.draw_circle(c, 1.0, Color(0.7, 0.72, 0.68))
+		"runner": # спортивка з лампасами
+			v.draw_line(Vector2(0, -10), Vector2(0, 6), Color.WHITE, 1.4)
+			for s in [-1.0, 1.0]: v.draw_line(Vector2(s * 5.0, -9), Vector2(s * 9.0, -4), Color.WHITE, 1.5)
+		_: # шкіряна куртка на блискавці
+			v.draw_line(Vector2(0, -9), Vector2(0, 6), Color(0.8, 0.82, 0.86), 1.3)
+			for s in [-1.0, 1.0]:
+				v.draw_colored_polygon(PackedVector2Array([Vector2(s * 0.8, -4), Vector2(s * 2.0, -11), Vector2(s * 7.0, -10)]), shade)
+				v.draw_line(Vector2(s * 5.0, 1), Vector2(s * 9.0, 3), shade, 1.5)
+
+	var head = Vector2(0, -19)
+	var hair = Hero.HAIRS[variant / 7 % Hero.HAIRS.size()].darkened(0.2)
+	Hero.face(v, head, skin, hair.darkened(0.4), flip, true)
+	match enemy_role:
+		"boss": # капелюх, вуса, сигара, шрам
+			Hero.capsule(v, Vector2(-5, -33), Vector2(5, -33), 5.0, Color(0.13, 0.12, 0.15))
+			v.draw_line(Vector2(-9, -29.6), Vector2(9, -29.6), gold, 2.6)
+			Hero.capsule(v, Vector2(-13, -27), Vector2(13, -27), 1.6, Color(0.13, 0.12, 0.15))
+			v.draw_line(head + Vector2(flip * 2.0 - 5, 5.4), head + Vector2(flip * 2.0 + 5, 5.4), black, 2.8)
+			v.draw_line(head + Vector2(-flip * 5.0, -6), head + Vector2(-flip * 2.5, 4), Color(0.75, 0.3, 0.28), 1.3)
+			v.draw_line(head + Vector2(flip * 4.0, 7.4), head + Vector2(flip * 12.0, 8.6), Color(0.45, 0.26, 0.12), 2.6)
+			v.draw_circle(head + Vector2(flip * 12.6, 8.7), 1.6, Color(1.0, 0.5, 0.15))
+		"guard": # шолом з окулярами та маска
+			v.draw_arc(head, 8.6, PI * 0.12, PI * 0.88, 14, Color(0.1, 0.11, 0.14), 5.0)
+			Hero.capsule(v, Vector2(-6, -28), Vector2(6, -28), 5.0, Color(0.2, 0.25, 0.3))
+			v.draw_arc(Vector2(0, -26), 8.0, PI * 1.15, PI * 1.6, 8, Color(0.4, 0.46, 0.54), 1.5)
+			v.draw_line(Vector2(-11, -26), Vector2(11, -26), black, 2.6)
+			v.draw_rect(Rect2(flip * 2.0 - 6, -29.4, 12, 4), Color(0.25, 0.75, 0.9))
+			v.draw_line(Vector2(flip * 2.0 - 4, -26.4), Vector2(flip * 2.0 - 1, -28.8), Color.WHITE, 1.0)
+		"tank": # важкий шолом із гратами
+			Hero.capsule(v, Vector2(-6, -28), Vector2(6, -28), 6.4, Color(0.35, 0.4, 0.25))
+			v.draw_arc(Vector2(0, -27), 9.4, PI * 1.15, PI * 1.6, 8, Color(0.55, 0.6, 0.42), 1.6)
+			v.draw_line(Vector2(-12, -24.6), Vector2(12, -24.6), black, 1.8)
+			v.draw_rect(Rect2(-8, -15, 16, 6), Color(0.16, 0.18, 0.14))
+			for i in range(4): v.draw_line(Vector2(-6 + i * 4, -15), Vector2(-6 + i * 4, -9), Color(0.6, 0.63, 0.56), 1.3)
+		"runner": # пов'язка й маска
+			Hero.capsule(v, Vector2(-6, -27), Vector2(6, -27), 4.2, hair)
+			v.draw_line(Vector2(-11, -24), Vector2(11, -24), Color(0.9, 0.2, 0.35), 3.6)
+			v.draw_line(Vector2(-flip * 11.0, -24), Vector2(-flip * 18.0, -20), Color(0.9, 0.2, 0.35), 2.4)
+			v.draw_arc(head, 8.8, PI * 0.1, PI * 0.9, 14, Color(0.9, 0.2, 0.35), 4.4)
+		_:
+			match variant / 5 % 4:
+				0: # чорна шапка
+					Hero.capsule(v, Vector2(-6, -27), Vector2(6, -27), 4.8, Color(0.12, 0.12, 0.15))
+					v.draw_line(Vector2(-10, -24.4), Vector2(10, -24.4), Color(0.26, 0.26, 0.31), 2.8)
+				1: # лисий, з бородою
+					v.draw_arc(head, 9.0, PI * 0.06, PI * 0.94, 14, hair, 4.2)
+					v.draw_arc(Vector2(0, -20), 8.0, PI * 1.2, PI * 1.5, 8, skin.lightened(0.4), 1.6)
+				2: # кепка й бандана на обличчі
+					Hero.capsule(v, Vector2(-5, -27.5), Vector2(5, -27.5), 4.6, Color(0.55, 0.12, 0.14))
+					Hero.capsule(v, Vector2(flip * 6.0, -25), Vector2(flip * 15.0, -24.6), 1.3, Color(0.4, 0.08, 0.1))
+					v.draw_arc(head, 8.6, PI * 0.1, PI * 0.9, 14, Color(0.75, 0.75, 0.78), 5.0)
+				_: # ірокез
+					for i in range(5): Hero.capsule(v, Vector2(-7 + i * 3.5, -29), Vector2(-7.6 + i * 3.8, -33 + abs(i - 2) * 1.2), 1.6, hair)
 	enemy_visual.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 func take_damage(amount: int):

@@ -1,6 +1,7 @@
 extends Area2D
 
 const Loc = preload("res://Scripts/loc.gd")
+const Gun = preload("res://Scripts/gun_draw.gd")
 @export var loot_type: String = "money"
 @export var amount: int = 25
 
@@ -83,77 +84,33 @@ func _on_body_exited(body):
 		update_label()
 func _on_loot_draw():
 	var black = Color(0.05, 0.05, 0.07)
-	var metal = Color(0.45, 0.5, 0.58)
-	var dark_metal = Color(0.18, 0.2, 0.24)
-	var wood = Color(0.75, 0.4, 0.14)
-	var light_wood = Color(0.9, 0.58, 0.24)
-	var steel = Color(0.88, 0.94, 1.0)
+
 	var gold = Color(1.0, 0.82, 0.15)
 	
 	var glow = Color(0.2, 1.0, 0.4, 0.35) if loot_type == "money" else (Color(1.0, 0.2, 0.3, 0.35) if loot_type == "medkit" else Color(0.2, 0.85, 1.0, 0.35))
 	visual_node.draw_circle(Vector2(0, 6), 18.0, glow)
 	
+	if Gun.CENTER.has(loot_type):
+		visual_node.draw_set_transform(-Gun.CENTER[loot_type] * 0.72, 0.0, Vector2(0.72, 0.72))
+		Gun.weapon(visual_node, loot_type)
+		visual_node.draw_set_transform(Vector2.ZERO)
+		return
 	match loot_type:
 		"money":
-			visual_node.draw_rect(Rect2(-13, -6, 26, 14), Color(0.16, 0.72, 0.26))
-			visual_node.draw_rect(Rect2(-13, -6, 26, 14), black, false, 1.8)
-			visual_node.draw_rect(Rect2(-4, -6, 8, 14), gold)
-			visual_node.draw_circle(Vector2(0, 1), 3, Color(0.1, 0.45, 0.15))
+			for i in range(3):
+				var y = 4.0 - i * 4.0
+				Gun.part(visual_node, -13, y - 5, 26, 8, Color(0.16, 0.6, 0.26))
+				visual_node.draw_rect(Rect2(-4, y - 5, 8, 8), Color(0.93, 0.88, 0.7))
+			visual_node.draw_circle(Vector2(0, -5), 2.6, Color(0.1, 0.45, 0.15))
 		"medkit":
-			visual_node.draw_rect(Rect2(-12, -10, 24, 20), Color.WHITE)
-			visual_node.draw_rect(Rect2(-12, -10, 24, 20), black, false, 1.8)
-			visual_node.draw_rect(Rect2(-3, -7, 6, 14), Color(0.9, 0.15, 0.2))
-			visual_node.draw_rect(Rect2(-7, -3, 14, 6), Color(0.9, 0.15, 0.2))
-		"ak47":
-			visual_node.draw_rect(Rect2(-24, -3, 10, 6), wood)
-			visual_node.draw_rect(Rect2(-14, -4, 14, 6), dark_metal)
-			var mag = PackedVector2Array([Vector2(-5, 2), Vector2(0, 2), Vector2(3, 11), Vector2(-2, 12)])
-			visual_node.draw_colored_polygon(mag, Color(0.86, 0.42, 0.12))
-			visual_node.draw_rect(Rect2(0, -4, 10, 5), light_wood)
-			visual_node.draw_rect(Rect2(10, -3, 14, 2.5), metal)
-			visual_node.draw_rect(Rect2(21, -6, 2, 3), black)
-		"shotgun":
-			visual_node.draw_rect(Rect2(-22, -3, 10, 6), wood)
-			visual_node.draw_rect(Rect2(-12, -4, 30, 5), dark_metal)
-			visual_node.draw_rect(Rect2(0, 0, 11, 4), light_wood)
-		"uzi":
-			visual_node.draw_rect(Rect2(-10, -5, 18, 7), dark_metal)
-			visual_node.draw_rect(Rect2(-3, 2, 5, 12), metal)
-			visual_node.draw_rect(Rect2(8, -4, 6, 3), metal)
-		"sniper":
-			visual_node.draw_rect(Rect2(-26, -3, 28, 6), Color(0.18, 0.32, 0.2))
-			visual_node.draw_rect(Rect2(2, -3, 24, 3), dark_metal)
-			visual_node.draw_rect(Rect2(-12, -8, 14, 3), black)
-		"revolver":
-			visual_node.draw_rect(Rect2(-10, 0, 6, 9), wood)
-			visual_node.draw_rect(Rect2(-8, -5, 7, 6), dark_metal)
-			visual_node.draw_rect(Rect2(-1, -5, 13, 4), steel)
-		"pistol":
-			var grip = PackedVector2Array([Vector2(-8, 0), Vector2(-1, 0), Vector2(-3, 9), Vector2(-10, 9)])
-			visual_node.draw_colored_polygon(grip, dark_metal)
-			visual_node.draw_rect(Rect2(-9, -5, 19, 5), metal)
-			visual_node.draw_rect(Rect2(-9, -5, 19, 5), black, false, 1.5)
-		"katana":
-			visual_node.draw_rect(Rect2(-24, -2, 10, 4), Color(0.7, 0.1, 0.15))
-			visual_node.draw_rect(Rect2(-14, -4, 2, 8), gold)
-			visual_node.draw_colored_polygon(PackedVector2Array([Vector2(-12, -2), Vector2(22, -3), Vector2(25, 0), Vector2(-12, 2)]), steel)
-		"knife":
-			visual_node.draw_rect(Rect2(-14, -2, 8, 5), Color(0.8, 0.15, 0.15))
-			visual_node.draw_rect(Rect2(-6, -4, 2, 9), dark_metal)
-			var blade = PackedVector2Array([Vector2(-4, -2.5), Vector2(14, 0), Vector2(-4, 2.5)])
-			visual_node.draw_colored_polygon(blade, steel)
-			visual_node.draw_polyline(blade + PackedVector2Array([Vector2(-4, -2.5)]), black, 1.2)
-		"bat":
-			var bat = PackedVector2Array([Vector2(-20, -2), Vector2(18, -5), Vector2(20, 5), Vector2(-20, 2)])
-			visual_node.draw_colored_polygon(bat, light_wood)
-			visual_node.draw_polyline(bat + PackedVector2Array([Vector2(-20, -2)]), black, 1.5)
-			visual_node.draw_rect(Rect2(-20, -2.5, 8, 5), dark_metal)
-		"knuckles":
-			visual_node.draw_rect(Rect2(-10, -5, 20, 10), gold)
-			visual_node.draw_rect(Rect2(-10, -5, 20, 10), black, false, 1.8)
-			visual_node.draw_circle(Vector2(-5, 0), 2.5, black)
-			visual_node.draw_circle(Vector2(5, 0), 2.5, black)
+			Gun.part(visual_node, -4, -14, 8, 4, Color(0.3, 0.3, 0.34))
+			Gun.part(visual_node, -13, -10, 26, 20, Color(0.95, 0.95, 0.97))
+			visual_node.draw_line(Vector2(-13, 6), Vector2(13, 6), Color(0.7, 0.72, 0.78), 2.0)
+			visual_node.draw_rect(Rect2(-3, -8, 6, 13), Color(0.9, 0.15, 0.2))
+			visual_node.draw_rect(Rect2(-6.5, -4.5, 13, 6), Color(0.9, 0.15, 0.2))
 		_:
-			visual_node.draw_rect(Rect2(-10, -8, 20, 16), Color(0.25, 0.42, 0.22))
-			visual_node.draw_rect(Rect2(-10, -8, 20, 16), black, false, 1.5)
-			visual_node.draw_rect(Rect2(-8, -3, 16, 4), gold)
+			for i in range(5): # кулі стирчать із коробки
+				visual_node.draw_line(Vector2(-8 + i * 4, -12), Vector2(-8 + i * 4, -4), black, 3.6)
+				visual_node.draw_line(Vector2(-8 + i * 4, -11), Vector2(-8 + i * 4, -4), gold, 2.0)
+			Gun.part(visual_node, -12, -6, 24, 15, Color(0.25, 0.42, 0.22))
+			visual_node.draw_rect(Rect2(-12, 0, 24, 3), gold.darkened(0.15))

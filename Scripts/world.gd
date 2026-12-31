@@ -38,6 +38,8 @@ var hud: Control = null
 
 const NAV_CELL = 24.0
 const Hero = preload("res://Scripts/hero_draw.gd")
+const Gun = preload("res://Scripts/gun_draw.gd")
+const WALL_LAYER = 2 # окремий шар стін, зачинених дверей і колон: гранати й вибухи крізь них не проходять
 const Levels = preload("res://Scripts/levels.gd")
 var theme_info = {}
 var nav: AStarGrid2D
@@ -141,12 +143,40 @@ func throw_flashbang():
 	var p_pos = $Player.global_position
 	var dir = (get_global_mouse_position() - p_pos).normalized()
 	if dir == Vector2.ZERO: dir = Vector2.RIGHT
-	flashbangs.append({"pos": p_pos + dir * 24.0, "vel": dir * 680.0, "timer": 1.35})
+	# Починає від гравця, а не за 24 пікселі попереду: інакше граната з'являлась уже за стіною
+	var fb = {"pos": p_pos, "vel": dir * 680.0, "timer": 1.35, "spin": 0.0}
+	move_grenade(fb, 0.035)
+	flashbangs.append(fb)
+
+# Перша стіна на шляху (порожньо, якщо шлях вільний). Меблі та людей не рахує
+func wall_hit(from: Vector2, to: Vector2) -> Dictionary:
+	if from.is_equal_approx(to): return {}
+	return get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(from, to, WALL_LAYER))
+
+# Летить і відскакує від стін та зачинених дверей
+func move_grenade(g: Dictionary, delta: float):
+	var step: Vector2 = g["vel"] * delta
+	var hit = wall_hit(g["pos"], g["pos"] + step + step.normalized() * 8.0)
+	if hit.is_empty():
+		g["pos"] += step
+		return
+	g["pos"] = hit["position"] + hit["normal"] * 8.0
+	g["vel"] = g["vel"].bounce(hit["normal"]) * 0.55
+	if g["vel"].length() > 60.0: get_tree().call_group("sfx", "play", "clink")
+
+# Ділянка, куди дістане вибух: коло, обрізане стінами
+func blast_area(pos: Vector2, radius: float) -> PackedVector2Array:
+	var pts = PackedVector2Array()
+	for i in range(48):
+		var to = pos + Vector2.from_angle(TAU * i / 48.0) * radius
+		var hit = wall_hit(pos, to)
+		pts.append(to if hit.is_empty() else pos.lerp(hit["position"], 0.98))
+	return pts
 
 # Граната ворога: летить у точку, де стояв гравець, і вибухає через 1.4 секунди
 func throw_frag(from: Vector2, to: Vector2, dmg: int) -> bool:
-	if frags.size() >= 2: return false
-	frags.append({"from": from, "to": to, "time": 0.0, "damage": dmg, "beeps": 0})
+	if frags.size() >= 2 or not wall_hit(from, to).is_empty(): return false
+	frags.append({"from": from, "to": to, "time": 0.0, "damage": dmg, "beeps": 0, "area": blast_area(to, FRAG_RADIUS)})
 	return true
 
 func update_frags(delta: float):
@@ -173,8 +203,7 @@ func explode_frag(f: Dictionary):
 	if has_node("Player"): victims.append($Player)
 	for v in victims:
 		if not is_instance_valid(v) or v.global_position.distance_to(pos) > FRAG_RADIUS: continue
-		var hit = get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(pos, v.global_position))
-		if hit.is_empty() or not hit.collider is StaticBody2D: v.take_damage(f["damage"])
+		if wall_hit(pos, v.global_position).is_empty(): v.take_damage(f["damage"])
 
 func kick_nearest_door():
 	if not has_node("Player"): return
@@ -201,7 +230,7 @@ func open_door(door_data: Dictionary, pusher_pos: Vector2, is_kick: bool = false
 func add_wall(x: float, y: float, w: float, h: float):
 	walls.append(Rect2(x, y, w, h))
 	var body = StaticBody2D.new()
-	body.collision_layer = 1
+	body.collision_layer = 1 | WALL_LAYER
 	body.collision_mask = 1
 	body.position = Vector2(x + w * 0.5, y + h * 0.5)
 	var col = CollisionShape2D.new()
@@ -215,7 +244,7 @@ func add_door(hinge_x: float, hinge_y: float, length: float, vertical: bool):
 	var center = Vector2(hinge_x, hinge_y + length * 0.5) if vertical else Vector2(hinge_x + length * 0.5, hinge_y)
 	var size = Vector2(16, length) if vertical else Vector2(length, 16)
 	var sb = StaticBody2D.new()
-	sb.collision_layer = 1
+	sb.collision_layer = 1 | WALL_LAYER
 	sb.collision_mask = 1
 	sb.position = center
 	var cs = CollisionShape2D.new()
@@ -250,7 +279,7 @@ func add_prop(x: float, y: float, w: float, h: float, col: Color, kind: String =
 	furniture.append({"rect": Rect2(x, y, w, h), "col": col, "kind": kind})
 	if solid:
 		var body = StaticBody2D.new()
-		body.collision_layer = 1
+		body.collision_layer = 1 | WALL_LAYER if kind == "pillar" else 1
 		body.collision_mask = 1
 		body.position = Vector2(x + w * 0.5, y + h * 0.5)
 		var c = CollisionShape2D.new()
@@ -626,7 +655,8 @@ func _process(delta):
 		flash_screen_alpha = max(0.0, flash_screen_alpha - delta * 1.4)
 	for i in range(flashbangs.size() - 1, -1, -1):
 		var fb = flashbangs[i]
-		fb["pos"] += fb["vel"] * delta
+		move_grenade(fb, delta)
+		fb["spin"] += fb["vel"].length() * delta * 0.05
 		fb["vel"] = fb["vel"].lerp(Vector2.ZERO, delta * 5.0)
 		fb["timer"] -= delta
 		if fb["timer"] <= 0.0:
@@ -664,16 +694,14 @@ func _process(delta):
 	queue_redraw()
 
 func explode_flashbang(pos: Vector2):
-	flash_screen_alpha = 0.75
+	# Крізь стіну спалах ледь видно
+	flash_screen_alpha = 0.75 if has_node("Player") and wall_hit(pos, $Player.global_position).is_empty() else 0.2
 	get_tree().call_group("sfx", "play", "boom")
 	get_tree().call_group("fx", "shake", 12.0)
-	var space_state = get_world_2d().direct_space_state
 	for en in get_tree().get_nodes_in_group("enemies"):
 		if not is_instance_valid(en): continue
 		if en.global_position.distance_to(pos) <= 360.0:
-			var query = PhysicsRayQueryParameters2D.create(pos, en.global_position)
-			var res = space_state.intersect_ray(query)
-			if res.is_empty() or res.collider == en:
+			if wall_hit(pos, en.global_position).is_empty():
 				if en.has_method("stun"): en.stun(5.0)
 				elif en.has_method("apply_stun"): en.apply_stun(5.0)
 
@@ -770,16 +798,26 @@ func _draw():
 	for f in frags:
 		var landed = f["time"] >= 0.6
 		var blink = fmod(f["time"], 0.2) < 0.1
-		draw_circle(f["to"], FRAG_RADIUS, Color(1.0, 0.15, 0.1, 0.16 if landed and blink else 0.08))
-		draw_arc(f["to"], FRAG_RADIUS, 0, TAU, 40, Color(1.0, 0.2, 0.15, 0.7), 2.0)
-		draw_circle(frag_pos(f), 7, Color(0.05, 0.05, 0.05))
-		draw_circle(frag_pos(f), 5.5, Color(1.0, 0.25, 0.2) if blink else Color(0.25, 0.35, 0.2))
+		var area: PackedVector2Array = f["area"]
+		var danger = Color(1.0, 0.15, 0.1, 0.16 if landed and blink else 0.08)
+		for i in range(area.size()):
+			draw_primitive(PackedVector2Array([f["to"], area[i], area[(i + 1) % area.size()]]), PackedColorArray([danger, danger, danger]), PackedVector2Array())
+		draw_polyline(area + PackedVector2Array([area[0]]), Color(1.0, 0.2, 0.15, 0.7), 2.0)
+		var t = minf(1.0, f["time"] / 0.6)
+		draw_grenade("frag", frag_pos(f), sin(t * PI) * 34.0, t * 13.0, blink)
 	for fb in flashbangs:
-		draw_circle(fb["pos"], 6, Color(0.25, 0.35, 0.25))
-		draw_circle(fb["pos"], 3, Color(1.0, 0.9, 0.3))
+		draw_grenade("flash", fb["pos"], maxf(0.0, fb["timer"] - 0.75) * 40.0, fb["spin"], fb["timer"] < 0.5 and fmod(fb["timer"], 0.16) < 0.08)
 	if flash_screen_alpha > 0.0:
 		draw_rect(Rect2(-1800, -1400, 5000, 2800), Color(1.0, 1.0, 1.0, flash_screen_alpha))
 
+
+# Тінь на підлозі показує, на якій висоті летить граната
+func draw_grenade(kind: String, pos: Vector2, height: float, spin: float, lit: bool):
+	draw_set_transform(pos + Vector2(0, 7), 0.0, Vector2(1.0, 0.45))
+	draw_circle(Vector2.ZERO, 8.0 - height * 0.08, Color(0, 0, 0, 0.35))
+	draw_set_transform(pos - Vector2(0, height), spin, Vector2.ONE * (0.95 + height * 0.008))
+	Gun.grenade(self, kind, lit)
+	draw_set_transform(Vector2.ZERO)
 
 func draw_david_bicycle(pos: Vector2, ang: float, with_rider: bool):
 	var g = get_node_or_null("/root/Global")

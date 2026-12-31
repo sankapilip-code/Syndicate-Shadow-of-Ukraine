@@ -1,6 +1,8 @@
 extends Control
 
 const Hero = preload("res://Scripts/hero_draw.gd")
+const Gun = preload("res://Scripts/gun_draw.gd")
+const Sfx = preload("res://Scripts/sfx.gd")
 const Loc = preload("res://Scripts/loc.gd")
 const SettingsPanel = preload("res://Scripts/settings_panel.gd")
 var current_tab = "lobby"
@@ -56,7 +58,6 @@ var tab_btns = {}
 
 const MENU_KEYS = ["upgrades_lvl", "car_level", "owned_decor", "skin_idx", "mustache_idx", "glasses_idx", "chain_idx", "hoodie_idx", "pants_idx", "hair_idx", "hat_idx", "owned_hoodies", "owned_hats", "owned_glasses", "owned_chains"]
 
-
 func load_menu():
 	var g = get_node_or_null("/root/Global")
 	if not g: return
@@ -82,106 +83,194 @@ func save_menu():
 	g.hoodie_color = skin_colors[skin_idx] if hoodie_idx == 0 else hoodie_colors[hoodie_idx]
 	g.save_game()
 
-func box(bg: Color, border: Color) -> StyleBoxFlat:
+const INK = Color(0.045, 0.045, 0.07)
+const RED = Color(0.88, 0.13, 0.2)
+const AMBER = Color(1.0, 0.71, 0.2)
+const ICE = Color(0.42, 0.82, 0.95)
+const CASH = Color(0.36, 0.95, 0.52)
+const PANEL_X = 716.0
+const PANEL_Y = 92.0
+# Куди дивиться камера: [точка сцени, місце на екрані, наближення]. Давід стоїть у точці (0, 0)
+const SHOTS = {
+	"lobby": [Vector2(0, -60), Vector2(455, 395), 1.0],
+	"locker": [Vector2(0, -75), Vector2(500, 350), 1.7],
+	"weapons": [Vector2(0, -70), Vector2(500, 370), 1.35],
+	"garage": [Vector2(530, -40), Vector2(505, 390), 1.25],
+	"decor": [Vector2(95, -120), Vector2(500, 350), 0.86],
+	"upgrades": [Vector2(0, -70), Vector2(500, 370), 1.35],
+	"settings": [Vector2(-10, -60), Vector2(450, 395), 1.0]
+}
+
+var skyline: Array = [] # три шари будинків для ефекту глибини
+var sky_node: Node2D = null
+var rain_node: Node2D = null
+var live_node: Node2D = null # усе, що рухається; решту сцени малюємо лише після змін
+var scene_key = ""
+var coin_tex: Texture2D = null
+var ui_node: Control = null
+var name_lbl: Label = null
+var quit_btn: Button = null
+var focus = Vector2(0, -60)
+var anchor = Vector2(455, 395)
+var zoom = 1.0
+var clock = 0.0
+
+# Скошена кнопка з кольоровою смугою ліворуч
+func slab(bg: Color, edge: Color, skew: float = 0.0) -> StyleBoxFlat:
 	var sb = StyleBoxFlat.new()
 	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(10)
-	sb.shadow_color = Color(0, 0, 0, 0.45)
-	sb.shadow_size = 4
+	sb.border_color = edge
+	sb.border_width_left = 4
+	sb.set_corner_radius_all(3)
+	sb.skew = Vector2(skew, 0)
+	sb.content_margin_left = 16
+	sb.content_margin_right = 10
 	return sb
 
 func make_theme() -> Theme:
 	var th = Theme.new()
-	th.set_stylebox("normal", "Button", box(Color(0.09, 0.08, 0.17, 0.95), Color(0.45, 0.25, 0.75)))
-	th.set_stylebox("hover", "Button", box(Color(0.22, 0.12, 0.34), Color(1.0, 0.25, 0.6)))
-	th.set_stylebox("pressed", "Button", box(Color(0.4, 0.1, 0.3), Color(1.0, 0.8, 0.2)))
-	th.set_stylebox("focus", "Button", StyleBoxEmpty.new())
-	th.set_color("font_color", "Button", Color(0.92, 0.92, 1.0))
-	th.set_color("font_hover_color", "Button", Color(1.0, 0.9, 0.5))
+	for type in ["Button", "OptionButton"]:
+		th.set_stylebox("normal", type, slab(Color(0.11, 0.115, 0.16, 0.94), Color(0.3, 0.32, 0.4)))
+		th.set_stylebox("hover", type, slab(Color(0.19, 0.17, 0.2, 0.98), AMBER))
+		th.set_stylebox("pressed", type, slab(Color(0.3, 0.09, 0.12), RED))
+		var ring = StyleBoxFlat.new()
+		ring.draw_center = false
+		ring.border_color = Color(AMBER, 0.8)
+		ring.set_border_width_all(1)
+		ring.set_corner_radius_all(3)
+		th.set_stylebox("focus", type, ring)
+		th.set_color("font_color", type, Color(0.9, 0.91, 0.95))
+		th.set_color("font_hover_color", type, Color(1.0, 0.9, 0.68))
+		th.set_color("font_pressed_color", type, Color.WHITE)
 	return th
+
+func make_label(pos: Vector2, area: Vector2, px: int, col: Color, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT) -> Label:
+	var l = Label.new()
+	l.position = pos
+	l.size = area
+	l.horizontal_alignment = align
+	l.add_theme_font_size_override("font_size", px)
+	l.add_theme_color_override("font_color", col)
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	l.add_theme_constant_override("outline_size", 6)
+	add_child(l)
+	return l
+
+func layer(draw_func: Callable) -> Node2D:
+	var n = Node2D.new()
+	n.draw.connect(draw_func)
+	add_child(n)
+	return n
 
 func _ready():
 	load_menu()
 	theme = make_theme()
-	bg_node = Node2D.new()
-	bg_node.draw.connect(_on_bg_draw)
-	add_child(bg_node)
-	
+	coin_tex = make_coin()
+	add_child(Sfx.new())
+	sky_node = layer(_on_sky_draw)
+	for i in range(3): skyline.append(layer(draw_skyline.bind(i)))
+	bg_node = layer(_on_bg_draw)
+	live_node = Node2D.new()
+	live_node.draw.connect(_on_live_draw)
+	bg_node.add_child(live_node)
 	preview_node = Node2D.new()
-	preview_node.position = Vector2(720, 410)
 	preview_node.scale = Vector2(2.6, 2.6)
 	preview_node.draw.connect(_on_preview_draw)
-	add_child(preview_node)
-	
-	title_lbl = Label.new()
-	title_lbl.position = Vector2(30, 68)
-	title_lbl.add_theme_font_size_override("font_size", 32)
-	title_lbl.add_theme_color_override("font_color", Color(1.0, 0.78, 0.15))
-	title_lbl.add_theme_color_override("font_outline_color", Color(0.7, 0.05, 0.05))
-	title_lbl.add_theme_constant_override("outline_size", 8)
-	add_child(title_lbl)
-	
-	money_lbl = Label.new()
-	money_lbl.position = Vector2(930, 18)
-	money_lbl.size = Vector2(195, 42)
-	money_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	money_lbl.add_theme_font_size_override("font_size", 30)
-	money_lbl.add_theme_color_override("font_color", Color(0.2, 1.0, 0.4))
-	add_child(money_lbl)
-	
+	bg_node.add_child(preview_node)
+	rain_node = layer(_on_rain_draw)
+	ui_node = Control.new()
+	ui_node.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ui_node.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui_node.draw.connect(_on_ui_draw)
+	add_child(ui_node)
+
+	title_lbl = make_label(Vector2(34, 20), Vector2(420, 60), 44, Color(1.0, 0.95, 0.88))
+	title_lbl.add_theme_constant_override("shadow_offset_x", 3)
+	title_lbl.add_theme_constant_override("shadow_offset_y", 4)
+	title_lbl.add_theme_color_override("font_shadow_color", RED)
+	name_lbl = make_label(Vector2(38, 76), Vector2(420, 26), 17, AMBER)
+	money_lbl = make_label(Vector2(916, 25), Vector2(196, 40), 26, CASH, HORIZONTAL_ALIGNMENT_RIGHT)
+
 	var tabs = ["lobby", "locker", "weapons", "garage", "decor", "upgrades", "settings"]
 	for i in range(tabs.size()):
 		var t = tabs[i]
-		var btn = Button.new()
-		btn.position = Vector2(30 + i * 124, 18)
-		btn.size = Vector2(118, 38)
-		btn.add_theme_font_size_override("font_size", 14)
-		btn.pressed.connect(func(): switch_tab(t))
-		add_child(btn)
-		tab_btns[t] = btn
-		
+		tab_btns[t] = nav_button(136 + i * 50, func(): switch_tab(t))
+	# У браузері quit() лише зупиняє гру
+	if not OS.has_feature("web"):
+		quit_btn = nav_button(136 + tabs.size() * 50 + 22, func(): get_tree().quit())
+
 	tab_container = Control.new()
 	tab_container.set_anchors_preset(Control.PRESET_FULL_RECT)
 	tab_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(tab_container)
-	
-	play_btn = Button.new()
-	play_btn.position = Vector2(860, 545)
-	play_btn.size = Vector2(255, 70)
-	play_btn.add_theme_font_size_override("font_size", 32)
-	var play_style = StyleBoxFlat.new()
-	play_style.bg_color = Color(0.78, 0.08, 0.1)
-	play_style.border_color = Color(1.0, 0.8, 0.2)
-	play_style.set_border_width_all(3)
-	play_style.set_corner_radius_all(8)
-	play_btn.add_theme_stylebox_override("normal", play_style)
-	play_btn.add_theme_color_override("font_color", Color(1.0, 0.9, 0.5))
-	play_btn.pressed.connect(_on_play)
-	add_child(play_btn)
-	
-	level_lbl = Label.new()
-	level_lbl.position = Vector2(760, 510)
-	level_lbl.size = Vector2(355, 26)
-	level_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	level_lbl.add_theme_font_size_override("font_size", 18)
-	level_lbl.add_theme_constant_override("outline_size", 5)
-	level_lbl.add_theme_color_override("font_outline_color", Color.BLACK)
-	add_child(level_lbl)
+
+	level_lbl = make_label(Vector2(762, 516), Vector2(316, 26), 17, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	level_lbl.clip_text = true
 	for step in [-1, 1]:
 		var arrow = Button.new()
 		arrow.text = "<" if step < 0 else ">"
-		arrow.position = Vector2(660 if step < 0 else 704, 504)
+		arrow.position = Vector2(PANEL_X if step < 0 else 1084.0, 512)
 		arrow.size = Vector2(40, 34)
 		arrow.pressed.connect(func(): change_level(step))
+		wire_sound(arrow)
 		add_child(arrow)
-	
+
+	play_btn = Button.new()
+	play_btn.position = Vector2(PANEL_X + 8, 572)
+	play_btn.size = Vector2(392, 58)
+	for state in [["normal", RED, AMBER], ["hover", Color(1.0, 0.24, 0.26), Color.WHITE], ["pressed", Color(0.65, 0.07, 0.13), AMBER]]:
+		var sb = slab(state[1], state[2], 0.18)
+		sb.border_width_left = 9
+		sb.shadow_color = Color(RED, 0.4)
+		sb.shadow_size = 12
+		play_btn.add_theme_stylebox_override(state[0], sb)
+	play_btn.add_theme_color_override("font_color", Color.WHITE)
+	play_btn.add_theme_color_override("font_hover_color", Color.WHITE)
+	play_btn.pressed.connect(_on_play)
+	wire_sound(play_btn)
+	add_child(play_btn)
+
 	switch_tab("lobby")
+	fit_screen()
+	get_viewport().size_changed.connect(fit_screen)
+	move_camera(1.0)
+
+# Меню розкладене на 1152x648. На вищих чи ширших екранах ставимо його по центру
+func fit_screen():
+	set_anchors_preset(Control.PRESET_TOP_LEFT)
+	size = Vector2(1152, 648)
+	position = ((get_viewport_rect().size - size) * 0.5).max(Vector2.ZERO).round()
+
+func nav_button(y: float, cb: Callable) -> Button:
+	var b = Button.new()
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.clip_text = true
+	b.position = Vector2(34, y)
+	b.size = Vector2(226, 43)
+	b.pressed.connect(cb)
+	wire_sound(b)
+	add_child(b)
+	return b
+
+func wire_sound(b: Button):
+	b.pressed.connect(click_sound.bind(1.0))
+	b.mouse_entered.connect(click_sound.bind(0.25))
+
+# Після «В БІЙ!» меню вже може бути поза деревом сцени, тоді get_tree() порожній і гра падала
+func click_sound(loudness: float):
+	if is_inside_tree(): get_tree().call_group("sfx", "play", "click", loudness)
+
+func _unhandled_key_input(event):
+	if event.is_action_pressed("ui_cancel") and current_tab != "lobby": switch_tab("lobby")
+
 func update_level_label():
 	var g = get_node_or_null("/root/Global")
 	var lvl = g.current_level if g else 1
 	level_lbl.text = Loc.t("level") + " %d/15: %s" % [lvl, Loc.t("l%d" % lvl)]
+	var px = 17
+	while px > 11 and ThemeDB.fallback_font.get_string_size(level_lbl.text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > 310: px -= 1
+	level_lbl.add_theme_font_size_override("font_size", px)
+	ui_node.queue_redraw()
 
 # Вибір серед уже відкритих рівнів
 func change_level(step: int):
@@ -193,44 +282,33 @@ func change_level(step: int):
 
 # Два натискання, щоб не стерти прогрес випадково
 func add_reset_btn():
-	var b = Button.new()
 	var confirm_txt = Loc.t("reset_sure")
-	b.text = Loc.t("reset")
-	b.clip_text = true
-	Loc.fit(b, 240, 13)
-	b.position = Vector2(274, 400)
-	b.size = Vector2(240, 32)
+	var b = add_btn(Loc.t("reset"), 628, 452, 486, func(): pass, false)
 	b.pressed.connect(func():
 		if b.text != confirm_txt:
 			b.text = confirm_txt
-			Loc.fit(b, 240, 13)
+			b.add_theme_color_override("font_color", Color(1.0, 0.4, 0.4))
 			return
 		var g = get_node_or_null("/root/Global")
 		if g: g.reset_progress()
 		get_tree().reload_current_scene())
-	tab_container.add_child(b)
 
 # Після першого проходження показує, скільки кінцівок відкрито
 func update_endings_label():
 	var g = get_node_or_null("/root/Global")
 	if not g or g.endings.is_empty(): return
-	if not endings_lbl:
-		endings_lbl = Label.new()
-		endings_lbl.position = Vector2(815, 480)
-		endings_lbl.size = Vector2(300, 26)
-		endings_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		endings_lbl.add_theme_font_size_override("font_size", 16)
-		endings_lbl.add_theme_constant_override("outline_size", 5)
-		endings_lbl.add_theme_color_override("font_outline_color", Color.BLACK)
-		endings_lbl.add_theme_color_override("font_color", Color(1.0, 0.8, 0.3))
-		add_child(endings_lbl)
+	if not endings_lbl: endings_lbl = make_label(Vector2(38, 102), Vector2(420, 22), 13, ICE)
 	endings_lbl.text = Loc.t("endings_done") % g.endings.size()
+
+func gold_height() -> float:
+	return clampf(money * 0.04, 0.0, 145.0)
 
 func spawn_gold_splash():
 	dive_timer = 0.7
+	get_tree().call_group("sfx", "play", "coin")
 	for i in range(40):
 		coins.append({
-			"pos": Vector2(720 + randf_range(-65, 65), preview_node.position.y + 35),
+			"pos": Vector2(randf_range(-65, 65), preview_node.position.y + 35),
 			"vel": Vector2(randf_range(-250, 250), randf_range(-350, -150)),
 			"life": 1.1
 		})
@@ -239,288 +317,590 @@ func _on_play():
 	save_menu()
 	get_tree().change_scene_to_file("res://Scenes/world.tscn")
 
+func move_camera(part: float):
+	var shot = SHOTS[current_tab]
+	var up = gold_height() * 0.55 if shot[0].x == 0.0 and shot[2] > 1.0 else 0.0 # Давід стоїть на горі золота
+	focus = focus.lerp(shot[0] - Vector2(0, up), part)
+	anchor = anchor.lerp(shot[1], part)
+	zoom = lerpf(zoom, shot[2], part)
+	var sway = (get_local_mouse_position() / Vector2(1152, 648) - Vector2(0.5, 0.5)).clampf(-0.5, 0.5)
+	bg_node.scale = Vector2(zoom, zoom)
+	bg_node.position = anchor - focus * zoom - sway * 14.0
+	# Далекі будинки зсуваються менше за ближні
+	var street = bg_node.position.y - 24.0 * zoom
+	for i in range(3):
+		var depth = 0.12 + i * 0.14
+		skyline[i].position = Vector2(-(focus.x * zoom + sway.x * 30.0) * depth, street - 430.0 * (1.0 + (zoom - 1.0) * depth))
+		skyline[i].scale = Vector2.ONE * (1.0 + (zoom - 1.0) * depth)
+
 func _process(delta):
-	var target_vault = 1.0 if money >= 2000 else 0.0
-	vault_open_progress = lerp(vault_open_progress, target_vault, delta * 3.0)
-	
-	if vault_open_progress > 0.85 and randf() < 0.25:
-		coins.append({
-			"pos": Vector2(680 + randf_range(-55, 55), 210),
-			"vel": Vector2(randf_range(-40, 40), randf_range(20, 80)),
-			"life": 1.4
-		})
-	
-	var gold_height = clamp(money * 0.04, 0.0, 145.0)
-	var base_y = 415.0 - gold_height * 0.55
-	
+	clock += delta
+	vault_open_progress = lerpf(vault_open_progress, 1.0 if money >= 2000 else 0.0, minf(1.0, delta * 3.0))
+	if vault_open_progress > 0.85 and randf() < delta * 15.0:
+		coins.append({"pos": Vector2(215 + randf_range(-45, 45), -130), "vel": Vector2(randf_range(-40, 40), randf_range(20, 80)), "life": 0.6})
+	preview_node.position = Vector2(0, -67.0 - gold_height() * 0.55)
+	preview_node.rotation = 0.0
 	if dive_timer > 0:
 		dive_timer -= delta
-		preview_node.position.y = base_y - abs(sin(dive_timer * 12.0)) * 55.0
+		preview_node.position.y -= absf(sin(dive_timer * 12.0)) * 55.0
 		preview_node.rotation = sin(dive_timer * 18.0) * 0.25
-	else:
-		preview_node.position.y = base_y
-		preview_node.rotation = 0.0
-		
 	for i in range(coins.size() - 1, -1, -1):
 		coins[i]["vel"].y += 680.0 * delta
 		coins[i]["pos"] += coins[i]["vel"] * delta
 		coins[i]["life"] -= delta
-		if coins[i]["life"] <= 0:
-			coins.remove_at(i)
-			
-	if preview_node: preview_node.queue_redraw()
-	if bg_node: bg_node.queue_redraw()
+		if coins[i]["life"] <= 0: coins.remove_at(i)
+	move_camera(minf(1.0, delta * 6.0))
+	preview_node.queue_redraw()
+	live_node.queue_redraw()
+	rain_node.queue_redraw()
+	var key = "%d %d %.3f %s" % [money, car_level, vault_open_progress, owned_decor]
+	if key != scene_key:
+		scene_key = key
+		bg_node.queue_redraw()
+
+# --- Сцена ---
+func _on_sky_draw():
+	var top = Color(0.02, 0.03, 0.07)
+	var low = Color(0.24, 0.13, 0.17)
+	sky_node.draw_polygon(PackedVector2Array([Vector2(-900, -500), Vector2(2700, -500), Vector2(2700, 560), Vector2(-900, 560)]), PackedColorArray([top, top, low, low]))
+	for i in range(170):
+		sky_node.draw_rect(Rect2((i * 157) % 2100 - 450, (i * 71) % 640 - 340, 1.4 + (i % 3) * 0.7, 1.4 + (i % 3) * 0.7), Color(0.85, 0.92, 1.0, 0.25 + (i % 5) * 0.1))
+	var moon = Vector2(620, 118)
+	for i in range(6): sky_node.draw_circle(moon, 150 - i * 20, Color(0.75, 0.85, 1.0, 0.022))
+	sky_node.draw_circle(moon, 44, Color(0.93, 0.93, 0.86))
+	for c in [[-14, -10, 9], [12, 6, 12], [-8, 18, 6], [18, -18, 5]]:
+		sky_node.draw_circle(moon + Vector2(c[0], c[1]), c[2], Color(0.8, 0.81, 0.77))
+
+# Нижній край шару лежить на y = 430
+func draw_skyline(i: int):
+	var n = skyline[i]
+	var walls = [Color(0.1, 0.09, 0.14), Color(0.07, 0.068, 0.105), Color(0.045, 0.045, 0.072)][i]
+	var x = -900
+	var k = i * 17 + 3
+	while x < 1900:
+		k += 1
+		var w = [70, 86, 104][i] + (k * 37) % 48
+		var h = [250, 185, 110][i] + (k * 83) % [130, 120, 90][i]
+		n.draw_rect(Rect2(x, 430 - h, w, h + 60), walls)
+		if k % 3 == 0:
+			n.draw_line(Vector2(x + w * 0.5, 430 - h), Vector2(x + w * 0.5, 402 - h), walls, 3.0)
+			n.draw_circle(Vector2(x + w * 0.5, 401 - h), 2.2, Color(1.0, 0.25, 0.2))
+		elif k % 3 == 1:
+			n.draw_rect(Rect2(x + 12, 416 - h, 24, 16), walls)
+		for wy in range(430 - h + 14, 424, 19):
+			for wx in range(x + 9, x + w - 12, 15):
+				var roll = (wx * 13 + wy * 7 + k * 31) % 17
+				if roll < 4:
+					n.draw_rect(Rect2(wx, wy, 7, 9), Color(ICE if roll == 0 else Color(1.0, 0.74, 0.36), [0.22, 0.36, 0.6][i]))
+		x += w + [4, 12, 34][i]
+	n.draw_rect(Rect2(-1200, 430, 3600, 900), Color(0.045, 0.045, 0.072))
+
+func _on_rain_draw():
+	var pts = PackedVector2Array()
+	var area = Rect2(-position, get_viewport_rect().size).grow(30)
+	for i in range(int(area.get_area() / 7500.0)):
+		var speed = 720.0 + (i * 53) % 380
+		var y = fposmod(i * 97.0 + clock * speed, area.size.y)
+		var p = area.position + Vector2(fposmod(i * 173.0 - y * 0.16, area.size.x), y)
+		pts.append(p)
+		pts.append(p + Vector2(-3.2, 20.0))
+	rain_node.draw_multiline(pts, Color(0.72, 0.84, 1.0, 0.17), 1.2)
 
 func _on_bg_draw():
-	var black = Color(0.03, 0.03, 0.05)
-	var gold = Color(1.0, 0.84, 0.15)
-	var gold_dark = Color(0.75, 0.55, 0.05)
-	var cash_green = Color(0.18, 0.78, 0.28)
-	
-	# Нічне небо
-	var sky = PackedVector2Array([Vector2(-200, -100), Vector2(1800, -100), Vector2(1800, 445), Vector2(-200, 445)])
-	var top_col = Color(0.03, 0.03, 0.11)
-	var low_col = Color(0.30, 0.08, 0.28)
-	bg_node.draw_polygon(sky, PackedColorArray([top_col, top_col, low_col, low_col]))
-	var now = Time.get_ticks_msec() * 0.002
-	for i in range(70):
-		var star = Vector2((i * 157) % 1150, (i * 71) % 250 + 70)
-		bg_node.draw_circle(star, 1.3, Color(1, 1, 1, 0.45 + 0.35 * sin(now + i)))
-	bg_node.draw_circle(Vector2(1030, 135), 46, Color(1.0, 0.95, 0.75, 0.12))
-	bg_node.draw_circle(Vector2(1030, 135), 32, Color(1.0, 0.95, 0.8))
-	# Багатоповерхівки з вікнами
-	for i in range(22):
-		var bw = 58 + (i * 37) % 42
-		var bh = 90 + (i * 83) % 170
-		var bx = -40 + i * 80
-		bg_node.draw_rect(Rect2(bx, 445 - bh, bw, bh), Color(0.06, 0.05, 0.12))
-		for wy in range(445 - bh + 12, 430, 22):
-			for wx in range(bx + 9, bx + bw - 10, 18):
-				if (wx * 3 + wy * 7 + i) % 11 < 3:
-					bg_node.draw_rect(Rect2(wx, wy, 8, 10), Color(1.0, 0.78, 0.3, 0.75))
-	
-	# ДЕКОР 5: Кришталева люстра під стелею
-	if owned_decor["chandelier"]:
-		bg_node.draw_line(Vector2(720, 0), Vector2(720, 45), gold, 3.0)
-		bg_node.draw_arc(Vector2(720, 65), 48, PI, TAU, 24, gold, 3.0)
-		for lx in [-45, -22, 0, 22, 45]:
-			bg_node.draw_circle(Vector2(720 + lx, 65), 6, Color(1.0, 0.95, 0.6))
-			
-	# ДЕКОР 2: Неонова вивіска «ZVYAGEL»
-	if owned_decor["neon"]:
-		bg_node.draw_rect(Rect2(625, 115, 190, 36), Color(0.05, 0.05, 0.12))
-		bg_node.draw_rect(Rect2(625, 115, 190, 36), Color(0.15, 0.9, 1.0), false, 2.5)
-		bg_node.draw_line(Vector2(635, 145), Vector2(805, 145), Color(1.0, 0.2, 0.55), 3.0)
-	
-	# БАНКІВСЬКИЙ СЕЙФ (зсунутий правіше на x=680, щоб не заважати кнопкам!)
-	var vx = 680.0; var vy = 265.0; var vr = 90.0
-	bg_node.draw_circle(Vector2(vx, vy), vr, Color(0.28, 0.2, 0.04))
-	if vault_open_progress > 0.05:
-		bg_node.draw_circle(Vector2(vx, vy), vr - 4, Color(1.0, 0.85, 0.2, 0.35 * vault_open_progress))
-		for shelf in range(3):
-			var sy = vy - 45 + shelf * 36
-			bg_node.draw_line(Vector2(vx - 60, sy + 14), Vector2(vx + 60, sy + 14), gold_dark, 3.0)
-			for item in range(4):
-				var ix = vx - 52 + item * 28
-				bg_node.draw_rect(Rect2(ix, sy, 22, 12), gold if (shelf + item) % 2 == 0 else cash_green)
-	bg_node.draw_arc(Vector2(vx, vy), vr, 0, TAU, 36, gold, 6.0)
-	
-	var door_x = vx - vault_open_progress * 130.0
-	bg_node.draw_circle(Vector2(door_x, vy), vr, Color(0.22, 0.24, 0.28))
-	bg_node.draw_arc(Vector2(door_x, vy), vr, 0, TAU, 36, gold, 5.0)
-	bg_node.draw_circle(Vector2(door_x, vy), 28, Color(0.12, 0.13, 0.16))
-	for a in range(8):
-		var ang = a * TAU / 8.0 + vault_open_progress * 3.0
-		bg_node.draw_line(Vector2(door_x, vy), Vector2(door_x, vy) + Vector2(cos(ang), sin(ang)) * 66, gold, 4.0)
-		
-	bg_node.draw_rect(Rect2(-200, 445, 2000, 600), Color(0.07, 0.06, 0.10))
-	bg_node.draw_line(Vector2(-200, 445), Vector2(1800, 445), Color(1.0, 0.2, 0.55), 4.0)
-	bg_node.draw_line(Vector2(-200, 451), Vector2(1800, 451), Color(1.0, 0.2, 0.55, 0.25), 8.0)
-	for lx in range(-160, 1600, 130):
-		bg_node.draw_rect(Rect2(lx, 615, 70, 7), Color(0.8, 0.75, 0.5, 0.5))
-	
-	# ДЕКОР 1: Вазон із пальмою
-	if owned_decor["plant"]:
-		bg_node.draw_rect(Rect2(545, 410, 32, 35), Color(0.65, 0.32, 0.15))
-		bg_node.draw_rect(Rect2(545, 410, 32, 35), black, false, 2.0)
-		for leaf in [-22, -10, 0, 10, 22]:
-			bg_node.draw_line(Vector2(561, 410), Vector2(561 + leaf, 375 + abs(leaf) * 0.4), Color(0.15, 0.75, 0.25), 5.0)
-			
-	# ДЕКОР 3: Золота статуя дракона на п'єдесталі
-	if owned_decor["statue"]:
-		bg_node.draw_rect(Rect2(585, 405, 36, 40), Color(0.2, 0.2, 0.25))
-		bg_node.draw_circle(Vector2(603, 385), 16, gold)
-		bg_node.draw_arc(Vector2(603, 385), 16, 0, TAU, 16, gold_dark, 2.0)
-		
-	# ДЕКОР 4: Неоновий акваріум
-	if owned_decor["aquarium"]:
-		bg_node.draw_rect(Rect2(815, 360, 75, 45), Color(0.1, 0.65, 0.9, 0.7))
-		bg_node.draw_rect(Rect2(815, 360, 75, 45), black, false, 3.0)
-		bg_node.draw_rect(Rect2(815, 405, 75, 40), Color(0.15, 0.15, 0.18))
-	
-	# ГОРА ЗОЛОТА ТА БАКСІВ під ногами Давіда
-	var h_boost = clamp(money * 0.04, 0.0, 145.0)
-	var w_boost = clamp(money * 0.03, 0.0, 90.0)
+	var gold = Color(1.0, 0.82, 0.24)
+	# Тротуар і мокра дорога
+	bg_node.draw_rect(Rect2(-1500, -26, 4000, 60), Color(0.15, 0.15, 0.185))
+	for x in range(-1500, 2500, 74): bg_node.draw_line(Vector2(x, -26), Vector2(x - 26, 34), Color(0.09, 0.09, 0.12), 2.0)
+	bg_node.draw_rect(Rect2(-1500, 34, 4000, 9), Color(0.27, 0.27, 0.32))
+	bg_node.draw_rect(Rect2(-1500, 43, 4000, 700), Color(0.075, 0.077, 0.1))
+	for x in range(-1500, 2500, 170): bg_node.draw_rect(Rect2(x, 126, 92, 8), Color(0.72, 0.66, 0.42, 0.5))
+	draw_building(gold)
+	draw_lamp()
+	draw_puddles(gold)
+	draw_gold(gold)
+	draw_decor(gold)
+	draw_car(gold)
+
+func _on_live_draw():
+	var gold = Color(1.0, 0.82, 0.24)
+	var flick = 0.5 + 0.5 * sin(clock * 9.0) * sin(clock * 2.3)
+	live_node.draw_circle(Vector2(-55, -286), 26, Color(1.0, 0.83, 0.5, 0.1 * flick))
+	for i in range(9): # краплі в калюжах
+		var t = fposmod(clock * 1.3 + i * 0.37, 1.0)
+		live_node.draw_set_transform(Vector2(-90 + (i * 83) % 700, 76 + (i * 29) % 20), 0.0, Vector2(1.0, 0.35))
+		live_node.draw_arc(Vector2.ZERO, 3.0 + t * 12.0, 0, TAU, 18, Color(0.75, 0.87, 1.0, 0.32 * (1.0 - t)), 1.3)
+	live_node.draw_set_transform(Vector2.ZERO)
 	if money > 0:
-		var gold_pool = PackedVector2Array([
-			Vector2(610 - w_boost, 490), Vector2(660 - w_boost * 0.5, 445 - h_boost * 0.6),
-			Vector2(720, 435 - h_boost), Vector2(780 + w_boost * 0.5, 445 - h_boost * 0.6),
-			Vector2(830 + w_boost, 490)
-		])
-		bg_node.draw_colored_polygon(gold_pool, gold)
-		bg_node.draw_polyline(gold_pool, gold_dark, 3.0)
-		var coin_count = clamp(int(money / 20), 5, 140)
-		for m in range(coin_count):
-			var spread_x = int(130 + w_boost * 1.8)
-			var mx = (720 - spread_x / 2) + (m * 43) % max(spread_x, 10)
-			var top_y = 445 - h_boost * 0.65
-			var my = top_y + (m * 23) % max(int(485 - top_y), 10)
-			bg_node.draw_circle(Vector2(mx, my), 6, Color(1.0, 0.95, 0.45))
-			
-	# АВТОМОБІЛЬ
-	var cx = 860; var cy = 415
-	bg_node.draw_rect(Rect2(cx + 10, cy + 52, 260, 10), Color(0, 0, 0, 0.5))
-	if car_level >= 4:
-		bg_node.draw_rect(Rect2(cx + 15, cy + 50, 250, 7), Color(0.15, 0.95, 1.0, 0.85))
-	var body_col = Color(0.42, 0.25, 0.18) if car_level == 0 else (gold if car_level == 5 else Color(0.1, 0.11, 0.15))
-	var chassis = PackedVector2Array([
-		Vector2(cx, cy + 36), Vector2(cx + 5, cy + 16), Vector2(cx + 65, cy + 12),
-		Vector2(cx + 105, cy - 18), Vector2(cx + 205, cy - 18), Vector2(cx + 255, cy + 10),
-		Vector2(cx + 278, cy + 14), Vector2(cx + 280, cy + 36)
-	])
-	bg_node.draw_colored_polygon(chassis, body_col)
-	bg_node.draw_polyline(chassis + PackedVector2Array([Vector2(cx, cy + 36)]), black, 2.5)
-	var glass_col = Color(0.55, 0.7, 0.75, 0.5) if car_level < 3 else Color(0.04, 0.05, 0.08)
-	var win_pts = PackedVector2Array([Vector2(cx + 75, cy + 10), Vector2(cx + 108, cy - 13), Vector2(cx + 198, cy - 13), Vector2(cx + 235, cy + 10)])
-	bg_node.draw_colored_polygon(win_pts, glass_col)
-	if car_level >= 3:
-		bg_node.draw_rect(Rect2(cx + 255, cy - 14, 7, 26), black)
-		bg_node.draw_rect(Rect2(cx + 242, cy - 18, 36, 6), gold if car_level == 5 else Color(0.85, 0.15, 0.2))
-	var rim_col = Color(0.35, 0.35, 0.38) if car_level < 2 else (gold if car_level == 5 else Color(0.85, 0.9, 0.95))
-	for wx in [cx + 55, cx + 225]:
-		bg_node.draw_circle(Vector2(wx, cy + 36), 24, black)
-		bg_node.draw_circle(Vector2(wx, cy + 36), 14, rim_col)
+		for i in range(4): # блиск золота
+			var t = fposmod(clock * 0.7 + i * 0.29, 1.0)
+			var at = Vector2(-62 + i * 41, -8 - gold_height() * 0.3 + (i % 2) * 8)
+			var r = sin(t * PI) * 7.0
+			live_node.draw_line(at - Vector2(r, 0), at + Vector2(r, 0), Color(1, 1, 0.9, 0.9), 1.3)
+			live_node.draw_line(at - Vector2(0, r), at + Vector2(0, r), Color(1, 1, 0.9, 0.9), 1.3)
+	if owned_decor["neon"]: draw_neon()
+	if owned_decor["aquarium"]: draw_fish()
 	for c in coins:
-		bg_node.draw_circle(c["pos"], 7, gold)
-	if current_tab != "lobby":
-		var panel = Rect2(14, 122, 516, 320)
-		bg_node.draw_rect(panel, Color(0.04, 0.03, 0.09, 0.88))
-		bg_node.draw_rect(panel, Color(1.0, 0.25, 0.6, 0.8), false, 2.0)
+		live_node.draw_circle(c["pos"], 7, gold.darkened(0.4))
+		live_node.draw_circle(c["pos"], 5.6, gold)
+
+func draw_neon():
+	var on = 1.0 if fposmod(clock + 2.0, 5.0) > 0.16 else 0.35
+	for i in range(4): live_node.draw_rect(Rect2(120, -288, 190, 46).grow(4 + i * 5), Color(0.2, 0.9, 1.0, 0.045 * on))
+	live_node.draw_rect(Rect2(120, -288, 190, 46), INK)
+	live_node.draw_rect(Rect2(124, -284, 182, 38), Color(0.3, 0.95, 1.0, on), false, 2.5)
+	var f = ThemeDB.fallback_font
+	live_node.draw_string_outline(f, Vector2(120, -255), "ZVYAGEL", HORIZONTAL_ALIGNMENT_CENTER, 190, 28, 9, Color(1.0, 0.2, 0.4, 0.3 * on))
+	live_node.draw_string(f, Vector2(120, -255), "ZVYAGEL", HORIZONTAL_ALIGNMENT_CENTER, 190, 28, Color(1.0, 0.55, 0.65, on))
+
+func draw_fish():
+	for i in range(4): # водорості
+		var px = 272.0 + i * 25
+		live_node.draw_polyline(PackedVector2Array([Vector2(px, -14), Vector2(px + sin(clock * 2.0 + i) * 4.0, -26), Vector2(px + sin(clock * 2.0 + i + 1.0) * 6.0, -37)]), Color(0.2, 0.75, 0.4), 3.0)
+	for i in range(3):
+		var phase = clock * (0.6 + i * 0.2) + i * 2.0
+		var dir = signf(cos(phase))
+		var p = Vector2(310.0 + sin(phase) * 34.0, -46 + i * 10)
+		var fish = [Color(1.0, 0.5, 0.15), Color(1.0, 0.85, 0.25), Color(1.0, 0.35, 0.5)][i]
+		live_node.draw_colored_polygon(PackedVector2Array([p + Vector2(dir * 7, 0), p + Vector2(0, -4), p - Vector2(dir * 6, 0), p + Vector2(0, 4)]), fish)
+		live_node.draw_colored_polygon(PackedVector2Array([p - Vector2(dir * 4, 0), p - Vector2(dir * 11, 4), p - Vector2(dir * 11, -4)]), fish)
+
+# Цегляне сховище: сейф, дах, труби, графіті
+func draw_building(gold: Color):
+	var b = Rect2(75, -300, 285, 274)
+	bg_node.draw_rect(b, Color(0.23, 0.12, 0.115))
+	for row in range(18):
+		var y = b.position.y + row * 15.2
+		bg_node.draw_line(Vector2(75, y), Vector2(360, y), Color(0.14, 0.075, 0.075), 1.6)
+		for col in range(9):
+			var x = 75 + col * 34 + (17 if row % 2 else 0)
+			if x > 76 and x < 360: bg_node.draw_line(Vector2(x, y), Vector2(x, y + 15.2), Color(0.14, 0.075, 0.075), 1.4)
+			if (row * 7 + col * 5) % 11 == 0 and x < 326: bg_node.draw_rect(Rect2(x + 1, y + 1, 31, 13), Color(0.31, 0.165, 0.15))
+	bg_node.draw_rect(Rect2(66, -312, 303, 16), Color(0.11, 0.11, 0.14))
+	bg_node.draw_rect(Rect2(66, -312, 303, 4), Color(0.25, 0.26, 0.31))
+	bg_node.draw_rect(Rect2(75, -44, 285, 18), Color(0.12, 0.12, 0.15))
+	bg_node.draw_line(Vector2(348, -296), Vector2(348, -26), Color(0.09, 0.1, 0.12), 9.0)
+	bg_node.draw_line(Vector2(346, -296), Vector2(346, -26), Color(0.32, 0.35, 0.4), 2.5)
+	# Сейф
+	var c = Vector2(215, -128)
+	bg_node.draw_circle(c, 91, Color(0.09, 0.09, 0.12))
+	bg_node.draw_circle(c, 80, Color(0.17, 0.12, 0.05))
+	if vault_open_progress > 0.05:
+		bg_node.draw_circle(c, 78, Color(1.0, 0.8, 0.3, 0.3 * vault_open_progress))
+		for shelf in range(3):
+			var sy = c.y - 40 + shelf * 33
+			bg_node.draw_line(Vector2(c.x - 54, sy + 15), Vector2(c.x + 54, sy + 15), Color(0.4, 0.28, 0.08), 3.0)
+			for item in range(4):
+				Gun.part(bg_node, c.x - 49 + item * 26, sy + 2, 20, 11, gold if (shelf + item) % 2 == 0 else Color(0.18, 0.62, 0.3))
+	bg_node.draw_arc(c, 85, 0, TAU, 48, Color(0.42, 0.45, 0.52), 9.0)
+	for i in range(16): bg_node.draw_circle(c + Vector2.from_angle(i * TAU / 16.0) * 85, 2.4, Color(0.16, 0.17, 0.2))
+	# Двері відкочуються вбік
+	var door = c - Vector2(vault_open_progress * 118.0, 0)
+	var turn = vault_open_progress * -1.6
+	bg_node.draw_circle(door, 79, Color(0.05, 0.05, 0.07))
+	bg_node.draw_circle(door, 76, Color(0.3, 0.33, 0.39))
+	bg_node.draw_arc(door, 71, PI * 1.05, PI * 1.7, 24, Color(0.56, 0.6, 0.68), 4.0)
+	bg_node.draw_circle(door, 60, Color(0.22, 0.245, 0.29))
+	bg_node.draw_arc(door, 60, 0, TAU, 40, Color(0.11, 0.12, 0.15), 3.0)
+	for i in range(8): # засуви
+		var d = Vector2.from_angle(i * TAU / 8.0 + turn)
+		bg_node.draw_line(door + d * 49, door + d * 72, Color(0.1, 0.11, 0.14), 11.0)
+		bg_node.draw_line(door + d * 50, door + d * 71, Color(0.62, 0.66, 0.73), 7.0)
+	for i in range(3): # штурвал
+		var d = Vector2.from_angle(i * PI / 3.0 + turn * 2.0)
+		bg_node.draw_line(door - d * 36, door + d * 36, Color(0.09, 0.07, 0.03), 8.0)
+		bg_node.draw_line(door - d * 35, door + d * 35, gold.darkened(0.12), 4.5)
+		for s in [-1.0, 1.0]: bg_node.draw_circle(door + d * 36 * s, 5.0, gold)
+	bg_node.draw_circle(door, 13, Color(0.09, 0.07, 0.03))
+	bg_node.draw_circle(door, 10.5, gold)
+	bg_node.draw_circle(door - Vector2(3, 3), 3.5, Color(1.0, 0.95, 0.7))
+
+func draw_lamp():
+	var x = -128.0
+	for i in range(3):
+		var spread = 95.0 + i * 38.0
+		bg_node.draw_colored_polygon(PackedVector2Array([Vector2(-64, -286), Vector2(-46, -286), Vector2(-55 + spread, 26), Vector2(-55 - spread, 26)]), Color(1.0, 0.83, 0.5, 0.05))
+	bg_node.draw_line(Vector2(x, 20), Vector2(x, -290), INK, 9.0)
+	bg_node.draw_line(Vector2(x - 1, 20), Vector2(x - 1, -290), Color(0.25, 0.27, 0.33), 4.0)
+	bg_node.draw_arc(Vector2(x + 30, -288), 30, PI, PI * 1.5, 12, Color(0.2, 0.22, 0.27), 6.0)
+	bg_node.draw_line(Vector2(x + 28, -318), Vector2(-52, -304), Color(0.2, 0.22, 0.27), 6.0)
+	bg_node.draw_colored_polygon(PackedVector2Array([Vector2(-66, -304), Vector2(-44, -304), Vector2(-34, -288), Vector2(-76, -288)]), Color(0.16, 0.17, 0.21))
+	bg_node.draw_circle(Vector2(-55, -286), 8, Color(1.0, 0.93, 0.72))
+	bg_node.draw_circle(Vector2(-55, -286), 26, Color(1.0, 0.83, 0.5, 0.12))
+	Gun.part(bg_node, x - 9, 4, 18, 18, Color(0.17, 0.18, 0.22))
+
+# Одна картинка монети: сотні монет малюються за один виклик
+func make_coin() -> Texture2D:
+	var img = Image.create(56, 40, false, Image.FORMAT_RGBA8)
+	for y in range(40):
+		for x in range(56):
+			var top = Vector2((x - 27.5) / 25.6, (y - 16.0) / 15.2).length()
+			var low = Vector2((x - 27.5) / 26.4, (y - 22.4) / 16.8).length()
+			if top < 1.0: img.set_pixel(x, y, Color.WHITE if top < 0.72 or top > 0.84 else Color(0.8, 0.76, 0.7))
+			elif low < 1.0: img.set_pixel(x, y, Color(0.42, 0.32, 0.12))
+	return ImageTexture.create_from_image(img)
+
+func ellipse(at: Vector2, size_: Vector2, col: Color):
+	bg_node.draw_set_transform(at, 0.0, size_)
+	bg_node.draw_circle(Vector2.ZERO, 1.0, col)
+	bg_node.draw_set_transform(Vector2.ZERO)
+
+# Калюжі відбивають ліхтар, сейф і неон
+func draw_puddles(gold: Color):
+	ellipse(Vector2(-10, 84), Vector2(135, 19), Color(0.13, 0.145, 0.2))
+	ellipse(Vector2(-48, 82), Vector2(44, 9), Color(1.0, 0.82, 0.5, 0.16))
+	ellipse(Vector2(225, 72), Vector2(95, 13), Color(0.13, 0.145, 0.2))
+	ellipse(Vector2(215, 71), Vector2(48, 6), Color(gold, 0.12 + 0.15 * vault_open_progress))
+	ellipse(Vector2(520, 88), Vector2(150, 17), Color(0.12, 0.135, 0.185))
+	if owned_decor["neon"]: ellipse(Vector2(190, 72), Vector2(66, 7), Color(0.2, 0.9, 1.0, 0.2))
+
+# Гора золота
+	bg_node.draw_set_transform(Vector2.ZERO)
+
+# Гора золота росте разом із грошима
+func draw_gold(gold: Color):
+	ellipse(Vector2(0, 2), Vector2(62, 11), Color(0, 0, 0, 0.4))
+	if money <= 0: return
+	var h = gold_height()
+	var w = clampf(money * 0.03, 0.0, 90.0)
+	var pile = PackedVector2Array([Vector2(-108 - w, 8), Vector2(-60 - w * 0.6, -14 - h * 0.35), Vector2(-24, -14 - h * 0.66), Vector2(0, -16 - h * 0.7), Vector2(24, -14 - h * 0.66), Vector2(60 + w * 0.6, -14 - h * 0.35), Vector2(108 + w, 8)])
+	bg_node.draw_colored_polygon(pile, gold.darkened(0.38))
+	bg_node.draw_polyline(pile, Color(0.3, 0.18, 0.02), 2.5)
+	var count = clampi(int(money / 14.0), 12, 170)
+	for m in range(count):
+		var u = fposmod(m * 0.618, 1.0) * 2.0 - 1.0
+		var top = lerpf(-14.0 - h * 0.68, 4.0, pow(absf(u), 0.85))
+		var at = Vector2(u * (102 + w), lerpf(top, 5.0, fposmod(m * 0.377, 1.0)))
+		bg_node.draw_texture_rect(coin_tex, Rect2(at - Vector2(7, 4), Vector2(14, 10)), false, gold if m % 3 else Color(1.0, 0.93, 0.55))
+	for m in range(mini(int(money / 150.0), 9)): # пачки доларів
+		var at = Vector2(-84 + (m * 47) % 168, -4 - (m % 3) * 7)
+		Gun.part(bg_node, at.x - 12, at.y - 5, 24, 9, Color(0.2, 0.58, 0.31))
+		bg_node.draw_rect(Rect2(at.x - 3.5, at.y - 5, 7, 9), Color(0.93, 0.88, 0.7))
+
+func draw_decor(gold: Color):
+	if owned_decor["plant"]:
+		for i in range(7):
+			var a = -PI * 0.5 + (i - 3) * 0.36
+			var mid = Vector2(-168, -34) + Vector2.from_angle(a) * 44
+			var end = mid + Vector2(signf(i - 3.0) * 20.0, 10.0 + absf(i - 3) * 4.0)
+			bg_node.draw_polyline(PackedVector2Array([Vector2(-168, -30), mid, end]), Color(0.07, 0.22, 0.12), 8.0)
+			bg_node.draw_polyline(PackedVector2Array([Vector2(-168, -30), mid, end]), Color(0.2, 0.62, 0.3), 4.5)
+		Gun.shape(bg_node, PackedVector2Array([Vector2(-188, -32), Vector2(-148, -32), Vector2(-154, 8), Vector2(-182, 8)]), Color(0.62, 0.3, 0.17))
+		Gun.part(bg_node, -191, -36, 46, 7, Color(0.72, 0.37, 0.22))
+	if owned_decor["statue"]:
+		var at = Vector2(103, 4)
+		Gun.part(bg_node, at.x - 22, at.y - 30, 44, 32, Color(0.24, 0.25, 0.3))
+		Gun.part(bg_node, at.x - 26, at.y - 35, 52, 6, Color(0.36, 0.38, 0.44))
+		var coil = PackedVector2Array()
+		for i in range(22): coil.append(at + Vector2(sin(i * 0.62) * (17.0 - i * 0.45), -38 - i * 2.7))
+		bg_node.draw_polyline(coil, Color(0.32, 0.2, 0.02), 13.0)
+		bg_node.draw_polyline(coil, gold, 9.0)
+		var hd = at + Vector2(3, -101)
+		Gun.shape(bg_node, PackedVector2Array([hd + Vector2(-11, -5), hd + Vector2(2, -10), hd + Vector2(20, -2), hd + Vector2(20, 4), hd + Vector2(0, 9), hd + Vector2(-11, 5)]), gold)
+		for hx in [-6, 0]: bg_node.draw_line(hd + Vector2(hx, -7), hd + Vector2(hx - 9, -19), gold.darkened(0.2), 3.5)
+		bg_node.draw_circle(hd + Vector2(6, -3), 2.3, RED)
+	if owned_decor["aquarium"]:
+		var tank = Rect2(262, -56, 96, 50)
+		Gun.part(bg_node, 266, -6, 88, 16, Color(0.17, 0.18, 0.23))
+		for i in range(3): bg_node.draw_rect(tank.grow(4 + i * 5), Color(0.2, 0.75, 1.0, 0.05))
+		bg_node.draw_rect(tank, Color(0.06, 0.38, 0.58))
+		bg_node.draw_rect(Rect2(262, -14, 96, 8), Color(0.78, 0.66, 0.4))
+		bg_node.draw_rect(tank, INK, false, 3.0)
+		bg_node.draw_line(Vector2(270, -50), Vector2(280, -20), Color(1, 1, 1, 0.3), 2.5)
+	if owned_decor["chandelier"]:
+		var at = Vector2(8, -262)
+		bg_node.draw_line(Vector2(75, -306), Vector2(8, -306), Color(0.2, 0.22, 0.27), 5.0)
+		bg_node.draw_line(Vector2(8, -306), at, gold, 2.5)
+		bg_node.draw_circle(at + Vector2(0, 10), 58, Color(1.0, 0.9, 0.6, 0.09))
+		bg_node.draw_arc(at, 40, 0, PI, 20, gold, 3.5)
+		bg_node.draw_line(at - Vector2(40, 0), at + Vector2(40, 0), gold, 3.0)
+		for i in range(5):
+			var p = at + Vector2(-40 + i * 20, 0)
+			bg_node.draw_line(p, p - Vector2(0, 10), Color(0.95, 0.93, 0.85), 4.0)
+			bg_node.draw_circle(p - Vector2(0, 14), 4.0, Color(1.0, 0.85, 0.4))
+			var drop = at + Vector2(-32 + i * 16, 22 + 17.0 * sin((i + 0.5) / 5.0 * PI))
+			bg_node.draw_colored_polygon(PackedVector2Array([drop, drop + Vector2(4, 7), drop + Vector2(0, 14), drop + Vector2(-4, 7)]), Color(0.8, 0.95, 1.0, 0.85))
+
+func draw_car(gold: Color):
+	var o = Vector2(395, -2)
+	var body = [Color(0.43, 0.25, 0.16), Color(0.12, 0.13, 0.17), Color(0.12, 0.13, 0.17), Color(0.62, 0.07, 0.12), Color(0.1, 0.16, 0.3), gold][clampi(car_level, 0, 5)]
+	ellipse(o + Vector2(142, 6), Vector2(158, 11), Color(0, 0, 0, 0.5))
+	if car_level >= 4:
+		for i in range(4): ellipse(o + Vector2(142, 6), Vector2(140 + i * 12, 7 + i * 4), Color(0.2, 0.9, 1.0, 0.13))
+	if car_level >= 3:
+		bg_node.draw_line(o + Vector2(20, -52), o + Vector2(16, -70), INK, 5.0)
+		Gun.part(bg_node, o.x - 6, o.y - 75, 46, 6, INK if car_level < 5 else gold.darkened(0.2))
+	var hull = PackedVector2Array([Vector2(0, -14), Vector2(1, -44), Vector2(12, -52), Vector2(62, -56), Vector2(100, -86), Vector2(172, -86), Vector2(212, -56), Vector2(266, -46), Vector2(284, -34), Vector2(286, -14)])
+	for i in range(hull.size()): hull[i] += o
+	Gun.shape(bg_node, hull, body)
+	bg_node.draw_polyline(hull + PackedVector2Array([hull[0]]), INK, 2.6)
+	var glass = Color(0.09, 0.13, 0.19) if car_level >= 3 else Color(0.35, 0.47, 0.55)
+	for win in [[Vector2(74, -57), Vector2(103, -81), Vector2(134, -81), Vector2(134, -57)], [Vector2(140, -57), Vector2(140, -81), Vector2(169, -81), Vector2(199, -57)]]:
+		var pts = PackedVector2Array(win)
+		for i in range(4): pts[i] += o
+		Gun.shape(bg_node, pts, glass)
+		bg_node.draw_line(pts[0] + Vector2(16, -3), pts[1] + Vector2(12, 3), Color(1, 1, 1, 0.25), 3.0)
+	bg_node.draw_line(o + Vector2(14, -48), o + Vector2(262, -44), body.lightened(0.35), 2.2)
+	bg_node.draw_line(o + Vector2(3, -22), o + Vector2(284, -22), body.darkened(0.35), 3.0)
+	for x in [72, 137, 203]: bg_node.draw_line(o + Vector2(x, -55), o + Vector2(x, -18), body.darkened(0.45), 1.6)
+	for x in [118, 180]: Gun.part(bg_node, o.x + x, o.y - 45, 12, 2.6, Color(0.7, 0.73, 0.8))
+	Gun.part(bg_node, o.x + 204, o.y - 63, 9, 7, body.darkened(0.2))
+	bg_node.draw_rect(Rect2(o + Vector2(1, -42), Vector2(8, 11)), Color(1.0, 0.16, 0.14))
+	var beam = Color(0.75, 0.93, 1.0) if car_level >= 4 else Color(1.0, 0.88, 0.6)
+	if car_level > 0:
+		bg_node.draw_colored_polygon(PackedVector2Array([o + Vector2(284, -38), o + Vector2(284, -30), o + Vector2(440, 26), o + Vector2(440, -52)]), Color(beam, 0.1))
+	Gun.part(bg_node, o.x + 271, o.y - 39, 12, 8, beam if car_level > 0 else Color(0.5, 0.48, 0.42))
+	Gun.part(bg_node, o.x + 246, o.y - 17, 42, 6, Color(0.17, 0.18, 0.22))
+	if car_level == 0: # іржа й латки
+		for r in [[36, -36, 13], [92, -30, 9], [156, -28, 14], [232, -40, 11]]: ellipse(o + Vector2(r[0], r[1]), Vector2(r[2], r[2] * 0.55), Color(0.6, 0.31, 0.12))
+		bg_node.draw_line(o + Vector2(148, -78), o + Vector2(162, -62), Color(0.9, 0.95, 1.0, 0.7), 1.4)
+	elif car_level >= 3:
+		for y in [-37, -31]: bg_node.draw_line(o + Vector2(10, y), o + Vector2(266, y + 2), Color(0.95, 0.95, 0.97) if car_level < 5 else INK, 2.4)
+	var rim = Color(0.36, 0.36, 0.4) if car_level < 2 else (gold if car_level == 5 else Color(0.8, 0.84, 0.92))
+	for x in [58, 228]:
+		var c = o + Vector2(x, -14)
+		bg_node.draw_circle(c, 25, INK)
+		bg_node.draw_circle(c, 21, Color(0.13, 0.13, 0.15))
+		bg_node.draw_circle(c, 14, rim.darkened(0.5))
+		for i in range(5): bg_node.draw_line(c, c + Vector2.from_angle(i * TAU / 5.0 + 0.3) * 13.5, rim, 4.0)
+		bg_node.draw_arc(c, 14, 0, TAU, 24, rim, 2.4)
+		bg_node.draw_circle(c, 3.6, rim.lightened(0.3))
+
 func _on_preview_draw():
 	var look = Hero.make_look({
 		"skin_idx": skin_idx, "hair_idx": hair_idx, "pants_idx": pants_idx, "hoodie_idx": hoodie_idx,
 		"hat_idx": hat_idx, "glasses_idx": glasses_idx, "chain_idx": chain_idx, "mustache_idx": mustache_idx,
 		"upgrades_lvl": upgrades_lvl
 	})
-	Hero.body(preview_node, look, look["body"], 0.0, 0.0, 1.0)
-	for side in [-1.0, 1.0]:
-		Hero.capsule(preview_node, Vector2(side * 14, -5), Vector2(side * 17, 7), 3.5, look["body"])
-		Hero.capsule(preview_node, Vector2(side * 17, 9), Vector2(side * 17, 10), 2.8, look["skin"])
+	var y = sin(clock * 2.2) * 0.45 # дихає
+	Hero.body(preview_node, look, look["body"], 0.0, y, 1.0)
+	var sleeve = look["body"] if look["bare"] else look["body"].lightened(0.07)
+	if dive_timer > 0 or current_tab == "locker":
+		for side in [-1.0, 1.0]:
+			var hand = Vector2(side * 17, 9 + y) if dive_timer <= 0 else Vector2(side * 22, -20)
+			Hero.capsule(preview_node, Vector2(side * 13, -6 + y), hand - Vector2(0, 2), 3.2, sleeve)
+			Gun.fist(preview_node, hand, look["skin"])
+		return
+	# Тримає вибрану зброю
+	preview_node.draw_set_transform(Vector2(-4, y + 1), 0.22, Vector2(0.92, 0.92))
+	Gun.weapon(preview_node, selected_gun)
+	Gun.hands(preview_node, selected_gun, sleeve, look["skin"])
+	preview_node.draw_set_transform(Vector2.ZERO)
+
+# --- Інтерфейс ---
+func say(v: CanvasItem, pos: Vector2, txt: String, px: int, col: Color, width: float, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT):
+	var f = ThemeDB.fallback_font
+	while px > 9 and f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > width: px -= 1
+	v.draw_string(f, pos, txt, align, width, px, col)
+
+func _on_ui_draw():
+	var dark = Color(0.02, 0.022, 0.04, 0.9)
+	var none = Color(0.02, 0.022, 0.04, 0.0)
+	# Затемнення ліворуч і знизу, щоб текст читався поверх міста
+	ui_node.draw_rect(Rect2(-900, -900, 1100, 2500), dark)
+	ui_node.draw_polygon(PackedVector2Array([Vector2(200, -900), Vector2(400, -900), Vector2(400, 1600), Vector2(200, 1600)]), PackedColorArray([dark, none, none, dark]))
+	ui_node.draw_polygon(PackedVector2Array([Vector2(-900, 470), Vector2(2100, 470), Vector2(2100, 648), Vector2(-900, 648)]), PackedColorArray([none, none, dark, dark]))
+	ui_node.draw_rect(Rect2(-900, 648, 3000, 900), dark)
+	ui_node.draw_rect(Rect2(34, 122, 226, 2), Color(RED, 0.9))
+	ui_node.draw_rect(Rect2(34, 122, 60, 4), AMBER)
+	# Гроші
+	ui_node.draw_colored_polygon(PackedVector2Array([Vector2(930, 22), Vector2(1124, 22), Vector2(1124, 68), Vector2(918, 68)]), Color(0.04, 0.06, 0.06, 0.88))
+	ui_node.draw_line(Vector2(918, 68), Vector2(1124, 68), CASH, 2.0)
+	Gun.part(ui_node, 936, 37, 26, 16, Color(0.16, 0.55, 0.28))
+	ui_node.draw_circle(Vector2(949, 45), 4.5, Color(0.8, 0.95, 0.7))
+	# Рівні: пройдені, поточний, закриті
+	var g = get_node_or_null("/root/Global")
+	if g:
+		for i in range(15):
+			var pip = Rect2(PANEL_X + i * 27.4, 554, 23, 6)
+			ui_node.draw_rect(pip, AMBER if i + 1 == g.current_level else (Color(0.62, 0.65, 0.73) if i < g.max_level else Color(0.2, 0.21, 0.27)))
+	if current_tab == "lobby": return
+	var r = panel_rect()
+	ui_node.draw_rect(r, Color(0.035, 0.037, 0.06, 0.93))
+	ui_node.draw_rect(Rect2(r.position, Vector2(r.size.x, 34)), Color(0.12, 0.05, 0.075, 0.95))
+	ui_node.draw_rect(Rect2(r.position, Vector2(5, 34)), RED)
+	say(ui_node, r.position + Vector2(18, 24), Loc.t("tab_" + current_tab), 17, Color(1.0, 0.94, 0.86), r.size.x - 40)
+
+func panel_rect() -> Rect2:
+	return Rect2(616, PANEL_Y, 508, 402) if current_tab == "settings" else Rect2(PANEL_X, PANEL_Y, 408, 402)
 
 func switch_tab(tab_name: String):
 	update_endings_label()
 	current_tab = tab_name
 	for child in tab_container.get_children():
 		child.queue_free()
-		
 	money_lbl.text = "$" + str(money)
-	title_lbl.text = Loc.t("title")
+	var title = Loc.t("title").replace("：", ":").split(":")
+	title_lbl.text = title[0].strip_edges()
+	name_lbl.text = title[1].strip_edges() if title.size() > 1 else ""
 	update_level_label()
 	play_btn.text = Loc.t("fight")
-	Loc.fit(play_btn, 255, 32)
+	Loc.fit(play_btn, 380, 30)
 	for t in tab_btns:
-		tab_btns[t].text = Loc.t("tab_" + t)
-		Loc.fit(tab_btns[t], 118, 14)
-
-	if tab_name == "lobby":
-		add_btn(Loc.t("bank_open" if money >= 2000 else "bank_closed"), 520, 545, 330, spawn_gold_splash)
-
-	elif tab_name == "locker":
-		var y = 150
-		add_btn(Loc.t("skin"), 30, y, 215, func(): skin_idx = (skin_idx + 1) % 3)
-		add_btn(Loc.t("beard"), 30, y + 40, 215, func(): mustache_idx = (mustache_idx + 1) % 3)
-		add_btn(Loc.t("hair"), 30, y + 80, 215, func(): hair_idx = (hair_idx + 1) % 4)
-		add_btn(Loc.t("pants"), 30, y + 120, 215, func(): pants_idx = (pants_idx + 1) % 4)
-		add_shop_btn(Loc.t("glasses%d" % glasses_idx), glasses_prices, owned_glasses, glasses_idx, 30, y + 165, 225, func(ni): glasses_idx = ni)
-		add_shop_btn(Loc.t("chain%d" % chain_idx), chain_prices, owned_chains, chain_idx, 30, y + 205, 225, func(ni): chain_idx = ni)
-		add_shop_btn(Loc.t("hoodie%d" % hoodie_idx), hoodie_prices, owned_hoodies, hoodie_idx, 265, y, 240, func(ni): hoodie_idx = ni)
-		add_shop_btn(Loc.t("hat%d" % hat_idx), hat_prices, owned_hats, hat_idx, 265, y + 40, 240, func(ni): hat_idx = ni)
-
-	elif tab_name == "weapons":
-		for i in range(weapon_shop.size()):
-			var w = weapon_shop[i]
-			var w_id = w.get(0); var w_name = Loc.t("w_" + w_id); var w_cost = w.get(1)
-			var is_own = owned_weapons.has(w_id)
-			var status = Loc.t("equipped") if selected_gun == w_id else (Loc.t("owned") if is_own else " - $" + str(w_cost))
-			add_btn(w_name + status, 30, 145 + i * 40, 350, func():
-				if is_own: selected_gun = w_id
-				elif money >= w_cost: money -= w_cost; owned_weapons[w_id] = true; selected_gun = w_id
-				switch_tab("weapons"))
-				
-	elif tab_name == "garage":
-		add_btn(Loc.t("car") + "%d/5 - %s" % [car_level, Loc.t("car%d" % car_level)], 30, 175, 380, func(): pass)
-		if car_level < 5:
-			var next_cost = car_prices[car_level + 1]
-			add_btn(Loc.t("car_up") + str(next_cost), 30, 225, 380, func():
-				if money >= next_cost:
-					money -= next_cost; car_level += 1; spawn_gold_splash(); switch_tab("garage"))
+		var b = tab_btns[t]
+		b.text = Loc.t("tab_" + t)
+		Loc.fit(b, 200, 16)
+		if t == tab_name:
+			b.add_theme_stylebox_override("normal", slab(Color(0.62, 0.08, 0.14, 0.96), AMBER))
+			b.add_theme_color_override("font_color", Color.WHITE)
 		else:
-			add_btn(Loc.t("car_max"), 30, 225, 380, func(): pass)
-			
-	elif tab_name == "decor":
-		for i in range(decor_list.size()):
-			var d = decor_list[i]
-			var d_id = d.get(0); var d_name = Loc.t("d_" + d_id); var d_cost = d.get(1)
-			var status = Loc.t("installed") if owned_decor[d_id] else " - $" + str(d_cost)
-			add_btn(d_name + status, 30, 155 + i * 44, 360, func():
-				if not owned_decor[d_id] and money >= d_cost:
-					money -= d_cost; owned_decor[d_id] = true; spawn_gold_splash()
-				switch_tab("decor"))
-				
-	elif tab_name == "upgrades":
-		var up_list = [
-			["speed", 5, 300], ["reload", 5, 300], ["fire_rate", 5, 450], ["melee_dmg", 5, 380],
-			["max_ammo", 5, 400], ["looting", 5, 550], ["stamina", 5, 350], ["crit", 5, 650],
-			["armor", 1, 800], ["reflex", 1, 1100], ["magnet", 1, 900], ["vampire", 1, 1500]
-		]
-		for i in range(up_list.size()):
-			var u = up_list[i]
-			var key = u.get(0); var title = Loc.t("u_" + key); var max_l = u.get(1); var cost = u.get(2)
-			var cur = upgrades_lvl[key]
-			cost = cost * max(cur, 1)
-			var col_x = 30 if i < 6 else 275
-			var row_y = 155 + (i % 6) * 40
-			var txt = title + " (" + str(cur) + "/" + str(max_l) + ")" + (Loc.t("max") if cur >= max_l else " - $" + str(cost))
-			add_btn(txt, col_x, row_y, 235, func():
-				if upgrades_lvl[key] < max_l and money >= cost:
-					money -= cost; upgrades_lvl[key] += 1; switch_tab("upgrades"))
-					
-	elif tab_name == "settings":
-		var panel = SettingsPanel.new()
-		panel.position = Vector2(28, 132)
-		panel.lang_changed.connect(func(): switch_tab("settings"))
-		tab_container.add_child(panel)
-		# У браузері quit() лише зупиняє гру
-		if not OS.has_feature("web"):
-			add_btn(Loc.t("quit"), 28, 400, 240, func(): get_tree().quit())
-		add_reset_btn()
+			b.remove_theme_stylebox_override("normal")
+			b.remove_theme_color_override("font_color")
+	if quit_btn:
+		quit_btn.text = Loc.t("quit")
+		Loc.fit(quit_btn, 200, 14)
 
-func add_shop_btn(label_txt: String, prices: Dictionary, owned: Dictionary, cur_idx: int, x: float, y: float, w: float, setter: Callable):
-	var next_idx = (cur_idx + 1) % prices.size()
-	var next_price = prices[next_idx]
-	var status = Loc.t("buy") + str(next_price) + ")" if not owned.has(next_idx) else Loc.t("wear")
-	add_btn(label_txt + status, x, y, w, func():
-		if owned.has(next_idx): setter.call(next_idx)
-		elif money >= next_price: money -= next_price; owned[next_idx] = true; setter.call(next_idx)
-		switch_tab("locker"))
+	var x = PANEL_X + 12
+	var y = PANEL_Y + 46
+	match tab_name:
+		"lobby":
+			add_btn(Loc.t("bank_open" if money >= 2000 else "bank_closed"), 300, 588, 390, spawn_gold_splash)
+		"locker":
+			add_look_card(0, "skin", skin_colors[skin_idx], func(): skin_idx = (skin_idx + 1) % 3)
+			add_look_card(1, "hair", hair_colors[hair_idx], func(): hair_idx = (hair_idx + 1) % 4)
+			add_look_card(2, "pants", pants_colors[pants_idx], func(): pants_idx = (pants_idx + 1) % 4)
+			add_look_card(3, "beard", Color.TRANSPARENT, func(): mustache_idx = (mustache_idx + 1) % 3)
+			add_shop_card(0, "hoodie", hoodie_prices, owned_hoodies, hoodie_idx, func(ni): hoodie_idx = ni)
+			add_shop_card(1, "hat", hat_prices, owned_hats, hat_idx, func(ni): hat_idx = ni)
+			add_shop_card(2, "glasses", glasses_prices, owned_glasses, glasses_idx, func(ni): glasses_idx = ni)
+			add_shop_card(3, "chain", chain_prices, owned_chains, chain_idx, func(ni): chain_idx = ni)
+		"weapons":
+			for i in range(weapon_shop.size()):
+				var id = weapon_shop[i][0]
+				var cost = weapon_shop[i][1]
+				var own = owned_weapons.has(id)
+				var held = selected_gun == id
+				add_card(Rect2(x + (i % 2) * 195, y + int(i / 2.0) * 87, 189, 81), func():
+					if own: selected_gun = id
+					elif money >= cost: money -= cost; owned_weapons[id] = true; selected_gun = id
+					else: deny()
+					, held, func(c):
+						var k = 1.45 if id in ["ak47", "shotgun", "bat"] else 1.7
+						c.draw_set_transform(Vector2(96, 33) - Gun.CENTER[id] * k, 0.0, Vector2(k, k))
+						Gun.weapon(c, id)
+						c.draw_set_transform(Vector2.ZERO)
+						if not own: c.draw_rect(Rect2(4, 1, 184, 58), Color(0.05, 0.05, 0.08, 0.4))
+						say(c, Vector2(12, 73), Loc.t("w_" + id), 13, Color.WHITE, 92)
+						var state = Loc.t("equipped") if held else (Loc.t("owned") if own else "$%d" % cost)
+						say(c, Vector2(104, 73), state.strip_edges(), 12, AMBER if held else (ICE if own else price_color(cost)), 78, HORIZONTAL_ALIGNMENT_RIGHT))
+		"garage":
+			add_info(Rect2(x, y, 384, 92), func(c):
+				say(c, Vector2(16, 28), Loc.t("car") + "%d/5" % car_level, 14, ICE, 350)
+				say(c, Vector2(16, 54), Loc.t("car%d" % car_level), 19, Color.WHITE, 352)
+				draw_pips(c, Vector2(16, 70), car_level, 5, 352.0))
+			var next = car_level + 1
+			if car_level < 5:
+				add_card(Rect2(x, y + 104, 384, 70), func():
+					if money >= car_prices[next]: money -= car_prices[next]; car_level = next; spawn_gold_splash()
+					else: deny()
+					, false, func(c):
+						say(c, Vector2(16, 29), Loc.t("car%d" % next), 15, Color.WHITE, 350)
+						say(c, Vector2(16, 54), Loc.t("car_up") + str(car_prices[next]), 15, price_color(car_prices[next]), 350))
+			else:
+				add_info(Rect2(x, y + 104, 384, 56), func(c): say(c, Vector2(16, 35), Loc.t("car_max"), 16, AMBER, 352))
+		"decor":
+			for i in range(decor_list.size()):
+				var id = decor_list[i][0]
+				var cost = decor_list[i][1]
+				var own = owned_decor[id]
+				add_card(Rect2(x, y + i * 69, 384, 63), func():
+					if own: return
+					if money >= cost: money -= cost; owned_decor[id] = true; spawn_gold_splash()
+					else: deny()
+					, own, func(c):
+						say(c, Vector2(16, 27), Loc.t("d_" + id), 15, Color.WHITE, 350)
+						say(c, Vector2(16, 50), Loc.t("installed").strip_edges() if own else "$%d" % cost, 14, ICE if own else price_color(cost), 350))
+		"upgrades":
+			var list = [
+				["speed", 5, 300], ["reload", 5, 300], ["fire_rate", 5, 450], ["melee_dmg", 5, 380],
+				["max_ammo", 5, 400], ["looting", 5, 550], ["stamina", 5, 350], ["crit", 5, 650],
+				["armor", 1, 800], ["reflex", 1, 1100], ["magnet", 1, 900], ["vampire", 1, 1500]
+			]
+			for i in range(list.size()):
+				var key = list[i][0]
+				var top = list[i][1]
+				var cur = upgrades_lvl[key]
+				var cost = list[i][2] * maxi(cur, 1)
+				var full = cur >= top
+				add_card(Rect2(x + (i % 2) * 195, y + int(i / 2.0) * 58, 189, 53), func():
+					if full: return
+					if money >= cost: money -= cost; upgrades_lvl[key] += 1
+					else: deny()
+					, full, func(c):
+						say(c, Vector2(12, 21), Loc.t("u_" + key), 13, Color.WHITE, 168)
+						draw_pips(c, Vector2(12, 33), cur, top, 88.0)
+						say(c, Vector2(106, 43), Loc.t("max").strip_edges() if full else "$%d" % cost, 13, AMBER if full else price_color(cost), 74, HORIZONTAL_ALIGNMENT_RIGHT))
+		"settings":
+			var panel = SettingsPanel.new()
+			panel.position = Vector2(628, PANEL_Y + 46)
+			panel.lang_changed.connect(func(): switch_tab("settings"))
+			tab_container.add_child(panel)
+			add_reset_btn()
 
-func add_btn(txt: String, x: float, y: float, w: float, cb: Callable):
+func price_color(cost: int) -> Color:
+	return CASH if money >= cost else Color(1.0, 0.45, 0.42)
+
+# Не вистачає грошей: сума блимає червоним
+func deny():
+	get_tree().call_group("sfx", "play", "empty")
+	money_lbl.modulate = Color(1.0, 0.3, 0.3)
+	create_tween().tween_property(money_lbl, "modulate", Color.WHITE, 0.6)
+
+func draw_pips(c: CanvasItem, at: Vector2, cur: int, top: int, width: float):
+	var w = width / top
+	for i in range(top): c.draw_rect(Rect2(at.x + i * w, at.y, w - 4.0, 8), AMBER if i < cur else Color(0.23, 0.24, 0.31))
+
+# Картка-кнопка. Вміст малює painter, після натискання вкладка оновлюється
+func add_card(r: Rect2, cb: Callable, active: bool, painter: Callable) -> Button:
+	var b = Button.new()
+	b.position = r.position
+	b.size = r.size
+	if active: b.add_theme_stylebox_override("normal", slab(Color(0.2, 0.14, 0.08, 0.96), AMBER))
+	b.draw.connect(func(): painter.call(b))
+	wire_sound(b)
+	b.pressed.connect(func():
+		cb.call()
+		save_menu()
+		switch_tab(current_tab))
+	tab_container.add_child(b)
+	return b
+
+func add_info(r: Rect2, painter: Callable):
+	var p = Panel.new()
+	p.position = r.position
+	p.size = r.size
+	p.add_theme_stylebox_override("panel", slab(Color(0.075, 0.08, 0.12, 0.95), ICE))
+	p.draw.connect(func(): painter.call(p))
+	tab_container.add_child(p)
+
+func add_look_card(i: int, key: String, col: Color, cb: Callable):
+	add_card(Rect2(PANEL_X + 12 + (i % 2) * 195, PANEL_Y + 46 + int(i / 2.0) * 50, 189, 45), cb, false, func(c):
+		say(c, Vector2(12, 28), Loc.t(key), 12, Color.WHITE, 138)
+		if col.a > 0.0:
+			c.draw_circle(Vector2(170, 22), 10, INK)
+			c.draw_circle(Vector2(170, 22), 8, col)
+		else: say(c, Vector2(156, 28), "%d/3" % (mustache_idx + 1), 13, ICE, 28))
+
+func add_shop_card(i: int, kind: String, prices: Dictionary, owned: Dictionary, cur: int, setter: Callable):
+	var next = (cur + 1) % prices.size()
+	var cost = prices[next]
+	var own = owned.has(next)
+	add_card(Rect2(PANEL_X + 12, PANEL_Y + 150 + i * 62, 384, 57), func():
+		if own: setter.call(next)
+		elif money >= cost: money -= cost; owned[next] = true; setter.call(next)
+		else: deny()
+		, false, func(c):
+			say(c, Vector2(16, 23), Loc.t("%s%d" % [kind, cur]), 15, Color.WHITE, 352)
+			say(c, Vector2(16, 45), Loc.t("%s%d" % [kind, next]) + (Loc.t("wear") if own else Loc.t("buy") + str(cost) + ")"), 13, ICE if own else price_color(cost), 352))
+
+func add_btn(txt: String, x: float, y: float, w: float, cb: Callable, save: bool = true) -> Button:
 	var b = Button.new()
 	b.text = txt
 	b.clip_text = true # до position, інакше кнопка запам'ятає стару ширину
-	Loc.fit(b, w, 13)
+	Loc.fit(b, w - 16, 14)
 	b.position = Vector2(x, y)
 	b.size = Vector2(w, 34)
 	b.pressed.connect(cb)
-	b.pressed.connect(save_menu)
+	if save: b.pressed.connect(save_menu)
+	wire_sound(b)
 	tab_container.add_child(b)
+	return b
