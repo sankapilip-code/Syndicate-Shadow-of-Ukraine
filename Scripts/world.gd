@@ -26,6 +26,7 @@ const HUD_SCRIPT = preload("res://Scripts/hud.gd")
 const SFX_SCRIPT = preload("res://Scripts/sfx.gd")
 const FX_SCRIPT = preload("res://Scripts/fx.gd")
 const PAUSE_SCRIPT = preload("res://Scripts/pause.gd")
+const ENDING_SCRIPT = preload("res://Scripts/ending.gd")
 var hud: Control = null
 
 const NAV_CELL = 24.0
@@ -514,7 +515,7 @@ func _process(delta):
 		return
 	if start_grace_timer > 0.0:
 		start_grace_timer -= delta
-	if max_companion and has_node("Player") and $Player.visible:
+	if max_companion and has_node("Player") and $Player.visible and not finale_triggered:
 		var target_follow = $Player.global_position - Vector2.from_angle($Player.rotation) * 52.0
 		max_pos = max_pos.lerp(target_follow, delta * 5.5)
 		max_companion.global_position = max_pos
@@ -578,18 +579,21 @@ func get_level_story(lvl: int) -> String:
 		13: return "Вночі бандити приходили за Максом, але він встиг сховатися. Тепер Макс іде за спиною у Давіда!"
 		_: return "ЗВЯГЕЛЬ. РАЙОН #" + str(lvl) + " ЗАЧИЩЕНО.\nДавід продовжує помсту за свою сім'ю..."
 
-func trigger_boss_finale(_boss_node = null):
-	if finale_triggered: return
+func trigger_boss_finale(boss_node):
+	if finale_triggered or is_dead or level_finished: return
 	finale_triggered = true
+	level_finished = true
 	get_tree().paused = true
-	var g = get_node_or_null("/root/Global")
-	var with_max = g.max_saved_with_us if g else false
-	if with_max: show_story_msg("ХОРОША КІНЦІВКА!\nГлава схопив Давіда за горло (1 HP), але Макс підкрався зі спини і вбив Главу ножем! Ви вижили разом.")
-	else: show_story_msg("СУМНА КІНЦІВКА...\nГлава схопив Давіда за горло. Давід встиг вдарити його ножем і вбити, але Глава встиг задушити Давіда...")
-	await get_tree().create_timer(4.5, true).timeout
-	get_tree().paused = false
-	if with_max: trigger_level_win()
-	else: trigger_death()
+	story_panel.visible = false
+	update_hud_text()
+	var g = get_node("/root/Global")
+	var with_max = max_companion != null
+	# Обидві кінцівки зараховуються як проходження гри
+	$Player.save_loadout_to_global()
+	g.add_ending("good" if with_max else "sad")
+	var ending = ENDING_SCRIPT.new()
+	add_child(ending)
+	ending.play(self, boss_node, with_max)
 
 func trigger_level_win():
 	if level_finished: return
@@ -771,7 +775,7 @@ func style_hud():
 
 func update_hud_text():
 	if not hud: return
-	hud.visible = not is_dead and not level_finished
+	hud.visible = not is_dead and not level_finished and not finale_triggered
 	hud.queue_redraw()
 
 func make_neon_button(txt: String, col: Color) -> Button:

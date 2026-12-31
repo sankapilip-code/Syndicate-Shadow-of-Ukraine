@@ -190,6 +190,7 @@ func _ready():
 	level_lbl.add_theme_color_override("font_outline_color", Color.BLACK)
 	add_child(level_lbl)
 	update_level_label()
+	add_endings_label()
 	for step in [-1, 1]:
 		var arrow = Button.new()
 		arrow.text = "◄" if step < 0 else "►"
@@ -203,6 +204,21 @@ func update_level_label():
 	var g = get_node_or_null("/root/Global")
 	var lvl = g.current_level if g else 1
 	level_lbl.text = "РІВЕНЬ %d/15: %s" % [lvl, Levels.info(lvl)["name"]]
+
+# Після першого проходження показує, скільки кінцівок відкрито
+func add_endings_label():
+	var g = get_node_or_null("/root/Global")
+	if not g or g.endings.is_empty(): return
+	var l = Label.new()
+	l.text = "ГРУ ПРОЙДЕНО! КІНЦІВКИ %d/2" % g.endings.size()
+	l.position = Vector2(815, 480)
+	l.size = Vector2(300, 26)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	l.add_theme_font_size_override("font_size", 16)
+	l.add_theme_constant_override("outline_size", 5)
+	l.add_theme_color_override("font_outline_color", Color.BLACK)
+	l.add_theme_color_override("font_color", Color(1.0, 0.8, 0.3))
+	add_child(l)
 
 # Вибір серед уже відкритих рівнів
 func change_level(step: int):

@@ -7,6 +7,7 @@ var max_level: int = 1
 var money: int = 0
 var has_armor: bool = false
 var max_saved_with_us: bool = false
+var endings: Array = [] # відкриті кінцівки: "good", "sad"
 
 var hoodie_color: Color = Color(0.11, 0.11, 0.14)
 var owned_weapons: Array = ["pistol"]
@@ -23,6 +24,7 @@ func save_game():
 		"money": money,
 		"has_armor": has_armor,
 		"max_saved_with_us": max_saved_with_us,
+		"endings": endings,
 		"hoodie_r": hoodie_color.r,
 		"hoodie_g": hoodie_color.g,
 		"hoodie_b": hoodie_color.b,
@@ -51,6 +53,9 @@ func load_game():
 	money = max(0, int(data.get("money", 0)))
 	has_armor = bool(data.get("has_armor", false))
 	max_saved_with_us = bool(data.get("max_saved_with_us", false))
+	var saved_endings = data.get("endings", [])
+	if typeof(saved_endings) == TYPE_ARRAY:
+		endings = saved_endings
 	hoodie_color = Color(
 		float(data.get("hoodie_r", 0.11)),
 		float(data.get("hoodie_g", 0.11)),
@@ -66,12 +71,17 @@ func load_game():
 	if typeof(saved_menu) == TYPE_DICTIONARY:
 		menu_data = saved_menu
 
+func add_ending(id: String):
+	if not endings.has(id): endings.append(id)
+	save_game()
+
 func reset_progress():
 	current_level = 1
 	max_level = 1
 	money = 0
 	has_armor = false
 	max_saved_with_us = false
+	endings = []
 	hoodie_color = Color(0.11, 0.11, 0.14)
 	owned_weapons = ["pistol"]
 	equipped_weapon = "pistol"
