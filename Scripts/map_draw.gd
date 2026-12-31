@@ -92,10 +92,38 @@ func draw_yard():
 		var top = i % 2 == 0
 		var p = Vector2(rng.randf_range(h.position.x, h.end.x), h.position.y - rng.randf_range(60, 170) if top else h.end.y + rng.randf_range(60, 170))
 		draw_bush(p)
+	draw_edges()
 	draw_car(Vector2(-1010, 392), Color(0.55, 0.13, 0.13))
 	draw_car(Vector2(-1290, 578), Color(0.16, 0.3, 0.5))
 	draw_trash(Vector2(h.position.x - 30, h.end.y + 40))
 	for t in world.trees: draw_tree(t)
+
+# Край карти: бетонні блоки, а на дорозі смугасті загорожі
+func draw_edges():
+	var a: Rect2 = world.arena
+	draw_rect(Rect2(-2400, -1900, a.position.x + 2400, 3800), Color(0, 0, 0, 0.45))
+	draw_rect(Rect2(a.end.x, -1900, 2400, 3800), Color(0, 0, 0, 0.45))
+	draw_rect(Rect2(a.position.x, -1900, a.size.x, a.position.y + 1900), Color(0, 0, 0, 0.45))
+	draw_rect(Rect2(a.position.x, a.end.y, a.size.x, 1900), Color(0, 0, 0, 0.45))
+	var n = ceili(a.size.x / 92.0)
+	for i in range(n):
+		for y in [a.position.y - 24, a.end.y]: draw_block(Rect2(a.position.x + i * a.size.x / n, y, a.size.x / n - 4, 24), false)
+	n = ceili(a.size.y / 86.0)
+	for i in range(n):
+		var y = a.position.y + i * a.size.y / n
+		var on_road = y + 80 > 434 and y < 536
+		draw_block(Rect2(a.position.x - 24, y, 24, a.size.y / n - 4), on_road)
+		draw_block(Rect2(a.end.x, y, 24, a.size.y / n - 4), false)
+
+func draw_block(r: Rect2, striped: bool):
+	var grey = Color(0.55, 0.55, 0.54).darkened(rng.randf() * 0.18)
+	draw_rect(Rect2(r.position + Vector2(5, 7), r.size), Color(0, 0, 0, 0.35))
+	draw_rect(r, Color(0.92, 0.9, 0.86) if striped else grey)
+	if striped:
+		for k in range(0, int(r.size.y), 22): draw_rect(Rect2(r.position.x, r.position.y + k, r.size.x, minf(11, r.size.y - k)), Color(0.85, 0.14, 0.12))
+	draw_rect(Rect2(r.position + Vector2(3, 3), Vector2(r.size.x - 6, 4) if r.size.x > r.size.y else Vector2(4, r.size.y - 6)), Color(1, 1, 1, 0.25))
+	for i in range(5): draw_circle(r.position + Vector2(rng.randf_range(4, r.size.x - 4), rng.randf_range(4, r.size.y - 4)), rng.randf_range(0.8, 2.0), Color(0, 0, 0, 0.22))
+	draw_rect(r, INK, false, 2.0)
 
 func draw_bush(p: Vector2):
 	var col = Color(0.75, 0.82, 0.88) if is_snow() else Color(0.12, 0.32, 0.14)

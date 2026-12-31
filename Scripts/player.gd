@@ -49,7 +49,8 @@ var swing_timer = 0.0
 var recoil_offset = 0.0
 var hero_visual: Node2D = null
 var shield_timer = 3.0 # захист на старті рівня
-var temp_weapons: Array = [] # підібрана зброя тільки на один рівень
+var temp_weapons: Array = [] # підібрана на рівні зброя: стає своєю після перемоги
+var best_streak = 0
 var step_timer = 0.0
 var empty_click = 0.0
 
@@ -115,6 +116,7 @@ func on_enemy_killed():
 	var g = get_node_or_null("/root/Global")
 	streak = streak + 1 if streak_timer > 0.0 else 1
 	streak_timer = STREAK_TIME
+	best_streak = maxi(best_streak, streak)
 	Quests.add(g, "kill")
 	if streak == 3: Quests.add(g, "streak")
 	if streak >= 2:
@@ -144,6 +146,13 @@ func save_loadout_to_global():
 	g.owned_weapons = owned_weapons.filter(func(w): return not temp_weapons.has(w))
 	if not temp_weapons.has(current_weapon): g.equipped_weapon = current_weapon
 	if g.has_method("save_game"): g.save_game()
+
+# Рівень пройдено: підібрана зброя лишається назавжди. Повертає, що додалося
+func keep_found_weapons() -> Array:
+	var found = temp_weapons.duplicate()
+	temp_weapons.clear()
+	save_loadout_to_global()
+	return found
 
 func equip_weapon(w_name: String):
 	if not WEAPON_STATS.has(w_name): return

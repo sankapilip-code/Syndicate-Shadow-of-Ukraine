@@ -18,12 +18,14 @@ var trunk_used = false
 var car_id = "zhuk"
 var car_conf = {}
 
-var win_panel: PanelContainer
-var death_panel: PanelContainer
+const RESULT_SCRIPT = preload("res://Scripts/result_screen.gd")
+var result: Control = null # екран перемоги або смерті
+var start_money = 0
+var level_time = 0.0
+var arena = Rect2() # межі двору, далі вийти не можна
 var choice_panel: PanelContainer
 var story_panel: PanelContainer
-var win_stats_label: Label
-var death_stats_label: Label
+
 var story_label: Label
 const HUD_SCRIPT = preload("res://Scripts/hud.gd")
 const SFX_SCRIPT = preload("res://Scripts/sfx.gd")
@@ -78,6 +80,7 @@ func _ready():
 	theme_info = Levels.info(current_level)
 	if has_car: add_car_body()
 	build_detailed_house_level()
+	add_arena_edges()
 	var map = MAP_SCRIPT.new()
 	map.world = self
 	add_child(map)
@@ -88,6 +91,11 @@ func _ready():
 		if g:
 			if $Player.get("money") != null: $Player.money = g.money
 			if $Player.has_method("apply_saved_loadout"): $Player.apply_saved_loadout()
+		start_money = $Player.money
+		var cam = $Player.get_node_or_null("Camera2D")
+		if cam: # камера не показує порожнечу за краєм карти
+			cam.limit_left = int(arena.position.x) - 70; cam.limit_right = int(arena.end.x) + 70
+			cam.limit_top = int(arena.position.y) - 70; cam.limit_bottom = int(arena.end.y) + 70
 
 	if g and g.max_saved_with_us and current_level >= 13:
 		max_companion = MAX_SCRIPT.new()
@@ -104,8 +112,6 @@ func _ready():
 	add_child(FX_SCRIPT.new())
 	add_child(PAUSE_SCRIPT.new())
 	style_hud()
-	create_win_menu()
-	create_death_menu()
 	create_max_choice_menu()
 	create_story_popup()
 	show_story_msg(level_title())
@@ -118,8 +124,6 @@ func level_title() -> String:
 func relocalize():
 	for child in $CanvasLayer.get_children():
 		if child.name != "Label": child.queue_free()
-	create_win_menu()
-	create_death_menu()
 	create_max_choice_menu()
 	create_story_popup()
 	update_hud_text()
@@ -265,6 +269,17 @@ func add_wall(x: float, y: float, w: float, h: float):
 	col.shape = shape
 	body.add_child(col)
 	add_child(body)
+
+# Невидимі стіни по краю двору. Самі бетонні блоки малює map_draw.gd
+func add_arena_edges():
+	var h: Rect2 = rooms[0]["rect"]
+	for r in rooms: h = h.merge(r["rect"])
+	var tall = clampf(h.end.y + 260.0, 720.0, 860.0)
+	arena = Rect2(-1460, -tall, h.end.x + 320 + 1460, tall * 2.0)
+	for e in [Rect2(arena.position.x - 60, -tall - 60, 60, tall * 2.0 + 120), Rect2(arena.end.x, -tall - 60, 60, tall * 2.0 + 120),
+			Rect2(arena.position.x, -tall - 60, arena.size.x, 60), Rect2(arena.position.x, tall, arena.size.x, 60)]:
+		add_wall(e.position.x, e.position.y, e.size.x, e.size.y)
+		walls.pop_back() # на мінікарті їх не показуємо
 
 func add_door(hinge_x: float, hinge_y: float, length: float, vertical: bool):
 	var center = Vector2(hinge_x, hinge_y + length * 0.5) if vertical else Vector2(hinge_x + length * 0.5, hinge_y)
@@ -640,6 +655,7 @@ func get_player_hp() -> int:
 
 func _process(delta):
 	if get_tree().paused: return # раніше гранати й двері рухались навіть на паузі
+	if not level_finished and not is_dead: level_time += delta
 	update_frags(delta)
 	for d in doors:
 		d["angle"] = lerp_angle(d["angle"], d["target_angle"], delta * 12.0)
@@ -726,7 +742,7 @@ func trigger_boss_finale(boss_node):
 	var g = get_node("/root/Global")
 	var with_max = max_companion != null
 	# Обидві кінцівки зараховуються як проходження гри
-	$Player.save_loadout_to_global()
+	$Player.keep_found_weapons()
 	g.add_ending("good" if with_max else "sad")
 	var ending = ENDING_SCRIPT.new()
 	add_child(ending)
@@ -737,19 +753,33 @@ func trigger_level_win():
 	level_finished = true
 	get_tree().call_group("sfx", "play", "win")
 	var g = get_node_or_null("/root/Global")
+	var found = []
 	if g:
-		if has_node("Player"):
-			if $Player.get("money") != null: g.money = $Player.money
-			if $Player.has_method("save_loadout_to_global"): $Player.save_loadout_to_global()
+		if has_node("Player"): found = $Player.keep_found_weapons()
 		Quests.add(g, "level")
 		g.current_level = min(15, current_level + 1)
 		g.max_level = max(g.max_level, g.current_level)
 		if g.has_method("save_game"): g.save_game()
-	if win_stats_label:
-		win_stats_label.text = get_level_story(current_level) + "\n\n" + Loc.t("killed") % total_enemies
-	story_panel.visible = false
-	if win_panel: win_panel.visible = true
+	show_result(true, found)
 
+func show_result(win: bool, guns: Array):
+	story_panel.visible = false
+	result = RESULT_SCRIPT.new()
+	result.win = win
+	result.title = Loc.t("win" if win else "dead")
+	result.subtitle = level_title()
+	if win: result.story = get_level_story(current_level)
+	result.guns = guns
+	result.total = maxi(1, total_enemies)
+	result.killed = total_enemies if win else clampi(total_enemies - get_tree().get_nodes_in_group("enemies").size(), 0, total_enemies)
+	result.seconds = int(level_time)
+	if has_node("Player"):
+		result.hero_gun = $Player.current_weapon
+		result.earned = maxi(0, $Player.money - start_money)
+		result.streak = $Player.best_streak
+	$CanvasLayer.add_child(result)
+	update_hud_text()
+	get_tree().paused = true
 func trigger_death():
 	if is_dead: return
 	is_dead = true
@@ -758,12 +788,8 @@ func trigger_death():
 	if g and has_node("Player") and $Player.get("money") != null:
 		g.money = $Player.money
 		if g.has_method("save_game"): g.save_game()
-	if death_stats_label:
-		death_stats_label.text = level_title() + "\n" + Loc.t("left") % get_tree().get_nodes_in_group("enemies").size()
-	story_panel.visible = false
-	if death_panel:
-		death_panel.visible = true
-	get_tree().paused = true
+	show_result(false, $Player.temp_weapons.duplicate() if has_node("Player") else [])
+
 # Тут лише те, що рухається. Нерухому карту малює map_draw.gd
 func _draw():
 	var story_levels = [1, 3, 10]
@@ -799,7 +825,7 @@ func _draw():
 	for fb in flashbangs:
 		draw_grenade("flash", fb["pos"], maxf(0.0, fb["timer"] - 0.75) * 40.0, fb["spin"], fb["timer"] < 0.5 and fmod(fb["timer"], 0.16) < 0.08)
 	if flash_screen_alpha > 0.0:
-		draw_rect(Rect2(-1800, -1400, 5000, 2800), Color(1.0, 1.0, 1.0, flash_screen_alpha))
+		draw_rect(Rect2(eye - Vector2(2000, 1600), Vector2(4000, 3200)), Color(1.0, 1.0, 1.0, flash_screen_alpha))
 
 
 # Тінь на підлозі показує, на якій висоті летить граната
@@ -861,75 +887,6 @@ func make_neon_card(border_col: Color) -> PanelContainer:
 	panel.add_theme_stylebox_override("panel", sb)
 	return panel
 
-# Череп для вікна смерті
-func make_skull() -> Control:
-	var icon = Control.new()
-	icon.custom_minimum_size = Vector2(0, 92)
-	icon.draw.connect(func():
-		var c = Vector2(icon.size.x * 0.5, 42)
-		var bone = Color(0.93, 0.92, 0.86)
-		var dark = Color(0.08, 0.03, 0.07)
-		icon.draw_circle(c, 44, Color(1.0, 0.2, 0.35, 0.18))
-		icon.draw_circle(c + Vector2(0, -4), 30, bone)
-		icon.draw_rect(Rect2(c.x - 18, c.y + 14, 36, 22), bone)
-		icon.draw_circle(c + Vector2(-12, 0), 9, dark)
-		icon.draw_circle(c + Vector2(12, 0), 9, dark)
-		icon.draw_colored_polygon(PackedVector2Array([c + Vector2(0, 8), c + Vector2(-5, 17), c + Vector2(5, 17)]), dark)
-		for tx in [-9, 0, 9]:
-			icon.draw_line(c + Vector2(tx, 24), c + Vector2(tx, 36), dark, 3.0)
-	)
-	return icon
-
-func create_win_menu():
-	win_panel = make_neon_card(Color(0.2, 0.95, 0.45))
-	win_panel.visible = false
-	$CanvasLayer.add_child(win_panel)
-	var vbox = VBoxContainer.new(); vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	vbox.add_theme_constant_override("separation", 16); win_panel.add_child(vbox)
-	var t = Label.new(); t.text = Loc.t("win"); t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	t.add_theme_font_size_override("font_size", 28); t.add_theme_color_override("font_color", Color(0.2, 0.95, 0.45))
-	vbox.add_child(t)
-	win_stats_label = Label.new(); win_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	win_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD; win_stats_label.add_theme_font_size_override("font_size", 17)
-	vbox.add_child(win_stats_label)
-	var b1 = make_neon_button(Loc.t("lobby_btn"), Color(0.2, 0.95, 0.45))
-	b1.pressed.connect(func():
-		get_tree().paused = false
-		if ResourceLoader.exists("res://Scenes/menu.tscn"): get_tree().change_scene_to_file("res://Scenes/menu.tscn")
-		elif ResourceLoader.exists("res://Scenes/menu 1.tscn"): get_tree().change_scene_to_file("res://Scenes/menu 1.tscn")
-		else: get_tree().reload_current_scene()
-	)
-	vbox.add_child(b1)
-
-func create_death_menu():
-	death_panel = make_neon_card(Color(1.0, 0.2, 0.35))
-	death_panel.visible = false
-	var dim = ColorRect.new()
-	dim.color = Color(0.12, 0.0, 0.03, 0.72)
-	dim.visible = false
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	$CanvasLayer.add_child(dim)
-	$CanvasLayer.add_child(death_panel)
-	death_panel.visibility_changed.connect(func(): dim.visible = death_panel.visible)
-	var vbox = VBoxContainer.new(); vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	vbox.add_theme_constant_override("separation", 14); death_panel.add_child(vbox)
-	var t = Label.new(); t.text = Loc.t("dead"); t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	t.add_theme_font_size_override("font_size", 44); t.add_theme_color_override("font_color", Color(1.0, 0.25, 0.4))
-	t.add_theme_color_override("font_outline_color", Color(0.3, 0.0, 0.05)); t.add_theme_constant_override("outline_size", 10)
-	vbox.add_child(make_skull())
-	vbox.add_child(t)
-	death_stats_label = Label.new(); death_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	death_stats_label.add_theme_font_size_override("font_size", 17); vbox.add_child(death_stats_label)
-	var b_retry = make_neon_button(Loc.t("retry"), Color(1.0, 0.2, 0.35))
-	b_retry.pressed.connect(func(): get_tree().paused = false; get_tree().reload_current_scene())
-	vbox.add_child(b_retry)
-	var b_lobby = make_neon_button(Loc.t("lobby_btn"), Color(0.25, 0.85, 1.0))
-	b_lobby.pressed.connect(func():
-		get_tree().paused = false
-		if ResourceLoader.exists("res://Scenes/menu.tscn"): get_tree().change_scene_to_file("res://Scenes/menu.tscn")
-		elif ResourceLoader.exists("res://Scenes/menu 1.tscn"): get_tree().change_scene_to_file("res://Scenes/menu 1.tscn")
-	)
-	vbox.add_child(b_lobby)
 
 func create_max_choice_menu():
 	choice_panel = make_neon_card(Color(1.0, 0.8, 0.15))
