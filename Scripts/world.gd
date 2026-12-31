@@ -12,8 +12,12 @@ var finale_triggered = false
 var start_grace_timer = 0.5
 
 var is_arriving = true
-var bike_pos = Vector2(-745, 480)
-var bike_angle = 0.0
+var bike_pos = Vector2(-1080, 485)
+var bike_vel = Vector2.ZERO
+var bike_face = 1.0
+var bike_phase = 0.0
+var manual_bike = true
+const BIKE_SPEED = 430.0
 
 var win_panel: PanelContainer
 var death_panel: PanelContainer
@@ -27,6 +31,9 @@ const SFX_SCRIPT = preload("res://Scripts/sfx.gd")
 const FX_SCRIPT = preload("res://Scripts/fx.gd")
 const PAUSE_SCRIPT = preload("res://Scripts/pause.gd")
 const ENDING_SCRIPT = preload("res://Scripts/ending.gd")
+const MAX_SCRIPT = preload("res://Scripts/max_boy.gd")
+const MAP_SCRIPT = preload("res://Scripts/map_view.gd")
+const Loc = preload("res://Scripts/loc.gd")
 var hud: Control = null
 
 const NAV_CELL = 24.0
@@ -39,11 +46,13 @@ var rooms = []
 var furniture = []
 var doors = []
 var trees = []
-var grass_tufts = []
 var max_companion: Node2D = null
-var max_pos = Vector2(-390, 20)
+var crying_max: Node2D = null # Макс у туалеті на 5 рівні
+var story_id = 0
 
 var flashbangs = []
+var frags = [] # гранати ворогів
+const FRAG_RADIUS = 115.0
 var flash_screen_alpha = 0.0
 var flashbang_ammo = 2
 
@@ -62,6 +71,9 @@ func _ready():
 		current_level = g.current_level
 	theme_info = Levels.info(current_level)
 	build_detailed_house_level()
+	var map = MAP_SCRIPT.new()
+	map.world = self
+	add_child(map)
 	spawn_level_enemies()
 	spawn_map_pickups()
 	if has_node("Player"):
@@ -71,11 +83,17 @@ func _ready():
 		if g:
 			if $Player.get("money") != null: $Player.money = g.money
 			if $Player.has_method("apply_saved_loadout"): $Player.apply_saved_loadout()
+	if g: manual_bike = g.settings["bike"]
 	if g and g.max_saved_with_us and current_level >= 13:
-		max_companion = Node2D.new()
-		max_companion.z_index = 58
-		max_companion.draw.connect(_on_max_draw)
+		max_companion = MAX_SCRIPT.new()
+		max_companion.world = self
 		add_child(max_companion)
+	if current_level == 5:
+		crying_max = MAX_SCRIPT.new()
+		crying_max.world = self
+		crying_max.crying = true
+		crying_max.position = max_toilet_pos
+		add_child(crying_max)
 	add_child(SFX_SCRIPT.new())
 	add_child(FX_SCRIPT.new())
 	add_child(PAUSE_SCRIPT.new())
@@ -84,19 +102,38 @@ func _ready():
 	create_death_menu()
 	create_max_choice_menu()
 	create_story_popup()
-	show_story_msg("РІВЕНЬ %d/15: %s" % [current_level, theme_info["name"]])
+	show_story_msg(level_title())
+	get_tree().call_group("sfx", "play", "bell")
+
+func level_title() -> String:
+	return "%s %d/15: %s" % [Loc.t("level"), current_level, Loc.t("l%d" % current_level)]
+
+# Після зміни мови на паузі вікна треба створити заново
+func relocalize():
+	for child in $CanvasLayer.get_children():
+		if child.name != "Label": child.queue_free()
+	create_win_menu()
+	create_death_menu()
+	create_max_choice_menu()
+	create_story_popup()
+	update_hud_text()
+	for item in get_tree().get_nodes_in_group("loot"): item.update_label()
 
 func _unhandled_input(event):
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_R and is_dead:
+		if event.physical_keycode == KEY_R and is_dead:
 			get_tree().paused = false
 			get_tree().reload_current_scene()
 			return
-		if level_finished or is_dead or is_arriving or finale_triggered:
+		if get_tree().paused: return
+		if is_arriving:
+			if manual_bike and event.physical_keycode == KEY_E: get_off_bike()
 			return
-		if event.keycode == KEY_G and flashbang_ammo > 0 and has_node("Player"):
+		if level_finished or is_dead or finale_triggered:
+			return
+		if event.physical_keycode == KEY_G and flashbang_ammo > 0 and has_node("Player"):
 			throw_flashbang()
-		elif (event.keycode == KEY_E or event.keycode == KEY_F) and has_node("Player"):
+		elif event.physical_keycode in [KEY_E, KEY_F] and has_node("Player"):
 			kick_nearest_door()
 
 func throw_flashbang():
@@ -105,6 +142,39 @@ func throw_flashbang():
 	var dir = (get_global_mouse_position() - p_pos).normalized()
 	if dir == Vector2.ZERO: dir = Vector2.RIGHT
 	flashbangs.append({"pos": p_pos + dir * 24.0, "vel": dir * 680.0, "timer": 1.35})
+
+# Граната ворога: летить у точку, де стояв гравець, і вибухає через 1.4 секунди
+func throw_frag(from: Vector2, to: Vector2, dmg: int) -> bool:
+	if frags.size() >= 2: return false
+	frags.append({"from": from, "to": to, "time": 0.0, "damage": dmg, "beeps": 0})
+	return true
+
+func update_frags(delta: float):
+	for i in range(frags.size() - 1, -1, -1):
+		var f = frags[i]
+		f["time"] += delta
+		if f["time"] > 0.6 + f["beeps"] * 0.2:
+			f["beeps"] += 1
+			get_tree().call_group("sfx", "play", "beep")
+		if f["time"] >= 1.4:
+			explode_frag(f)
+			frags.remove_at(i)
+
+func frag_pos(f: Dictionary) -> Vector2:
+	return f["from"].lerp(f["to"], minf(1.0, f["time"] / 0.6))
+
+func explode_frag(f: Dictionary):
+	var pos: Vector2 = f["to"]
+	get_tree().call_group("sfx", "play", "boom")
+	get_tree().call_group("fx", "shake", 11.0)
+	get_tree().call_group("fx", "burst", pos, Color(1.0, 0.6, 0.15), 40)
+	get_tree().call_group("fx", "burst", pos, Color(0.35, 0.35, 0.35), 25)
+	var victims = get_tree().get_nodes_in_group("enemies")
+	if has_node("Player"): victims.append($Player)
+	for v in victims:
+		if not is_instance_valid(v) or v.global_position.distance_to(pos) > FRAG_RADIUS: continue
+		var hit = get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(pos, v.global_position))
+		if hit.is_empty() or not hit.collider is StaticBody2D: v.take_damage(f["damage"])
 
 func kick_nearest_door():
 	if not has_node("Player"): return
@@ -122,11 +192,12 @@ func open_door(door_data: Dictionary, pusher_pos: Vector2, is_kick: bool = false
 	var hinge = door_data["hinge"]
 	var push_sign = (-1.0 if pusher_pos.x < hinge.x else 1.0) if vertical else (1.0 if pusher_pos.y < hinge.y else -1.0)
 	door_data["target_angle"] = door_data["angle"] + push_sign * (PI * 0.55)
-	var stun_radius = 105.0 if is_kick else 80.0
+	if start_grace_timer <= 0.0: get_tree().call_group("sfx", "play_at", "door", door_data["center"])
+	# Приголомшує тільки вибивання дверей гравцем. Раніше вороги приголомшували самі себе
+	if not is_kick: return
 	for en in get_tree().get_nodes_in_group("enemies"):
-		if is_instance_valid(en) and en.global_position.distance_to(door_data["center"]) < stun_radius:
-			if en.has_method("stun"): en.stun(2.5)
-			elif en.has_method("apply_stun"): en.apply_stun(2.5)
+		if is_instance_valid(en) and en.global_position.distance_to(door_data["center"]) < 105.0:
+			en.stun(2.0)
 func add_wall(x: float, y: float, w: float, h: float):
 	walls.append(Rect2(x, y, w, h))
 	var body = StaticBody2D.new()
@@ -189,9 +260,6 @@ func add_prop(x: float, y: float, w: float, h: float, col: Color, kind: String =
 		body.add_child(c)
 		add_child(body)
 func build_detailed_house_level():
-	grass_tufts.clear()
-	for i in range(420):
-		grass_tufts.append(Vector2(randf_range(-1100, 2700), randf_range(-850, 850)))
 	trees = [
 		Vector2(randf_range(-520, -430), randf_range(-430, -340)),
 		Vector2(randf_range(-520, -430), randf_range(330, 420)),
@@ -287,7 +355,11 @@ func furnish_room(rect: Rect2, kind: String):
 		"storage": [Color(0.22, 0.25, 0.26), "concrete"],
 		"office": [Color(0.25, 0.16, 0.18), "carpet"],
 		"hall": [Color(0.24, 0.20, 0.22), "concrete"],
-		"bath": [Color(0.32, 0.36, 0.41), "tile"]
+		"bath": [Color(0.32, 0.36, 0.41), "tile"],
+		"club": [Color(0.13, 0.10, 0.17), "dance"],
+		"casino": [Color(0.32, 0.12, 0.14), "carpet"],
+		"ward": [Color(0.36, 0.40, 0.41), "tile_k"],
+		"garage": [Color(0.25, 0.25, 0.26), "concrete"]
 	}
 	rooms.append({"rect": rect, "col": floors[kind][0] * theme_info["tint"], "floor": floors[kind][1]})
 	var p = rect.position + Vector2(12, 12)
@@ -298,6 +370,27 @@ func furnish_room(rect: Rect2, kind: String):
 		var mid = rect.get_center()
 		add_prop(mid.x - 90, mid.y - 60, 180, 120, Color(0.5, 0.12, 0.16, 0.75), "rug", false)
 	match kind:
+		"club":
+			add_prop(p.x, p.y, 42, 88, Color(0.12, 0.12, 0.15), "speaker")
+			add_prop(q.x - 42, p.y, 42, 88, Color(0.12, 0.12, 0.15), "speaker")
+			add_prop(p.x, q.y - 46, 145, 46, Color(0.3, 0.14, 0.1), "bar")
+			add_prop(q.x - 90, q.y - 55, 90, 55, Color(0.4, 0.15, 0.4), "sofa")
+		"casino":
+			add_prop(p.x, p.y, 124, 42, Color(0.25, 0.1, 0.12), "slots")
+			add_prop(q.x - 124, p.y, 124, 42, Color(0.25, 0.1, 0.12), "slots")
+			add_prop(p.x, q.y - 80, 150, 80, Color(0.35, 0.18, 0.08), "roulette")
+			add_prop(q.x - 40, q.y - 40, 40, 40, Color(0.16, 0.45, 0.2), "plant")
+		"ward":
+			add_prop(p.x, p.y, 80, 108, Color(0.7, 0.75, 0.78), "ward_bed")
+			add_prop(q.x - 80, p.y, 80, 108, Color(0.7, 0.75, 0.78), "ward_bed")
+			add_prop(p.x, q.y - 36, 105, 36, Color(0.75, 0.8, 0.82), "wardrobe")
+			add_prop(q.x - 52, q.y - 42, 52, 42, Color(0.92, 0.94, 0.98), "sink")
+		"garage":
+			add_prop(p.x, p.y, 52, 52, Color(0.55, 0.38, 0.18), "crate")
+			add_prop(p.x + 52, p.y, 45, 45, Color(0.18, 0.35, 0.55), "barrel")
+			add_prop(q.x - 60, p.y, 60, 60, Color(0.4, 0.4, 0.44), "tires")
+			add_prop(p.x, q.y - 68, 120, 40, brown, "bench")
+			add_prop(q.x - 60, q.y - 60, 60, 60, Color(0.55, 0.38, 0.18), "crate")
 		"hall":
 			add_prop(p.x + 30, p.y + 30, 50, 50, Color(0.35, 0.3, 0.34), "pillar")
 			add_prop(q.x - 80, p.y + 30, 50, 50, Color(0.35, 0.3, 0.34), "pillar")
@@ -308,6 +401,7 @@ func furnish_room(rect: Rect2, kind: String):
 			add_prop(q.x - 110, p.y, 110, 30, Color(0.08, 0.08, 0.1), "tv")
 			add_prop(p.x, q.y - 70, 90, 70, brown, "table")
 			add_prop(q.x - 40, q.y - 40, 40, 40, Color(0.16, 0.45, 0.2), "plant")
+			add_prop(q.x - 117, q.y - 30, 74, 30, brown, "shelf")
 		"bedroom":
 			add_prop(p.x, p.y, 90, 100, Color(0.75, 0.75, 0.82), "bed")
 			add_prop(q.x - 110, p.y, 110, 45, brown, "wardrobe")
@@ -324,8 +418,9 @@ func furnish_room(rect: Rect2, kind: String):
 			add_prop(q.x - 120, q.y - 80, 120, 80, Color(0.55, 0.38, 0.18), "crate")
 		"office":
 			add_prop(p.x, p.y, 130, 60, brown, "desk")
-			add_prop(q.x - 120, p.y, 120, 35, brown, "wardrobe")
+			add_prop(q.x - 120, p.y, 120, 35, brown, "shelf")
 			add_prop(q.x - 90, q.y - 55, 90, 55, grey, "safe")
+			add_prop(p.x, q.y - 40, 40, 40, Color(0.16, 0.45, 0.2), "plant")
 		"bath":
 			add_prop(p.x, p.y, 120, 60, Color(0.85, 0.93, 0.98), "bath")
 			add_prop(q.x - 42, p.y, 42, 52, Color(0.95, 0.96, 1.0), "toilet")
@@ -436,7 +531,7 @@ func spawn_level_enemies():
 			g_e.global_position = pos; g_e.set("enemy_role", "guard"); g_e.set("weapon_type", "ak47")
 			add_child(g_e)
 		var boss = ENEMY_SCENE.instantiate()
-		boss.global_position = Vector2(790, 0); boss.set("enemy_role", "boss"); boss.set("weapon_type", "knuckles")
+		boss.global_position = Vector2(680, 0); boss.set("enemy_role", "boss"); boss.set("weapon_type", "knuckles")
 		add_child(boss)
 		total_enemies = 5; was_started = true
 		return
@@ -447,7 +542,8 @@ func spawn_level_enemies():
 	if current_level >= 7: available_weapons.append("ak47")
 	if current_level >= 11: available_weapons.append("ak47")
 	
-	var cnt = 4 + current_level
+	var diff = get_node("/root/Global").settings["difficulty"]
+	var cnt = int(round((5.0 + 1.25 * current_level) * [0.75, 1.0, 1.25][diff]))
 	
 	var used_positions: Array[Vector2] = []
 	var spawned = 0
@@ -483,7 +579,44 @@ func get_player_hp() -> int:
 	for prop in ["hp", "health", "current_hp", "player_hp"]:
 		if p.get(prop) != null: return int(p.get(prop))
 	return 100
+# Гравець сам кермує велосипедом (або їде автоматично, якщо так вибрано в опціях)
+func ride_bike(delta: float):
+	var front = -340.0 if current_level == 15 else -280.0 # стіна будинку
+	var stop = Vector2(front - 65.0, 0)
+	if manual_bike:
+		var dir = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
+		if dir == Vector2.ZERO:
+			dir = Vector2(
+				int(Input.is_physical_key_pressed(KEY_D)) - int(Input.is_physical_key_pressed(KEY_A)),
+				int(Input.is_physical_key_pressed(KEY_S)) - int(Input.is_physical_key_pressed(KEY_W))).normalized()
+		bike_vel = bike_vel.lerp(dir * BIKE_SPEED, minf(1.0, delta * (3.5 if dir != Vector2.ZERO else 2.0)))
+		bike_pos += bike_vel * delta
+		for t in trees:
+			if bike_pos.distance_to(t) < 44.0: bike_pos = t + t.direction_to(bike_pos) * 44.0
+		bike_pos = bike_pos.clamp(Vector2(-1350, -620), Vector2(front - 45.0, 620))
+	else:
+		var goal = Vector2(-505, 485) if bike_pos.x < -510 else (Vector2(-505, 0) if bike_pos.y > 5 else stop)
+		var before = bike_pos
+		bike_pos = bike_pos.move_toward(goal, delta * BIKE_SPEED)
+		bike_vel = (bike_pos - before) / maxf(delta, 0.001)
+	bike_phase += bike_vel.length() * delta * 0.045
+	if absf(bike_vel.x) > 15.0: bike_face = signf(bike_vel.x)
+	if has_node("Player"): $Player.global_position = bike_pos
+	if max_companion: max_companion.start_at(bike_pos + Vector2(-24.0 * bike_face, -24))
+	if bike_pos.distance_to(stop) < 26.0: get_off_bike()
+
+func get_off_bike():
+	is_arriving = false
+	bike_vel = Vector2.ZERO
+	if max_companion: max_companion.start_at(bike_pos + Vector2(-30.0 * bike_face, 0))
+	if has_node("Player"):
+		$Player.global_position = bike_pos + Vector2(30, 0)
+		$Player.visible = true
+		$Player.set_physics_process(true)
+
 func _process(delta):
+	if get_tree().paused: return # раніше гранати й двері рухались навіть на паузі
+	update_frags(delta)
 	for d in doors:
 		d["angle"] = lerp_angle(d["angle"], d["target_angle"], delta * 12.0)
 		if not d["is_open"] and has_node("Player") and $Player.visible:
@@ -500,28 +633,13 @@ func _process(delta):
 			explode_flashbang(fb["pos"])
 			flashbangs.remove_at(i)
 	if is_arriving:
-		var target_stop = Vector2(-345, 0)
-		bike_pos = bike_pos.move_toward(target_stop, delta * 420.0)
-		bike_angle = 0.0
-		if has_node("Player"):
-			$Player.global_position = bike_pos
-		if bike_pos.distance_to(target_stop) < 8.0:
-			is_arriving = false
-			bike_angle = 0.0
-			if has_node("Player"):
-				$Player.global_position = Vector2(-315, 0)
-				$Player.visible = true
-				$Player.set_physics_process(true)
+		ride_bike(delta)
+		update_hud_text()
 		queue_redraw()
 		return
 	if start_grace_timer > 0.0:
 		start_grace_timer -= delta
-	if max_companion and has_node("Player") and $Player.visible and not finale_triggered:
-		var target_follow = $Player.global_position - Vector2.from_angle($Player.rotation) * 52.0
-		max_pos = max_pos.lerp(target_follow, delta * 5.5)
-		max_companion.global_position = max_pos
-		max_companion.rotation = $Player.rotation
-		max_companion.queue_redraw()
+
 	if has_node("Player") and not is_dead and not level_finished and not finale_triggered:
 		if get_player_hp() <= 0:
 			trigger_death()
@@ -565,26 +683,20 @@ func check_story_triggers():
 	if not clue_collected and story_levels.has(current_level):
 		if p_pos.distance_to(clue_pos) < 65.0:
 			clue_collected = true
-			if current_level == 1: show_story_msg("ЗНАЙДЕНО ЗАПИСИ: В блокноті вказані адреси людей організації у Звягелі.")
-			elif current_level == 3: show_story_msg("ДОКУМЕНТИ: Ти дізнався ім'я заступника глави організації — ВОРОН!")
-			elif current_level == 10: show_story_msg("ДОПИТ ЗАСТУПНИКА ВОРОНА: Він здав адреси всієї охорони та головної бази!")
+			show_story_msg(Loc.t("clue%d" % current_level))
 	if current_level == 5 and not max_event_done:
 		if p_pos.distance_to(max_toilet_pos) < 85.0:
 			max_event_done = true
 			get_tree().paused = true
+			story_panel.visible = false
 			if choice_panel: choice_panel.visible = true
 
 func get_level_story(lvl: int) -> String:
-	match lvl:
-		1: return "ЗВЯГЕЛЬ. БУДИНОК #1 ЗАЧИЩЕНО.\nДавід знайшов записи з адресами людей кримінальної організації!"
-		3: return "ЗВЯГЕЛЬ. БУДИНОК #3.\nУ документах вказано ім'я заступника глави організації — ВОРОН."
-		10: return "ДОПИТ ЗАСТУПНИКА ВОРОНА:\nВін здав адреси всієї охорони та місцезнаходження головної бази!"
-		13:
-			var g = get_node_or_null("/root/Global")
-			if g and g.max_saved_with_us:
-				return "Вночі бандити приходили за Максом, але він встиг сховатися. Тепер Макс іде за спиною у Давіда!"
-			return "ЗВЯГЕЛЬ. БУНКЕР ЗАЧИЩЕНО.\nДавід згадує хлопчика, якого залишив у лікарні. Далі він іде сам..."
-		_: return "ЗВЯГЕЛЬ. РАЙОН #" + str(lvl) + " ЗАЧИЩЕНО.\nДавід продовжує помсту за свою сім'ю..."
+	if lvl in [1, 3, 10]: return Loc.t("story%d" % lvl)
+	if lvl == 13:
+		var g = get_node_or_null("/root/Global")
+		return Loc.t("story13_max" if g and g.max_saved_with_us else "story13_alone")
+	return Loc.t("story_n") % lvl
 
 func trigger_boss_finale(boss_node):
 	if finale_triggered or is_dead or level_finished: return
@@ -615,7 +727,8 @@ func trigger_level_win():
 		g.max_level = max(g.max_level, g.current_level)
 		if g.has_method("save_game"): g.save_game()
 	if win_stats_label:
-		win_stats_label.text = "%s\n\nЗнищено ворогів: %d" % [get_level_story(current_level), total_enemies]
+		win_stats_label.text = get_level_story(current_level) + "\n\n" + Loc.t("killed") % total_enemies
+	story_panel.visible = false
 	if win_panel: win_panel.visible = true
 
 func trigger_death():
@@ -627,102 +740,46 @@ func trigger_death():
 		g.money = $Player.money
 		if g.has_method("save_game"): g.save_game()
 	if death_stats_label:
-		death_stats_label.text = "Рівень %d: %s\nЗалишилось ворогів: %d" % [current_level, theme_info["name"], get_tree().get_nodes_in_group("enemies").size()]
+		death_stats_label.text = level_title() + "\n" + Loc.t("left") % get_tree().get_nodes_in_group("enemies").size()
+	story_panel.visible = false
 	if death_panel:
 		death_panel.visible = true
 	get_tree().paused = true
+# Тут лише те, що рухається. Нерухому карту малює map_draw.gd
 func _draw():
-	draw_rect(Rect2(-1400, -1200, 4400, 2400), theme_info["ground"])
-	for gt in grass_tufts:
-		draw_line(gt, gt + Vector2(-3, -7), theme_info["ground"].lightened(0.18), 2.0)
-		draw_line(gt, gt + Vector2(3, -6), theme_info["ground"].darkened(0.25), 2.0)
-	draw_rect(Rect2(-950, 440, 490, 90), Color(0.16, 0.17, 0.19))
-	draw_rect(Rect2(-550, -35, 90, 565), Color(0.16, 0.17, 0.19))
-	draw_rect(Rect2(-550, -35, 290, 70), Color(0.20, 0.21, 0.24))
-	for r in rooms:
-		var rect: Rect2 = r["rect"]
-		draw_rect(rect, r["col"])
-		if r["floor"] == "wood":
-			for y in range(int(rect.position.y) + 18, int(rect.end.y), 18):
-				draw_line(Vector2(rect.position.x, y), Vector2(rect.end.x, y), Color(0.18, 0.11, 0.06, 0.55), 1.5)
-		elif r["floor"].begins_with("tile"):
-			for x in range(int(rect.position.x) + 28, int(rect.end.x), 28):
-				draw_line(Vector2(x, rect.position.y), Vector2(x, rect.end.y), Color(0.2, 0.23, 0.27, 0.6), 1.0)
-			for y in range(int(rect.position.y) + 28, int(rect.end.y), 28):
-				draw_line(Vector2(rect.position.x, y), Vector2(rect.end.x, y), Color(0.2, 0.23, 0.27, 0.6), 1.0)
-		draw_rect(rect, Color(0.05, 0.05, 0.07), false, 3.0)
-	for f in furniture:
-		var fr: Rect2 = f["rect"]
-		draw_rect(Rect2(fr.position + Vector2(4, 5), fr.size), Color(0, 0, 0, 0.3))
-		draw_rect(fr, f["col"])
-		draw_rect(fr, Color(0.04, 0.04, 0.06), false, 2.0)
-		draw_details(fr, f["kind"], f["col"])
 	var story_levels = [1, 3, 10]
 	if not clue_collected and story_levels.has(current_level):
 		draw_circle(clue_pos, 15, Color(1.0, 0.85, 0.2, 0.4))
 		draw_rect(Rect2(clue_pos.x - 8, clue_pos.y - 10, 16, 20), Color(0.96, 0.94, 0.82))
 	if current_level == 5 and not max_event_done:
-		draw_circle(max_toilet_pos, 18, Color(0.2, 0.65, 1.0, 0.35))
-		draw_rect(Rect2(max_toilet_pos.x - 9, max_toilet_pos.y - 9, 18, 18), Color(0.2, 0.55, 0.95))
-	for w in walls:
-		draw_rect(w, theme_info["wall"])
-		draw_rect(w, theme_info["wall"].lightened(0.3), false, 1.5)
+		draw_circle(max_toilet_pos, 30, Color(0.2, 0.65, 1.0, 0.18 + 0.08 * sin(Time.get_ticks_msec() * 0.005)))
+	var cam = get_viewport().get_camera_2d()
+	var eye = cam.get_screen_center_position() if cam else Vector2.ZERO
 	for d in doors:
+		if d["center"].distance_to(eye) > 1100.0: continue
 		var p1 = d["hinge"]
-		var p2 = p1 + Vector2.from_angle(d["angle"]) * d["length"]
-		draw_line(p1, p2, Color(0.68, 0.38, 0.16), 9.0)
-	for t in trees:
-		draw_circle(t + Vector2(6, 8), 44, Color(0, 0, 0, 0.35))
-		draw_circle(t, 42, Color(0.09, 0.25, 0.11))
-		draw_circle(t - Vector2(8, 8), 26, Color(0.15, 0.38, 0.16))
-	draw_david_bicycle(bike_pos, bike_angle, is_arriving)
+		var along = Vector2.from_angle(d["angle"])
+		var p2 = p1 + along * d["length"]
+		draw_line(p1 + Vector2(4, 6), p2 + Vector2(4, 6), Color(0, 0, 0, 0.3), 9.0)
+		draw_line(p1, p2, Color(0.05, 0.04, 0.05), 12.0)
+		draw_line(p1 + along * 1.5, p2 - along * 1.5, Color(0.68, 0.38, 0.16), 8.5)
+		draw_line(p1 + along * 8, p1 + along * (d["length"] * 0.45), Color(0.52, 0.28, 0.11), 3.5)
+		draw_line(p1 + along * (d["length"] * 0.55), p2 - along * 14, Color(0.52, 0.28, 0.11), 3.5)
+		draw_circle(p2 - along * 8, 3.5, Color(1.0, 0.82, 0.3))
+	draw_david_bicycle(bike_pos, 0.0, is_arriving)
+	for f in frags:
+		var landed = f["time"] >= 0.6
+		var blink = fmod(f["time"], 0.2) < 0.1
+		draw_circle(f["to"], FRAG_RADIUS, Color(1.0, 0.15, 0.1, 0.16 if landed and blink else 0.08))
+		draw_arc(f["to"], FRAG_RADIUS, 0, TAU, 40, Color(1.0, 0.2, 0.15, 0.7), 2.0)
+		draw_circle(frag_pos(f), 7, Color(0.05, 0.05, 0.05))
+		draw_circle(frag_pos(f), 5.5, Color(1.0, 0.25, 0.2) if blink else Color(0.25, 0.35, 0.2))
 	for fb in flashbangs:
 		draw_circle(fb["pos"], 6, Color(0.25, 0.35, 0.25))
 		draw_circle(fb["pos"], 3, Color(1.0, 0.9, 0.3))
 	if flash_screen_alpha > 0.0:
 		draw_rect(Rect2(-1800, -1400, 5000, 2800), Color(1.0, 1.0, 1.0, flash_screen_alpha))
 
-# Дрібні деталі меблів
-func draw_details(r: Rect2, kind: String, col: Color):
-	var c = r.get_center()
-	var dark = col.darkened(0.35)
-	var light = col.lightened(0.3)
-	match kind:
-		"rug": draw_rect(r.grow(-12), light, false, 3.0)
-		"sofa":
-			draw_rect(Rect2(r.position, Vector2(r.size.x, 16)), dark)
-			draw_line(Vector2(c.x, r.position.y + 16), Vector2(c.x, r.end.y), dark, 2.0)
-		"bed":
-			draw_rect(Rect2(r.position + Vector2(10, 8), Vector2(r.size.x - 20, 24)), Color.WHITE)
-			draw_rect(Rect2(r.position + Vector2(0, 42), r.size - Vector2(0, 42)), Color(0.55, 0.14, 0.18))
-		"tv": draw_rect(r.grow(-6), Color(0.3, 0.7, 1.0))
-		"stove":
-			for k in range(3):
-				draw_circle(Vector2(r.position.x + 25 + k * 40, c.y), 13, Color(0.1, 0.1, 0.12))
-		"fridge": draw_line(Vector2(r.position.x, c.y), Vector2(r.end.x, c.y), dark, 3.0)
-		"wardrobe":
-			draw_line(Vector2(c.x, r.position.y), Vector2(c.x, r.end.y), dark, 3.0)
-			draw_circle(c + Vector2(-8, 0), 3, light); draw_circle(c + Vector2(8, 0), 3, light)
-		"crate":
-			draw_line(r.position, r.end, dark, 3.0)
-			draw_line(Vector2(r.end.x, r.position.y), Vector2(r.position.x, r.end.y), dark, 3.0)
-		"barrel": draw_circle(c, 18, light); draw_circle(c, 12, col)
-		"table", "desk":
-			draw_rect(r.grow(-7), light)
-			draw_rect(Rect2(c - Vector2(10, 7), Vector2(20, 14)), Color(0.9, 0.9, 0.85))
-		"plant": draw_circle(c, 17, light); draw_circle(c, 9, dark)
-		"safe": draw_circle(c, 12, dark); draw_circle(c, 4, Color(1.0, 0.8, 0.2))
-		"bath": draw_rect(r.grow(-10), Color(0.45, 0.75, 0.95))
-		"toilet", "sink": draw_circle(c, 13, Color(0.6, 0.75, 0.85))
-
-func _on_max_draw():
-	if not max_companion: return
-	var black = Color(0.05, 0.05, 0.07)
-	max_companion.draw_rect(Rect2(-10, -6, 20, 16), Color(0.2, 0.55, 0.95))
-	max_companion.draw_rect(Rect2(-10, -6, 20, 16), black, false, 1.5)
-	max_companion.draw_rect(Rect2(-8, -20, 16, 14), Color(0.95, 0.76, 0.62))
-	max_companion.draw_rect(Rect2(-8, -20, 16, 14), black, false, 1.5)
-	max_companion.draw_rect(Rect2(-9, -24, 18, 6), Color(0.85, 0.68, 0.25))
 
 func draw_david_bicycle(pos: Vector2, ang: float, with_rider: bool):
 	var g = get_node_or_null("/root/Global")
@@ -733,10 +790,12 @@ func draw_david_bicycle(pos: Vector2, ang: float, with_rider: bool):
 	var skin = look["skin"]
 	var hoodie = look["body"]
 	var pants = look["pants"]
-	var pedal_phase = Time.get_ticks_msec() * 0.016 if with_rider else 0.0
+	var pedal_phase = bike_phase if with_rider else 0.0
 	var bounce = sin(pedal_phase * 2.0) * 1.2 if with_rider else 0.0
-	draw_set_transform(pos, ang, Vector2.ONE)
+	draw_set_transform(pos, ang, Vector2(bike_face, 1.0))
 	draw_rect(Rect2(-42, 14, 84, 6), Color(0, 0, 0, 0.45))
+	if max_companion: # багажник для Макса
+		draw_line(Vector2(-36, -10), Vector2(-12, -10), chrome, 4.0)
 	for wx in [-26, 26]:
 		draw_circle(Vector2(wx, 4), 14, black)
 		draw_circle(Vector2(wx, 4), 10, Color(0.24, 0.26, 0.30))
@@ -788,7 +847,7 @@ func update_hud_text():
 func make_neon_button(txt: String, col: Color) -> Button:
 	var btn = Button.new(); btn.text = txt; btn.custom_minimum_size = Vector2(360, 52)
 	btn.process_mode = Node.PROCESS_MODE_ALWAYS
-	btn.add_theme_font_size_override("font_size", 19)
+	Loc.fit(btn, 360, 19)
 	var norm = StyleBoxFlat.new(); norm.bg_color = col.darkened(0.55); norm.border_color = col
 	norm.set_border_width_all(2); norm.set_corner_radius_all(26)
 	norm.shadow_color = Color(col.r, col.g, col.b, 0.3); norm.shadow_size = 6
@@ -836,13 +895,13 @@ func create_win_menu():
 	$CanvasLayer.add_child(win_panel)
 	var vbox = VBoxContainer.new(); vbox.alignment = BoxContainer.ALIGNMENT_CENTER
 	vbox.add_theme_constant_override("separation", 16); win_panel.add_child(vbox)
-	var t = Label.new(); t.text = "РІВЕНЬ ПРОЙДЕНО!"; t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var t = Label.new(); t.text = Loc.t("win"); t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	t.add_theme_font_size_override("font_size", 28); t.add_theme_color_override("font_color", Color(0.2, 0.95, 0.45))
 	vbox.add_child(t)
 	win_stats_label = Label.new(); win_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	win_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD; win_stats_label.add_theme_font_size_override("font_size", 17)
 	vbox.add_child(win_stats_label)
-	var b1 = make_neon_button("У ЛОБІ / МАГАЗИН", Color(0.2, 0.95, 0.45))
+	var b1 = make_neon_button(Loc.t("lobby_btn"), Color(0.2, 0.95, 0.45))
 	b1.pressed.connect(func():
 		get_tree().paused = false
 		if ResourceLoader.exists("res://Scenes/menu.tscn"): get_tree().change_scene_to_file("res://Scenes/menu.tscn")
@@ -863,17 +922,17 @@ func create_death_menu():
 	death_panel.visibility_changed.connect(func(): dim.visible = death_panel.visible)
 	var vbox = VBoxContainer.new(); vbox.alignment = BoxContainer.ALIGNMENT_CENTER
 	vbox.add_theme_constant_override("separation", 14); death_panel.add_child(vbox)
-	var t = Label.new(); t.text = "ТИ ЗАГИНУВ"; t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var t = Label.new(); t.text = Loc.t("dead"); t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	t.add_theme_font_size_override("font_size", 44); t.add_theme_color_override("font_color", Color(1.0, 0.25, 0.4))
 	t.add_theme_color_override("font_outline_color", Color(0.3, 0.0, 0.05)); t.add_theme_constant_override("outline_size", 10)
 	vbox.add_child(make_skull())
 	vbox.add_child(t)
 	death_stats_label = Label.new(); death_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	death_stats_label.add_theme_font_size_override("font_size", 17); vbox.add_child(death_stats_label)
-	var b_retry = make_neon_button("ПОВТОРИТИ РІВЕНЬ (R)", Color(1.0, 0.2, 0.35))
+	var b_retry = make_neon_button(Loc.t("retry"), Color(1.0, 0.2, 0.35))
 	b_retry.pressed.connect(func(): get_tree().paused = false; get_tree().reload_current_scene())
 	vbox.add_child(b_retry)
-	var b_lobby = make_neon_button("У ЛОБІ / МАГАЗИН", Color(0.25, 0.85, 1.0))
+	var b_lobby = make_neon_button(Loc.t("lobby_btn"), Color(0.25, 0.85, 1.0))
 	b_lobby.pressed.connect(func():
 		get_tree().paused = false
 		if ResourceLoader.exists("res://Scenes/menu.tscn"): get_tree().change_scene_to_file("res://Scenes/menu.tscn")
@@ -887,21 +946,22 @@ func create_max_choice_menu():
 	$CanvasLayer.add_child(choice_panel)
 	var vbox = VBoxContainer.new(); vbox.alignment = BoxContainer.ALIGNMENT_CENTER
 	vbox.add_theme_constant_override("separation", 14); choice_panel.add_child(vbox)
-	var t = Label.new(); t.text = "РІВЕНЬ 5: ЗАЧИНЕНИЙ ТУАЛЕТ"; t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var t = Label.new(); t.text = Loc.t("choice_title"); t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	t.add_theme_font_size_override("font_size", 24); t.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
 	vbox.add_child(t)
 	var desc = Label.new()
-	desc.text = "У зачиненому туалеті будинку Давід знаходить наляканого хлопчика МАКСА, сім'ю якого також вбили ці бандити.\nЦей вибір вплине на фінал гри:"
+	desc.text = Loc.t("choice_text")
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD; desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	desc.add_theme_font_size_override("font_size", 17); vbox.add_child(desc)
-	var b1 = make_neon_button("ЗАБРАТИ МАКСА З СОБОЮ", Color(0.2, 0.95, 0.4))
+	var b1 = make_neon_button(Loc.t("take_max"), Color(0.2, 0.95, 0.4))
 	b1.pressed.connect(func():
 		var g = get_node_or_null("/root/Global")
 		if g: g.max_saved_with_us = true; if g.has_method("save_game"): g.save_game()
+		if crying_max: crying_max.crying = false; crying_max.start_at(max_toilet_pos)
 		choice_panel.visible = false; get_tree().paused = false
 	)
 	vbox.add_child(b1)
-	var b2 = make_neon_button("ЗАЛИШИТИ ХЛОПЧИКА ТУТ", Color(0.7, 0.7, 0.75))
+	var b2 = make_neon_button(Loc.t("leave_max"), Color(0.7, 0.7, 0.75))
 	b2.pressed.connect(func():
 		var g = get_node_or_null("/root/Global")
 		if g: g.max_saved_with_us = false; if g.has_method("save_game"): g.save_game()
@@ -911,7 +971,9 @@ func create_max_choice_menu():
 
 func create_story_popup():
 	story_panel = PanelContainer.new(); story_panel.visible = false
-	story_panel.custom_minimum_size = Vector2(560, 100); story_panel.position = Vector2(360, 75)
+	story_panel.custom_minimum_size = Vector2(500, 80)
+	story_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	story_panel.offset_left = -250; story_panel.offset_right = 250; story_panel.offset_top = 125
 	var sb = StyleBoxFlat.new(); sb.bg_color = Color(0.05, 0.04, 0.1, 0.95); sb.border_color = Color(1.0, 0.8, 0.2)
 	sb.set_border_width_all(2); sb.set_corner_radius_all(10); sb.set_content_margin_all(16)
 	story_panel.add_theme_stylebox_override("panel", sb)
@@ -923,5 +985,8 @@ func create_story_popup():
 func show_story_msg(txt: String):
 	if not story_panel or not story_label: return
 	story_label.text = txt; story_panel.visible = true
-	await get_tree().create_timer(4.2, true).timeout
-	if is_instance_valid(story_panel): story_panel.visible = false
+	# Старий таймер не повинен ховати новіше повідомлення
+	story_id += 1
+	var my_id = story_id
+	await get_tree().create_timer(4.2, false).timeout
+	if my_id == story_id and is_instance_valid(story_panel): story_panel.visible = false

@@ -6,11 +6,8 @@ const RED = Color(1.0, 0.25, 0.35)
 const GREEN = Color(0.2, 0.95, 0.45)
 
 # ПРИПУЩЕННЯ щодо сюжету: з гри відомо тільки, як гинуть Глава і Давід.
-# Усе, що сталося після бою (епілоги), придумано для першої версії.
-const EPILOGUE = {
-	"good": "Давід помстився за свою сім'ю, а Макс врятував йому життя.\nОрганізації більше немає. Давід і Макс разом їдуть зі Звягеля, щоб почати все спочатку.",
-	"sad": "Давід помстився за свою сім'ю, але сам не вижив. Поруч не було нікого, хто міг би допомогти.\nОрганізації більше немає, і Звягель нарешті вільний."
-}
+# Усе, що сталося після бою (епілоги e_good_text, e_sad_text у loc.gd), придумано для першої версії.
+const Loc = preload("res://Scripts/loc.gd")
 
 var world = null
 var boss: Node2D = null
@@ -64,7 +61,7 @@ func play(world_node, boss_node: Node2D, with_max: bool):
 	var tw = create_tween()
 	tw.tween_property(boss, "global_position", grab_pos, 0.5)
 	tw.tween_property(player.hero_visual, "position", Vector2(0, -10), 0.3)
-	await say("Глава хапає Давіда за горло...", 3.0)
+	await say(Loc.t("e_grab"), 3.0)
 	if tw.is_running(): tw.custom_step(10.0)
 
 	if with_max:
@@ -80,23 +77,23 @@ func max_strikes(grab_pos: Vector2):
 	var tw = create_tween()
 	tw.tween_property(mx, "global_position", grab_pos + Vector2(side * 75.0, 0), 1.0)
 	tw.tween_property(mx, "global_position", grab_pos + Vector2(side * 34.0, 0), 0.8)
-	await say("Але ззаду тихо підкрадається Макс...", 3.0)
+	await say(Loc.t("e_sneak"), 3.0)
 	if tw.is_running(): tw.custom_step(10.0)
 	hit_boss()
 	create_tween().tween_property(player.hero_visual, "position", Vector2.ZERO, 0.2)
 	create_tween().tween_property(mx, "global_position", grab_pos + Vector2(side * 85.0, 0), 0.3)
-	await say("Макс б'є Главу ножем. Главу вбито, Давід живий!", 3.5)
+	await say(Loc.t("e_max_hit"), 3.5)
 
 func david_strikes():
 	knife_owner = player
 	knife_dir = side
-	await say("Давід дотягується до ножа...", 2.5)
+	await say(Loc.t("e_reach"), 2.5)
 	hit_boss()
-	await say("Він встигає вбити Главу, але вже не може дихати...", 3.0)
+	await say(Loc.t("e_kill"), 3.0)
 	knife_owner = null
 	get_tree().call_group("sfx", "play", "death")
 	lay_down(player.hero_visual, -side)
-	await say("Давід падає поруч із ним.", 3.0)
+	await say(Loc.t("e_fall"), 3.0)
 
 func hit_boss():
 	boss.hp = 0
@@ -132,7 +129,7 @@ func build_overlay():
 	caption.add_theme_font_size_override("font_size", 24)
 	bars[1].add_child(caption)
 	var hint = Label.new()
-	hint.text = "ПРОБІЛ - далі"
+	hint.text = Loc.t("e_skip")
 	hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 10)
 	hint.add_theme_font_size_override("font_size", 13)
 	hint.modulate.a = 0.6
@@ -155,15 +152,15 @@ func show_end_card(id: String):
 	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
 	vbox.add_theme_constant_override("separation", 14)
 	card.add_child(vbox)
-	add_text(vbox, "КІНЕЦЬ ГРИ", 18, Color(1.0, 0.8, 0.3))
-	add_text(vbox, "ХОРОША КІНЦІВКА" if good else "СУМНА КІНЦІВКА", 36, col)
-	add_text(vbox, EPILOGUE[id], 17, Color.WHITE)
+	add_text(vbox, Loc.t("e_end"), 18, Color(1.0, 0.8, 0.3))
+	add_text(vbox, Loc.t("e_good" if good else "e_sad"), 36, col)
+	add_text(vbox, Loc.t("e_good_text" if good else "e_sad_text"), 17, Color.WHITE)
 	var g = get_node("/root/Global")
 	var guards_left = get_tree().get_nodes_in_group("enemies").size() - 1
-	add_text(vbox, "Знищено ворогів: %d   |   Гроші: $%d\nВідкрито кінцівок: %d/2" % [world.total_enemies - guards_left, g.money, g.endings.size()], 16, Color(0.75, 0.75, 0.85))
-	add_button(vbox, "У ГОЛОВНЕ МЕНЮ", col, func(): get_tree().change_scene_to_file("res://Scenes/menu.tscn"))
-	add_button(vbox, "ПЕРЕГРАТИ ФІНАЛ", Color(0.25, 0.85, 1.0), func(): get_tree().reload_current_scene())
-	add_button(vbox, "ЗМІНИТИ ВИБІР ПРО МАКСА (РІВЕНЬ 5)", Color(1.0, 0.8, 0.15), func():
+	add_text(vbox, Loc.t("e_stats") % [world.total_enemies - guards_left, g.money, g.endings.size()], 16, Color(0.75, 0.75, 0.85))
+	add_button(vbox, Loc.t("to_menu"), col, func(): get_tree().change_scene_to_file("res://Scenes/menu.tscn"))
+	add_button(vbox, Loc.t("e_replay"), Color(0.25, 0.85, 1.0), func(): get_tree().reload_current_scene())
+	add_button(vbox, Loc.t("e_change"), Color(1.0, 0.8, 0.15), func():
 		g.current_level = 5
 		g.save_game()
 		get_tree().reload_current_scene())

@@ -1,5 +1,6 @@
 extends Area2D
 
+const Loc = preload("res://Scripts/loc.gd")
 @export var loot_type: String = "money"
 @export var amount: int = 25
 
@@ -9,6 +10,7 @@ var visual_node: Node2D = null
 var label_node: Label = null
 
 func _ready():
+	add_to_group("loot")
 	bob_time = randf() * 6.0
 	if has_node("ColorRect"): $ColorRect.visible = false
 	if has_node("Label"): $Label.visible = false
@@ -34,30 +36,16 @@ func _ready():
 	update_label()
 
 func update_label():
-	var names = {
-		"money": "$" + str(amount),
-		"medkit": "Аптечка +25 HP",
-		"ammo": "Патрони",
-		"ammo_pistol": "Патрони 9мм",
-		"ammo_ak": "Патрони 7.62",
-		"knuckles": "Кастет [E]",
-		"knife": "Ніж [E]",
-		"bat": "Бита [E]",
-		"katana": "Катана [E]",
-		"pistol": "Пістолет [E]",
-		"revolver": "Револьвер [E]",
-		"uzi": "УЗІ [E]",
-		"shotgun": "Дробовик [E]",
-		"ak47": "АК-47 [E]",
-		"sniper": "Снайперка [E]"
-	}
-	label_node.text = names.get(loot_type, loot_type)
+	match loot_type:
+		"money": label_node.text = "$" + str(amount)
+		"medkit": label_node.text = Loc.t("medkit") + " +25 HP"
+		"ammo", "ammo_pistol", "ammo_ak": label_node.text = Loc.t("ammo")
+		_: label_node.text = Loc.t("w_" + loot_type) + " [E]"
 	label_node.visible = (loot_type in ["money", "medkit", "ammo"] or player_in_range != null)
 
 func _process(delta):
 	bob_time += delta * 4.5
 	visual_node.position.y = sin(bob_time) * 3.0
-	visual_node.queue_redraw()
 	# Магніт баксів тягне гроші до гравця
 	if loot_type == "money":
 		for p in get_tree().get_nodes_in_group("player"):

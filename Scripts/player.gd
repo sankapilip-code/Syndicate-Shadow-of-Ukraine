@@ -7,6 +7,7 @@ const BULLET_SCENE = preload("res://Scenes/bullet.tscn")
 const LOOT_SCENE = preload("res://Scenes/loot.tscn")
 
 var hp: int = 100
+var next_hit_ms = 0
 var max_hp: int = 100
 var walk_time = 0.0
 var money = 0
@@ -44,6 +45,8 @@ var recoil_offset = 0.0
 var hero_visual: Node2D = null
 var shield_timer = 3.0 # захист на старті рівня
 var temp_weapons: Array = [] # підібрана зброя тільки на один рівень
+var step_timer = 0.0
+var empty_click = 0.0
 
 const WEAPON_STATS = {
 	"knuckles": {"type": "melee", "damage": 20, "rate": 0.5, "range": 52.0},
@@ -57,6 +60,7 @@ const WEAPON_STATS = {
 func _ready():
 	add_to_group("player")
 	process_mode = Node.PROCESS_MODE_PAUSABLE
+	apply_zoom()
 	collision_layer = 1
 	collision_mask = 1
 	if has_node("Sprite2D"): $Sprite2D.visible = false
@@ -81,6 +85,10 @@ func _ready():
 	hero_visual.z_index = 60
 	hero_visual.draw.connect(_on_hero_draw)
 	add_child(hero_visual)
+
+func apply_zoom():
+	var g = get_node_or_null("/root/Global")
+	if g and has_node("Camera2D"): $Camera2D.zoom = Vector2.ONE * g.settings["zoom"] / 100.0
 
 # Рівень прокачки з меню
 func upgrade(key: String) -> int:
@@ -166,6 +174,7 @@ func _physics_process(delta):
 	if swing_timer > 0: swing_timer -= delta
 	if block_broken_timer > 0: block_broken_timer -= delta
 	if block_hit_cooldown > 0: block_hit_cooldown -= delta
+	if empty_click > 0: empty_click -= delta
 	recoil_offset = lerp(recoil_offset, 0.0, delta * 18.0)
 	
 	if stun_timer > 0:
@@ -179,7 +188,7 @@ func _physics_process(delta):
 		if reload_timer <= 0:
 			finish_reload()
 			
-	if Input.is_key_pressed(KEY_R) and reload_timer <= 0:
+	if Input.is_physical_key_pressed(KEY_R) and reload_timer <= 0:
 		start_reload()
 		
 	# Блок на праву кнопку миші
@@ -195,14 +204,19 @@ func _physics_process(delta):
 		
 	var input_dir = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 	if input_dir == Vector2.ZERO:
-		var kx = int(Input.is_key_pressed(KEY_D)) - int(Input.is_key_pressed(KEY_A))
-		var ky = int(Input.is_key_pressed(KEY_S)) - int(Input.is_key_pressed(KEY_W))
+		# Фізичні клавіші: працює на будь-якій розкладці
+		var kx = int(Input.is_physical_key_pressed(KEY_D)) - int(Input.is_physical_key_pressed(KEY_A))
+		var ky = int(Input.is_physical_key_pressed(KEY_S)) - int(Input.is_physical_key_pressed(KEY_W))
 		input_dir = Vector2(kx, ky).normalized()
 		
 	var cur_speed = BLOCK_SPEED if is_blocking else SPEED * (1.0 + 0.05 * bonus("speed"))
 	velocity = input_dir * cur_speed
 	if velocity.length() > 10.0:
 		walk_time += delta * 15.0
+		step_timer -= delta
+		if step_timer <= 0:
+			step_timer = 0.42 if is_blocking else 0.25
+			get_tree().call_group("sfx", "play", "step")
 	else:
 		walk_time = 0.0
 	move_and_slide()
@@ -250,7 +264,7 @@ func start_reload():
 	var max_m = WEAPON_STATS[current_weapon]["mag"]
 	if get_current_mag() >= max_m or get_current_reserve() <= 0: return
 	reload_timer = reload_time()
-	get_tree().call_group("sfx", "play", "reload")
+	get_tree().call_group("sfx", "play", "reload_" + current_weapon)
 
 func finish_reload():
 	if WEAPON_STATS[current_weapon]["type"] != "gun": return
@@ -265,11 +279,15 @@ func try_shoot():
 	var mag = get_current_mag()
 	if mag <= 0:
 		start_reload()
+		if reload_timer <= 0 and empty_click <= 0:
+			empty_click = 0.3
+			get_tree().call_group("sfx", "play", "empty")
 		return
 	var stats = WEAPON_STATS[current_weapon]
 	shoot_cooldown = stats["rate"] * (1.0 - 0.07 * bonus("fire_rate"))
 	set_current_mag(mag - 1)
-	get_tree().call_group("sfx", "play", "shotgun" if current_weapon == "shotgun" else "shot")
+	get_tree().call_group("sfx", "play", "shot_" + current_weapon)
+	get_tree().call_group("enemies", "hear", global_position)
 	get_tree().call_group("fx", "shake", 6.0 if current_weapon == "shotgun" else 2.0)
 	recoil_offset = 6.0 if current_weapon == "shotgun" else 3.5
 	
@@ -307,20 +325,26 @@ func try_melee():
 	var stats = WEAPON_STATS[current_weapon]
 	punch_cooldown = stats["rate"]
 	swing_timer = 0.25
+	get_tree().call_group("sfx", "play", "swing_" + current_weapon)
 	var dir = (get_global_mouse_position() - global_position).normalized()
 	for en in get_tree().get_nodes_in_group("enemies"):
 		if not is_instance_valid(en): continue
 		var to_en = en.global_position - global_position
 		if to_en.length() <= stats["range"] and dir.dot(to_en.normalized()) > 0.25 and not wall_between(en.global_position):
 			if en.has_method("take_damage"):
+				get_tree().call_group("sfx", "play", "hit_" + current_weapon)
 				en.take_damage(int(stats["damage"] * (1.0 + 0.2 * bonus("melee_dmg"))))
 func take_damage(amount: int, heavy_hit: bool = false):
 	if hp <= 0 or in_safe_zone or shield_timer > 0: return
+	# Після влучання є мить перепочинку, щоб кілька ворогів не вбивали миттєво
+	if Engine.get_physics_frames() * 1000 / Engine.physics_ticks_per_second < next_hit_ms: return
+	next_hit_ms = Engine.get_physics_frames() * 1000 / Engine.physics_ticks_per_second + [350, 200, 110][get_node("/root/Global").settings["difficulty"]]
 	if upgrade("reflex") > 0 and randf() < 0.2: return # ухилення
 	
 	# Блок на ПКМ поглинає удар
 	if is_blocking and stamina > 10.0:
 		stamina = max(0.0, stamina - (35.0 if heavy_hit else 20.0))
+		get_tree().call_group("sfx", "play", "block")
 		if stamina <= 0.0:
 			is_blocking = false
 			block_broken_timer = 2.0

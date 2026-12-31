@@ -1,7 +1,13 @@
 extends Node
 
+const Loc = preload("res://Scripts/loc.gd")
 const Sfx = preload("res://Scripts/sfx.gd")
 const SAVE_PATH = "user://savegame.save"
+const DEFAULT_SETTINGS = {
+	"lang": "ua", "difficulty": 1, "volume": 8, "fullscreen": false, "vsync": true,
+	"fps_limit": 0, "show_fps": false, "shake": true, "numbers": true,
+	"minimap": true, "zoom": 100, "bike": true
+}
 
 var current_level: int = 1
 var max_level: int = 1
@@ -14,9 +20,38 @@ var hoodie_color: Color = Color(0.11, 0.11, 0.14)
 var owned_weapons: Array = ["pistol"]
 var equipped_weapon: String = "pistol"
 var menu_data: Dictionary = {}
+var settings: Dictionary = DEFAULT_SETTINGS.duplicate()
+var fps_label: Label = null
 
 func _ready():
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	var layer = CanvasLayer.new()
+	layer.layer = 100
+	add_child(layer)
+	fps_label = Label.new()
+	fps_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	fps_label.position += Vector2(12, -30)
+	fps_label.add_theme_constant_override("outline_size", 5)
+	fps_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	layer.add_child(fps_label)
 	load_game()
+	apply_settings()
+
+func _process(_delta):
+	if fps_label.visible: fps_label.text = "FPS %d" % Engine.get_frames_per_second()
+
+func apply_settings():
+	Loc.lang = settings["lang"]
+	fps_label.visible = settings["show_fps"]
+	Engine.max_fps = settings["fps_limit"]
+	var volume = settings["volume"] / 10.0
+	AudioServer.set_bus_mute(0, volume <= 0.0)
+	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(volume, 0.001)))
+	if DisplayServer.get_name() == "headless": return
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if settings["vsync"] else DisplayServer.VSYNC_DISABLED)
+	var is_full = DisplayServer.window_get_mode() in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]
+	if settings["fullscreen"] != is_full:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if settings["fullscreen"] else DisplayServer.WINDOW_MODE_WINDOWED)
 
 func save_game():
 	var data = {
@@ -32,7 +67,7 @@ func save_game():
 		"owned_weapons": owned_weapons,
 		"equipped_weapon": equipped_weapon,
 		"menu_data": menu_data,
-		"sound_on": Sfx.enabled
+		"settings": settings
 	}
 	var file = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if file:
@@ -49,7 +84,7 @@ func load_game():
 	file.close()
 	if typeof(data) != TYPE_DICTIONARY:
 		return
-		
+
 	current_level = clamp(int(data.get("current_level", 1)), 1, 15)
 	max_level = clamp(int(data.get("max_level", current_level)), current_level, 15)
 	money = max(0, int(data.get("money", 0)))
@@ -72,12 +107,27 @@ func load_game():
 	var saved_menu = data.get("menu_data", {})
 	if typeof(saved_menu) == TYPE_DICTIONARY:
 		menu_data = saved_menu
-	Sfx.enabled = bool(data.get("sound_on", true))
+	load_settings(data)
+
+# Беремо лише відомі налаштування правильного типу
+func load_settings(data: Dictionary):
+	var saved = data.get("settings")
+	if typeof(saved) != TYPE_DICTIONARY:
+		# Збереження зі старої версії: мова була в меню, а звук окремо
+		saved = {"lang": menu_data.get("lang", "ua")}
+		if not data.get("sound_on", true): saved["volume"] = 0
+	for key in DEFAULT_SETTINGS:
+		if typeof(saved.get(key)) == typeof(DEFAULT_SETTINGS[key]): settings[key] = saved[key]
+	if not Loc.LANGS.has(settings["lang"]): settings["lang"] = "ua"
+	settings["difficulty"] = clampi(settings["difficulty"], 0, 2)
+	settings["volume"] = clampi(settings["volume"], 0, 10)
+	settings["zoom"] = clampi(settings["zoom"], 80, 140)
 
 func add_ending(id: String):
 	if not endings.has(id): endings.append(id)
 	save_game()
 
+# Налаштування залишаються, стирається лише прогрес
 func reset_progress():
 	current_level = 1
 	max_level = 1
@@ -88,5 +138,5 @@ func reset_progress():
 	hoodie_color = Color(0.11, 0.11, 0.14)
 	owned_weapons = ["pistol"]
 	equipped_weapon = "pistol"
-	menu_data = {"lang": menu_data.get("lang", "ua")}
+	menu_data = {}
 	save_game()

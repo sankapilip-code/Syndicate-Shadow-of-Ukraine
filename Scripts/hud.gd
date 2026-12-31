@@ -1,26 +1,74 @@
 extends Control
 # Панель гравця: здоров'я, гроші, слоти зброї та патрони
 
-const NAMES = {"ak47": "АК-47", "shotgun": "ДРОБОВИК", "uzi": "УЗІ", "pistol": "ПІСТОЛЕТ", "knife": "НІЖ", "bat": "БИТА", "knuckles": "КАСТЕТ"}
+const Loc = preload("res://Scripts/loc.gd")
 
 var world = null
+var boxes = {}
+var map_base: Control = null # нерухома частина мінікарти, малюється один раз
+var map_scale = 1.0
+var map_shift = Vector2.ZERO
+var map_frame = Rect2()
 
 func _ready():
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map_base = Control.new()
+	map_base.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	map_base.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map_base.show_behind_parent = true
+	map_base.draw.connect(draw_map_base)
+	add_child(map_base)
 
 func box(r: Rect2, border: Color, bg: Color = Color(0.05, 0.04, 0.09, 0.85)):
-	var sb = StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(10)
-	draw_style_box(sb, r)
+	draw_style_box(box_style(border, bg), r)
+
+func box_style(border: Color, bg: Color) -> StyleBoxFlat:
+	var key = [border, bg]
+	if not boxes.has(key):
+		var sb = StyleBoxFlat.new()
+		sb.bg_color = bg
+		sb.border_color = border
+		sb.set_border_width_all(2)
+		sb.set_corner_radius_all(10)
+		boxes[key] = sb
+	return boxes[key]
 
 func text(pos: Vector2, value: String, px: int, col: Color = Color.WHITE, width: float = -1, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT):
 	var font = ThemeDB.fallback_font
 	draw_string_outline(font, pos, value, align, width, px, 5, Color(0, 0, 0, 0.9))
 	draw_string(font, pos, value, align, width, px, col)
+
+# Мінікарта: кімнати, стіни, гравець і вороги, які поруч або вже помітили гравця
+func draw_map_base():
+	map_frame = Rect2(size.x - 234, 14, 220, 140)
+	map_base.draw_style_box(box_style(Color(0.45, 0.3, 0.75), Color(0.03, 0.03, 0.07, 0.82)), map_frame)
+	var area: Rect2 = world.rooms[0]["rect"]
+	for r in world.rooms: area = area.merge(r["rect"])
+	area = area.grow(90)
+	map_scale = minf((map_frame.size.x - 12) / area.size.x, (map_frame.size.y - 12) / area.size.y)
+	map_shift = map_frame.get_center() - area.get_center() * map_scale
+	for r in world.rooms:
+		map_base.draw_rect(Rect2(r["rect"].position * map_scale + map_shift, r["rect"].size * map_scale), Color(r["col"].lightened(0.12), 0.75))
+	for w in world.walls:
+		map_base.draw_rect(Rect2(w.position * map_scale + map_shift, (w.size * map_scale).max(Vector2(1.5, 1.5))), Color(0.75, 0.72, 0.85))
+
+func draw_minimap(p):
+	var frame = map_frame
+	var k = map_scale
+	var shift = map_shift
+	for d in world.doors:
+		draw_circle(d["center"] * k + shift, 1.8, Color(0.4, 0.95, 0.5) if d["is_open"] else Color(1.0, 0.65, 0.2))
+	for item in get_tree().get_nodes_in_group("loot"):
+		if item.loot_type == "medkit": draw_circle(item.global_position * k + shift, 1.8, Color(1.0, 0.6, 0.75))
+	for en in get_tree().get_nodes_in_group("enemies"):
+		if en.alert_timer > 0 or en.global_position.distance_to(p.global_position) < 330.0:
+			draw_circle(en.global_position * k + shift, 3.0, Color(1.0, 0.25, 0.25))
+	if world.current_level == 5 and not world.max_event_done:
+		draw_circle(world.max_toilet_pos * k + shift, 3.5, Color(0.3, 0.7, 1.0))
+	var me = (p.global_position * k + shift).clamp(frame.position + Vector2(6, 6), frame.end - Vector2(6, 6))
+	draw_circle(me, 4.5, Color.BLACK)
+	draw_circle(me, 3.3, Color(0.3, 1.0, 0.5))
 
 # Підказка на 5 рівні: напис зверху і стрілка від гравця до зачиненого туалету
 func draw_find_max(p):
@@ -28,8 +76,8 @@ func draw_find_max(p):
 	var w = 440.0
 	var r = Rect2(max(326.0, (size.x - w) * 0.5), 14, w, 50)
 	box(r, blue)
-	text(r.position + Vector2(0, 21), "ВОРОГІВ БІЛЬШЕ НЕМАЄ", 14, Color(1.0, 0.8, 0.3), w, HORIZONTAL_ALIGNMENT_CENTER)
-	text(r.position + Vector2(0, 41), "Хтось плаче в туалеті. Іди за стрілкою!", 16, Color.WHITE, w, HORIZONTAL_ALIGNMENT_CENTER)
+	text(r.position + Vector2(0, 21), Loc.t("no_enemies"), 14, Color(1.0, 0.8, 0.3), w, HORIZONTAL_ALIGNMENT_CENTER)
+	text(r.position + Vector2(0, 41), Loc.t("crying"), 15, Color.WHITE, w, HORIZONTAL_ALIGNMENT_CENTER)
 	var canvas = world.get_viewport().get_canvas_transform()
 	var from = canvas * p.global_position
 	var dir = (canvas * world.max_toilet_pos - from).normalized()
@@ -44,14 +92,23 @@ func _draw():
 
 	# Зверху зліва: рівень, здоров'я, гроші
 	box(Rect2(14, 14, 300, 104), pink)
-	text(Vector2(28, 38), "РІВЕНЬ %d/15: %s" % [world.current_level, world.theme_info["name"]], 14, Color(1.0, 0.8, 0.3))
+	text(Vector2(28, 38), world.level_title(), 14, Color(1.0, 0.8, 0.3), 280)
 	var hp_part = clamp(float(p.hp) / p.max_hp, 0.0, 1.0)
 	var hp_col = Color(0.95, 0.2, 0.3) if p.hp <= 35 else Color(0.2, 0.85, 0.45)
 	draw_rect(Rect2(28, 48, 270, 22), Color(0, 0, 0, 0.6))
 	draw_rect(Rect2(30, 50, 266 * hp_part, 18), hp_col)
 	text(Vector2(28, 65), "%d HP" % p.hp, 15, Color.WHITE, 270, HORIZONTAL_ALIGNMENT_CENTER)
 	text(Vector2(28, 100), "$%d" % p.money, 20, Color(0.3, 1.0, 0.5))
-	text(Vector2(150, 100), "[G] Гранати: %d" % world.flashbang_ammo, 14, Color(0.4, 0.85, 1.0))
+	text(Vector2(120, 90), "[G] %s: %d" % [Loc.t("grenades"), world.flashbang_ammo], 13, Color(0.4, 0.85, 1.0))
+	text(Vector2(120, 108), "%s: %d" % [Loc.t("enemies"), get_tree().get_nodes_in_group("enemies").size()], 13, Color(1.0, 0.5, 0.5))
+	map_base.visible = get_node("/root/Global").settings["minimap"]
+	if map_base.visible: draw_minimap(p)
+	if world.is_arriving:
+		if world.manual_bike:
+			var hint = Rect2((size.x - 460) * 0.5, size.y - 74, 460, 44)
+			box(hint, Color(0.3, 1.0, 0.5))
+			text(hint.position + Vector2(0, 28), Loc.t("bike_hint"), 16, Color.WHITE, 460, HORIZONTAL_ALIGNMENT_CENTER)
+		return
 
 	if world.need_find_max: draw_find_max(p)
 
@@ -65,15 +122,15 @@ func _draw():
 		var r = Rect2(x0 + i * (w + 8), y - (8 if active else 0), w, 62 + (8 if active else 0))
 		box(r, Color(1.0, 0.82, 0.2) if active else Color(0.35, 0.3, 0.5), Color(0.2, 0.13, 0.05, 0.92) if active else Color(0.05, 0.04, 0.09, 0.8))
 		text(r.position + Vector2(9, 20), str(i + 1), 18, Color(1.0, 0.82, 0.2))
-		text(Vector2(r.position.x, r.end.y - 14), NAMES.get(id, "пусто"), 15, Color.WHITE if id != "" else Color(0.5, 0.5, 0.6), w, HORIZONTAL_ALIGNMENT_CENTER)
+		text(Vector2(r.position.x, r.end.y - 14), Loc.t("w_" + id if id != "" else "empty"), 15 if Loc.t("w_" + id).length() < 12 else 12, Color.WHITE if id != "" else Color(0.5, 0.5, 0.6), w, HORIZONTAL_ALIGNMENT_CENTER)
 
 	# Знизу справа: патрони
 	var a = Rect2(size.x - 214, size.y - 112, 200, 98)
 	box(a, Color(0.3, 0.8, 1.0))
-	text(a.position + Vector2(14, 22), NAMES.get(p.current_weapon, ""), 14, Color(0.6, 0.85, 1.0))
+	text(a.position + Vector2(14, 22), Loc.t("w_" + p.current_weapon), 14, Color(0.6, 0.85, 1.0))
 	var stats = p.WEAPON_STATS[p.current_weapon]
 	if stats["type"] != "gun":
-		text(a.position + Vector2(14, 66), "БЛИЖНІЙ БІЙ", 20)
+		text(a.position + Vector2(14, 66), Loc.t("melee"), 18, Color.WHITE, 180)
 		return
 	var mag = p.get_current_mag()
 	text(a.position + Vector2(14, 66), str(mag), 40, Color(1.0, 0.35, 0.35) if mag <= stats["mag"] / 4 else Color.WHITE)
