@@ -203,6 +203,7 @@ func _ready():
 	money_lbl = make_label(Vector2(916, 25), Vector2(196, 40), 26, CASH, HORIZONTAL_ALIGNMENT_RIGHT)
 
 	var tabs = ["lobby", "contracts", "garage", "weapons", "upgrades", "locker", "decor", "settings"]
+	if not Cars.ON: tabs.erase("garage")
 	for i in range(tabs.size()):
 		var t = tabs[i]
 		tab_btns[t] = nav_button(136 + i * 45, func(): switch_tab(t))
@@ -329,7 +330,7 @@ func _on_play():
 	var g = get_node("/root/Global")
 	g.race_mode = false
 	g.on_foot = false
-	get_tree().change_scene_to_file("res://Scenes/drive.tscn" if g.settings["bike"] else "res://Scenes/world.tscn")
+	get_tree().change_scene_to_file("res://Scenes/drive.tscn" if Cars.ON and g.settings["bike"] else "res://Scenes/world.tscn")
 
 func start_race():
 	save_menu()
@@ -439,7 +440,7 @@ func _on_bg_draw():
 	draw_gold(gold)
 	draw_decor(gold)
 	var shown = Cars.LIST[view_car]["id"]
-	Cars.side(bg_node, Vector2(395, -2), shown, cars.get(shown, {}))
+	if Cars.ON: Cars.side(bg_node, Vector2(395, -2), shown, cars.get(shown, {}))
 
 func _on_live_draw():
 	var gold = Color(1.0, 0.82, 0.24)
@@ -880,7 +881,7 @@ func fill_contracts(x: float, y: float):
 				say(c, Vector2(250, 67), "$%d" % int(q["pay"]), 17, CASH, 118, HORIZONTAL_ALIGNMENT_RIGHT))
 	add_info(Rect2(x, y + 268, 384, 74), func(c):
 		say(c, Vector2(16, 30), Loc.t("q_done") % int(quests["done"]), 15, Color.WHITE, 352)
-		say(c, Vector2(16, 56), "%s: %.1f" % [Loc.t("race_rec"), float(race_best)], 14, AMBER, 352))
+		if Cars.ON: say(c, Vector2(16, 56), "%s: %.1f" % [Loc.t("race_rec"), float(race_best)], 14, AMBER, 352))
 
 func price_color(cost: int) -> Color:
 	return CASH if money >= cost else Color(1.0, 0.45, 0.42)

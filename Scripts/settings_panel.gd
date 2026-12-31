@@ -4,6 +4,7 @@ extends VBoxContainer
 signal lang_changed
 
 const Loc = preload("res://Scripts/loc.gd")
+const Cars = preload("res://Scripts/cars.gd")
 const COL_W = 240.0
 const OPTIONS = {
 	"difficulty": [0, 1, 2],
@@ -33,6 +34,7 @@ func _ready():
 	grid.add_theme_constant_override("v_separation", 5)
 	add_child(grid)
 	for key in ORDER:
+		if key == "bike" and not Cars.ON: continue
 		if OS.has_feature("web") and key in ["fullscreen", "vsync"]: continue
 		var b = Button.new()
 		b.custom_minimum_size = Vector2(COL_W, 32)

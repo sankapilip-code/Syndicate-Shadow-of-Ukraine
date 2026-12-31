@@ -13,7 +13,7 @@ var start_grace_timer = 0.5
 
 # Машина Давіда біля будинку: у багажнику патрони й аптечка
 const CAR_SPOT = Vector2(-505, 130)
-var has_car = true
+var has_car = Cars.ON
 var trunk_used = false
 var car_id = "zhuk"
 var car_conf = {}
@@ -72,7 +72,7 @@ func _ready():
 	if g:
 		if g.has_method("load_game"): g.load_game()
 		current_level = g.current_level
-		has_car = not g.on_foot
+		has_car = Cars.ON and not g.on_foot
 		car_id = str(g.menu_data.get("car_id", "zhuk"))
 		car_conf = g.menu_data.get("cars", {}).get(car_id, {})
 	theme_info = Levels.info(current_level)

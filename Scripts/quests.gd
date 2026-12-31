@@ -13,8 +13,15 @@ const KINDS = {
 	"km": [8, 3, 90, 30]
 }
 
+# Завдання, які можна виконати лише за кермом
+const DRIVING = ["gang", "coin", "near", "jump", "km"]
+const Cars = preload("res://Scripts/cars.gd")
+
+static func usable(kind: String) -> bool:
+	return KINDS.has(kind) and (Cars.ON or not kind in DRIVING)
+
 static func new_quest(done: int, taken: Array) -> Dictionary:
-	var free = KINDS.keys().filter(func(k): return not taken.has(k))
+	var free = KINDS.keys().filter(func(k): return usable(k) and not taken.has(k))
 	var kind = free.pick_random()
 	var k = KINDS[kind]
 	var step = mini(int(done / 3.0), 8)
@@ -24,7 +31,7 @@ static func new_quest(done: int, taken: Array) -> Dictionary:
 static func ready(data) -> Dictionary:
 	var q = data if typeof(data) == TYPE_DICTIONARY else {}
 	var done = int(q.get("done", 0))
-	var list = q.get("list", []).filter(func(x): return typeof(x) == TYPE_DICTIONARY and KINDS.has(x.get("kind", "")))
+	var list = q.get("list", []).filter(func(x): return typeof(x) == TYPE_DICTIONARY and usable(x.get("kind", "")))
 	while list.size() < 3: list.append(new_quest(done, list.map(func(x): return x["kind"])))
 	return {"done": done, "list": list.slice(0, 3)}
 
@@ -40,6 +47,8 @@ static func claim(q: Dictionary, i: int) -> int:
 	var x = q["list"][i]
 	if x["have"] < x["goal"]: return 0
 	q["done"] += 1
-	var taken = q["list"].map(func(y): return y["kind"])
+	var taken = []
+	for k in range(q["list"].size()):
+		if k != i: taken.append(q["list"][k]["kind"])
 	q["list"][i] = new_quest(q["done"], taken)
 	return x["pay"]
