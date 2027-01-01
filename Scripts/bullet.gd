@@ -17,7 +17,7 @@ func _ready():
 		$ColorRect.size = Vector2(long, 4)
 		$ColorRect.position = Vector2(-long * 0.5, -2)
 		$ColorRect.color = Color(1.0, 0.2, 0.2) if is_enemy_bullet else Color(1.0, 0.9, 0.2)
-	await get_tree().create_timer(2.5).timeout
+	await get_tree().create_timer(2.5, false).timeout # на паузі куля теж чекає
 	queue_free()
 
 func _physics_process(delta):

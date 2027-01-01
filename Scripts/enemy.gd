@@ -1229,8 +1229,8 @@ func take_damage(amount: int, by: int = 1):
 		hurt_sum += amount
 		if not called_dogs and hp < max_hp * 0.5:
 			called_dogs = true
-			for i in range(2): get_parent().spawn_enemy("dog", "bite", reachable(global_position + Vector2(40 - i * 80, 30))).notice_player()
-			if get_parent().get("total_enemies") != null: get_parent().total_enemies += 2
+			get_parent().total_enemies += 2
+			call_dogs.call_deferred() # посеред влучання кулі фізика не дає додавати нові тіла
 		if hurt_sum > max_hp * 0.16 and blink_cooldown <= 0.0: blink()
 	if enemy_role == "boss" and hp <= 1 and not crew():
 		hp = 1
@@ -1239,6 +1239,9 @@ func take_damage(amount: int, by: int = 1):
 		return
 	if hp <= 0:
 		die(true)
+
+func call_dogs():
+	for i in range(2): get_parent().spawn_enemy("dog", "bite", reachable(global_position + Vector2(40 - i * 80, 30))).notice_player()
 
 func die(_heavy_hit: bool = false):
 	if is_dead: return

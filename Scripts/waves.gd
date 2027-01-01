@@ -5,6 +5,7 @@ const Loc = preload("res://Scripts/loc.gd")
 const MAPS = [4, 6, 11, 14] # просторі будинки, де зручно оборонятися
 const BREAK_TIME = 6.0
 const MAX_ENEMIES = 32
+const MAX_LOOT = 120
 
 var world = null
 var wave = 0
@@ -106,4 +107,7 @@ func reward(n: int):
 	if not g: return
 	g.money = p.money
 	g.best_wave = maxi(g.best_wave, wave)
+	# За десятки хвиль набираються сотні предметів. Найстаріші прибираємо, щоб гра не важчала
+	var old = get_tree().get_nodes_in_group("loot").filter(func(l): return l.loot_type in l.AUTO)
+	for l in old.slice(0, maxi(0, old.size() - MAX_LOOT)): l.queue_free()
 	g.save_game()
