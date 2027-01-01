@@ -68,6 +68,7 @@ var play_btn: Button = null
 var endings_lbl: Label = null
 var money_lbl: Label = null
 var tab_btns = {}
+var has_online = false # вкладка є, але без кнопки зліва: у неї заходять через «Режими гри»
 
 var armor_off = false # куплений бронежилет можна зняти
 var tips = [] # підказки, які вже показували (world.gd)
@@ -255,7 +256,8 @@ func _ready():
 	money_lbl = make_label(Vector2(916, 25), Vector2(196, 40), 26, CASH, HORIZONTAL_ALIGNMENT_RIGHT)
 
 	var tabs = ["lobby", "contracts", "goals", "garage", "weapons", "upgrades", "partner", "locker", "decor", "online", "settings"]
-	if not net or OS.has_feature("web"): tabs.erase("online")
+	has_online = net != null and not OS.has_feature("web")
+	tabs.erase("online")
 	if not Cars.ON: tabs.erase("garage")
 	for i in range(tabs.size()):
 		var t = tabs[i]
@@ -297,7 +299,7 @@ func _ready():
 
 	if net: net.changed.connect(_on_net_changed)
 	if net: net.leave_level()
-	switch_tab("online" if net and (net.active or net.error != "") and tabs.has("online") else "lobby")
+	switch_tab("online" if has_online and (net.active or net.error != "") else "lobby")
 	fit_screen()
 	get_viewport().size_changed.connect(fit_screen)
 	move_camera(1.0)
@@ -347,7 +349,7 @@ func open_modes():
 		"guns": Loc.t("wave_best_time") % clock_text(g.best_gun) if g.best_gun > 0 else Loc.t("no_record")}
 	if is_guest():
 		for id in ["story", "waves", "bosses", "guns", "night", "defend"]: modes.blocked[id] = Loc.t("m_host")
-	if not tab_btns.has("online"): modes.blocked["online"] = Loc.t("m_no_web")
+	if not has_online: modes.blocked["online"] = Loc.t("m_no_web")
 	modes.picked.connect(pick_mode)
 	add_child(modes)
 
