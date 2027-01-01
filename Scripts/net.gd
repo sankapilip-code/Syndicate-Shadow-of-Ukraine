@@ -33,10 +33,13 @@ var code_state = ""
 var my_code = ""
 var allow_local = false # лише для перевірок на одному комп'ютері
 var targets = []        # господар: [адреса друга, порт, доки пробувати, скільки портів ще перебрати]
+var friend_ips = {}     # id -> адреса, з якої зайшов друг
 var knock_ports = [1024, 65535]
 var horde = []          # гість із непередбачуваним портом: багато сокетів, кожен зі своїм портом назовні
 var horde_size = 256
 var tries = 0
+var typed = ""          # код друга, який уже вводили: до закриття гри, без запису на диск
+var heard = 0           # коли востаннє щось прийшло від господаря на рівні
 var goal = {}           # гість: куди заходимо
 var stun_addr = []      # кому нагадуємо про себе, щоб роутер не закрив шлях
 var knock_timer = 0.0
@@ -50,6 +53,7 @@ func _ready():
 	multiplayer.connection_failed.connect(func(): if goal.is_empty(): stop("on_fail")) # за кодом пробуємо далі
 	multiplayer.server_disconnected.connect(_on_host_lost)
 	multiplayer.peer_disconnected.connect(_on_peer_left)
+	multiplayer.peer_connected.connect(func(id): aim_knocks(id, false))
 
 func crew():
 	return get_tree().get_first_node_in_group("crew")
@@ -57,7 +61,10 @@ func crew():
 # Господар зник: гра без нього далі не піде
 func _on_host_lost():
 	var in_game = crew() != null
-	stop("on_lost")
+	# Розрив зв'язку ENet помічає лише після кількох секунд тиші. Без тиші господар вийшов сам
+	var silence = Time.get_ticks_msec() - heard
+	printerr("host lost, in game: ", in_game, ", silence ms: ", silence)
+	stop("on_gone" if in_game and silence < 3000 else "on_lost")
 	if in_game: to_menu()
 
 func to_menu():
@@ -83,6 +90,7 @@ func host() -> bool:
 func join(ip: String) -> bool:
 	stop()
 	ip = ip.strip_edges()
+	typed = ip if is_code(ip) else ""
 	if is_code(ip): return join_code(ip)
 	if not ip.is_valid_ip_address():
 		stop("on_bad_ip")
@@ -122,6 +130,7 @@ func _on_connected():
 
 func _on_peer_left(id: int):
 	states.erase(id)
+	aim_knocks(id, true)
 	if crew(): crew().peer_left(id)
 	if players.erase(id) and is_host(): send_roster()
 	changed.emit()
@@ -209,6 +218,7 @@ func send_snap(data: PackedFloat32Array, to: Array):
 
 @rpc("authority", "unreliable")
 func snap(data: PackedFloat32Array):
+	heard = Time.get_ticks_msec()
 	if crew(): crew().on_snap(data)
 
 @rpc("authority", "call_local", "reliable")
@@ -385,6 +395,19 @@ func add_friend(text: String) -> bool:
 	knock_timer = 0.0
 	return true
 
+# Друг зайшов: далі перебирати порти не треба, це лише забиває роутер. Вилетів: пробиваємо шлях знову
+func aim_knocks(id: int, on: bool):
+	if not is_host(): return
+	var ip = ""
+	if on: ip = friend_ips.get(id, "")
+	else:
+		ip = multiplayer.multiplayer_peer.get_peer(id).get_remote_address()
+		friend_ips[id] = ip
+	for t in targets:
+		if t[0] != ip: continue
+		t[3] = KNOCKS if on else 0
+		if on: t[2] = Time.get_ticks_msec() + CODE_WAIT
+
 func join_code(text: String) -> bool:
 	var c = read_code(text)
 	if not good_target(c) or c["port"] == ANY_PORT:
@@ -468,8 +491,8 @@ func _process(delta):
 	knock_timer -= delta
 	if knock_timer <= 0.0:
 		knock_timer = 0.1
-		targets = targets.filter(func(t): return Time.get_ticks_msec() < t[2] and t[3] > 0)
 		for t in targets:
+			if Time.get_ticks_msec() > t[2] or t[3] <= 0: continue
 			var blind = t[1] == ANY_PORT
 			for i in 30 if blind else 1:
 				socket.socket_send(t[0], randi_range(knock_ports[0], knock_ports[1]) if blind else t[1], PackedByteArray([255, 255, 0, 0]))

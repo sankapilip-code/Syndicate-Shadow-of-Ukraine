@@ -1045,7 +1045,8 @@ func fill_online(x: float, y: float):
 			net.host(), false)
 		hb.size.y = 46
 		hb.add_theme_stylebox_override("normal", slab(Color(0.06, 0.3, 0.16, 0.96), CASH))
-		var ip = add_field(Loc.t("on_ip"), g.settings["last_ip"], x, y + 122, 384, 120)
+		var old = net.typed if net.typed != "" else g.settings["last_ip"]
+		var ip = add_field(Loc.t("on_ip"), "" if old.begins_with("127.") else old, x, y + 122, 384, 120)
 		ip.placeholder_text = "192.168.1.5"
 		var jb = add_btn(Loc.t("on_join"), x, y + 184, 384, func():
 			if not net.is_code(ip.text): g.settings["last_ip"] = ip.text.strip_edges()
