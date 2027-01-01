@@ -20,6 +20,8 @@ var best_boss: int = 0 # скільки раундів пройдено в ре�
 var best_gun: int = 0 # найшвидша гонка зброї, секунди. 0 - ще не проходив
 var skill_xp: int = 0 # досвід за вбивства, у броні росте втричі швидше
 const MAX_SKILL = 20
+# Сюди вставити запрошення на свій сервер, наприклад "https://discord.gg/xxxxxxx". Поки порожньо, кнопка пише «скоро»
+const DISCORD = ""
 
 var hoodie_color: Color = Color(0.11, 0.11, 0.14)
 var owned_weapons: Array = ["pistol"]

@@ -77,4 +77,4 @@ func show_value(b: Button, key: String):
 		"fps_limit": txt = str(v) if v > 0 else Loc.t("no_limit")
 		_: txt = Loc.t("on") if v else Loc.t("off")
 	b.text = Loc.t("s_" + key) + ": " + txt
-	Loc.fit(b, COL_W, 13)
+	Loc.fit(b, COL_W - 18, 13) # поля скошеної кнопки з'їдають краї

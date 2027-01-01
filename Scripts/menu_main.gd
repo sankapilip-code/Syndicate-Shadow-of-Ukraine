@@ -1,5 +1,6 @@
 extends Control
 
+const LobbyLife = preload("res://Scripts/lobby_life.gd")
 const Season = preload("res://Scripts/season.gd")
 const Hero = preload("res://Scripts/hero_draw.gd")
 const Gun = preload("res://Scripts/gun_draw.gd")
@@ -61,6 +62,22 @@ var skin_colors = [Color(0.95, 0.76, 0.62), Color(0.82, 0.58, 0.42), Color(0.36,
 var coins = []
 var dive_timer = 0.0
 var vault_open_progress = 0.0
+var vault_btn: Button = null # сам сейф і є кнопкою банку
+var vault_hover = 0.0
+var vault_shake = 0.0
+var drip = 0.0 # монети, що сиплються з Давида
+var life: Node = null # перехожі, машина, кіт, салюти (lobby_life.gd)
+var viewing = false # режим «роздивитися»: без кнопок, камерою керує гравець
+var view_at = Vector2(110, -130)
+var view_zoom = 1.15
+var view_hidden = []
+var view_ui: Control = null
+var view_drag = -1.0 # скільки протягнули з моменту натискання; -1 - не тягнемо
+var touches = {}
+var toast_lbl: Label = null
+var look_btn: Button = null
+var discord_btn: Button = null
+const VAULT = Vector2(215, -128)
 
 var bg_node: Node2D = null
 var preview_node: Node2D = null
@@ -129,7 +146,7 @@ const PANEL_X = 716.0
 const PANEL_Y = 92.0
 # Куди дивиться камера: [точка сцени, місце на екрані, наближення]. Давід стоїть у точці (0, 0)
 const SHOTS = {
-	"lobby": [Vector2(0, -60), Vector2(455, 395), 1.0],
+	"lobby": [Vector2(0, -60), Vector2(412, 395), 1.0],
 	"locker": [Vector2(0, -75), Vector2(500, 350), 1.7],
 	"weapons": [Vector2(0, -70), Vector2(500, 370), 1.35],
 	"garage": [Vector2(530, -40), Vector2(505, 390), 1.25],
@@ -150,7 +167,7 @@ var live_node: Node2D = null # усе, що рухається; решту сц�
 var scene_key = ""
 # Сцена з сейфом і золотом складається з сотень фігур. Малюємо її один раз у картинку,
 # а щокадру показуємо лише картинку: на телефоні меню інакше гальмувало й гріло його
-const ART = Rect2(-300, -345, 750, 470)
+const ART = Rect2(-780, -345, 1880, 470) # разом з вулицею для режиму «роздивитися»
 var art_vp: SubViewport = null
 var art: Node2D = null
 var art_sprite: Sprite2D = null
@@ -160,7 +177,7 @@ var ui_node: Control = null
 var name_lbl: Label = null
 var quit_btn: Button = null
 var focus = Vector2(0, -60)
-var anchor = Vector2(455, 395)
+var anchor = Vector2(412, 395)
 var zoom = 1.0
 var clock = 0.0
 
@@ -243,6 +260,10 @@ func _ready():
 	preview_node.scale = Vector2(2.6, 2.6)
 	preview_node.draw.connect(_on_preview_draw)
 	bg_node.add_child(preview_node)
+	life = LobbyLife.new()
+	add_child(life)
+	life.setup(self, bg_node)
+	life.decorate(art)
 	rain_node = layer(_on_rain_draw)
 	ui_node = Control.new()
 	ui_node.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -301,6 +322,7 @@ func _ready():
 	wire_sound(play_btn)
 	add_child(play_btn)
 
+	add_extra_buttons()
 	if net: net.changed.connect(_on_net_changed)
 	if net: net.leave_level()
 	add_updater.call_deferred()
@@ -334,9 +356,124 @@ func wire_sound(b: Button):
 func click_sound(loudness: float):
 	if is_inside_tree(): get_tree().call_group("sfx", "play", "click", loudness)
 
+# Дві маленькі кнопки лобі: роздивитися все довкола та наш Discord
+func add_extra_buttons():
+	look_btn = small_button(Loc.t("look"), Rect2(716, 27, 188, 36), Color(0.08, 0.12, 0.2), ICE, open_view)
+	discord_btn = small_button("DISCORD", Rect2(34, 552, 226, 40), Color(0.28, 0.31, 0.78), Color(0.72, 0.76, 1.0), open_discord)
+	toast_lbl = make_label(Vector2(276, 556), Vector2(430, 30), 15, Color(0.85, 0.88, 1.0))
+	toast_lbl.modulate.a = 0.0
+
+func small_button(txt: String, area: Rect2, bg: Color, edge: Color, cb: Callable) -> Button:
+	var b = Button.new()
+	b.text = txt
+	b.clip_text = true
+	Loc.fit(b, area.size.x - 16, 16)
+	b.position = area.position
+	b.size = area.size
+	for state in [["normal", bg], ["hover", bg.lightened(0.18)], ["pressed", bg.darkened(0.25)]]:
+		b.add_theme_stylebox_override(state[0], slab(state[1], edge, 0.12))
+	b.add_theme_color_override("font_color", Color.WHITE)
+	b.pressed.connect(cb)
+	wire_sound(b)
+	add_child(b)
+	return b
+
+func toast(text: String):
+	toast_lbl.text = text
+	toast_lbl.modulate.a = 1.0
+	create_tween().tween_property(toast_lbl, "modulate:a", 0.0, 0.8).set_delay(2.2)
+
+func open_discord():
+	var url: String = get_node("/root/Global").DISCORD
+	if url == "": return toast(Loc.t("discord_soon"))
+	OS.shell_open(url)
+
+# --- Режим «роздивитися» ---
+func open_view():
+	if viewing: return
+	close_modes()
+	if current_tab != "lobby": switch_tab("lobby")
+	viewing = true
+	view_at = Vector2(110, -130)
+	view_zoom = 1.15
+	view_drag = -1.0
+	touches.clear()
+	view_hidden = []
+	for child in get_children():
+		if child is Control and child.visible:
+			child.visible = false
+			view_hidden.append(child)
+	view_ui = Control.new()
+	view_ui.set_anchors_preset(Control.PRESET_FULL_RECT)
+	view_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(view_ui)
+	var hint = make_label(Vector2(0, 606), Vector2(1152, 30), 15, Color(1, 1, 1, 0.85), HORIZONTAL_ALIGNMENT_CENTER)
+	hint.reparent(view_ui)
+	hint.text = Loc.t("look_hint")
+	create_tween().tween_property(hint, "modulate:a", 0.0, 1.0).set_delay(4.0)
+	var back = small_button(Loc.t("look_close"), Rect2(952, 24, 170, 46), Color(0.55, 0.07, 0.13), AMBER, close_view)
+	back.reparent(view_ui)
+
+func close_view():
+	if not viewing: return
+	viewing = false
+	view_ui.queue_free()
+	view_ui = null
+	for child in view_hidden:
+		if is_instance_valid(child): child.visible = true
+	view_hidden = []
+
+func view_move(by: Vector2):
+	view_at = (view_at - by / zoom).clamp(Vector2(-420, -300), Vector2(700, 30))
+
+func view_scale(k: float):
+	view_zoom = clampf(view_zoom * k, 0.85, 2.4)
+
+# Натискання повз кнопки: у лобі оживають речі, а під час огляду ще й тягнеться камера
+func _gui_input(event):
+	if current_tab != "lobby" or is_instance_valid(modes): return
+	if event is InputEventMouseButton:
+		if viewing and event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP: return view_scale(1.1)
+		if viewing and event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN: return view_scale(1.0 / 1.1)
+		if event.button_index != MOUSE_BUTTON_LEFT: return
+		if not viewing:
+			if event.pressed: poke(event.position)
+			return
+		# Під час огляду відрізняємо дотик від протягування
+		if event.pressed: view_drag = 0.0
+		else:
+			if view_drag >= 0.0 and view_drag < 12.0: poke(event.position)
+			view_drag = -1.0
+	elif viewing and event is InputEventMouseMotion and view_drag >= 0.0:
+		view_drag += event.relative.length()
+		if touches.size() < 2: view_move(event.relative)
+	elif viewing and event is InputEventMagnifyGesture:
+		view_scale(event.factor)
+
+# Двома пальцями наближаємо (телефон)
+func _input(event):
+	if not viewing: return
+	if event is InputEventScreenTouch:
+		if event.pressed: touches[event.index] = event.position
+		else: touches.erase(event.index)
+	elif event is InputEventScreenDrag and touches.has(event.index):
+		if touches.size() == 2:
+			var keys = touches.keys()
+			var other: Vector2 = touches[keys[1] if keys[0] == event.index else keys[0]]
+			var before: float = touches[event.index].distance_to(other)
+			if before > 10.0: view_scale(event.position.distance_to(other) / before)
+			view_drag = 100.0
+		touches[event.index] = event.position
+
+func poke(screen: Vector2):
+	var at = (screen - bg_node.position) / zoom
+	if at.distance_to(VAULT) < 95.0: return spawn_gold_splash()
+	life.tap(at, preview_node.position, money)
+
 func _unhandled_key_input(event):
 	if not event.is_action_pressed("ui_cancel"): return
-	if is_instance_valid(modes): close_modes()
+	if viewing: close_view()
+	elif is_instance_valid(modes): close_modes()
 	elif current_tab != "lobby": switch_tab("lobby")
 
 # --- Режими гри ---
@@ -446,10 +583,17 @@ func update_endings_label():
 func gold_height() -> float:
 	return clampf(money * 0.04, 0.0, 145.0)
 
+# Скільки монет вилітає за один стрибок: без грошей жодної, далі чим багатший, тим більше
+func splash_size() -> int:
+	return 0 if money <= 0 else clampi(6 + money / 40, 6, 160)
+
 func spawn_gold_splash():
+	if money <= 0: # у порожньому сейфі пірнати нікуди
+		vault_shake = 0.5
+		return deny()
 	dive_timer = 0.7
 	get_tree().call_group("sfx", "play", "coin")
-	for i in range(40):
+	for i in range(splash_size()):
 		coins.append({
 			"pos": Vector2(randf_range(-65, 65), preview_node.position.y + 35),
 			"vel": Vector2(randf_range(-250, 250), randf_range(-350, -150)),
@@ -527,7 +671,8 @@ func start_race():
 func move_camera(part: float):
 	var shot = SHOTS[current_tab]
 	var up = gold_height() * 0.55 if shot[0].x == 0.0 and shot[2] > 1.0 else 0.0 # Давід стоїть на горі золота
-	focus = focus.lerp(shot[0] - Vector2(0, up), part)
+	if viewing: shot = [view_at, Vector2(576, 340), view_zoom]
+	focus = focus.lerp(shot[0] - (Vector2.ZERO if viewing else Vector2(0, up)), part)
 	anchor = anchor.lerp(shot[1], part)
 	zoom = lerpf(zoom, shot[2], part)
 	var sway = (get_local_mouse_position() / Vector2(1152, 648) - Vector2(0.5, 0.5)).clampf(-0.5, 0.5)
@@ -542,7 +687,19 @@ func move_camera(part: float):
 
 func _process(delta):
 	clock += delta
-	vault_open_progress = lerpf(vault_open_progress, 1.0 if money >= 2000 else 0.0, minf(1.0, delta * 3.0))
+	# Двері відчиняються тим ширше, чим більше грошей: без жодної монети сейф зачинений
+	var target = clampf(0.2 + money / 2500.0, 0.0, 1.0) if money > 0 else 0.0
+	vault_open_progress = lerpf(vault_open_progress, target, minf(1.0, delta * 3.0))
+	if absf(vault_open_progress - target) < 0.002: vault_open_progress = target
+	vault_shake = maxf(0.0, vault_shake - delta)
+	if is_instance_valid(vault_btn):
+		vault_btn.position = bg_node.position + VAULT * zoom - vault_btn.size * 0.5
+		vault_hover = move_toward(vault_hover, 1.0 if vault_btn.is_hovered() else 0.0, delta * 5.0)
+	if money > 0: # золото сиплеться з Давида, що багатший, то густіше
+		drip += delta * clampf(money / 900.0, 0.4, 14.0)
+		while drip >= 1.0:
+			drip -= 1.0
+			coins.append({"pos": preview_node.position + Vector2(randf_range(-30, 30), randf_range(-40, 30)), "vel": Vector2(randf_range(-60, 60), randf_range(-90, 20)), "life": 0.7})
 	if vault_open_progress > 0.85 and randf() < delta * 15.0:
 		coins.append({"pos": Vector2(215 + randf_range(-45, 45), -130), "vel": Vector2(randf_range(-40, 40), randf_range(20, 80)), "life": 0.6})
 	preview_node.position = Vector2(0, -67.0 - gold_height() * 0.55)
@@ -556,7 +713,12 @@ func _process(delta):
 		coins[i]["pos"] += coins[i]["vel"] * delta
 		coins[i]["life"] -= delta
 		if coins[i]["life"] <= 0: coins.remove_at(i)
-	move_camera(minf(1.0, delta * 6.0))
+	move_camera(minf(1.0, delta * (14.0 if viewing else 6.0)))
+	life.car.visible = current_tab != "garage" # у гаражі видно тільки свою машину
+	life.update(delta, bg_node)
+	if life.hop > 0.0: preview_node.position.y -= sin(life.hop / 0.45 * PI) * 22.0
+	look_btn.visible = current_tab == "lobby" and not viewing
+	discord_btn.visible = current_tab == "lobby" and not viewing
 	# Дощ і блиск оновлюємо 60 разів на секунду, хоч би скільки було кадрів
 	redraw_timer -= delta
 	if redraw_timer <= 0.0:
@@ -564,6 +726,7 @@ func _process(delta):
 		preview_node.queue_redraw()
 		live_node.queue_redraw()
 		rain_node.queue_redraw()
+		life.redraw()
 	var key = "%d %d %.3f %s %s" % [money, view_car, vault_open_progress, owned_decor, cars]
 	if key != scene_key:
 		scene_key = key
@@ -573,7 +736,7 @@ func _process(delta):
 
 # Картинка має бути такою ж чіткою, як екран: перемальовуємо, коли камера наблизилась чи вікно змінилось
 func sharpen():
-	var k = clampf(ceilf(get_viewport().get_final_transform().get_scale().x * zoom * 4.0) / 4.0, 1.0, 3.0)
+	var k = clampf(ceilf(get_viewport().get_final_transform().get_scale().x * zoom * 4.0) / 4.0, 1.0, 2.0) # ширше 4096 пікселів старі телефони не тягнуть
 	if k == art_k: return
 	art_k = k
 	art_vp.size = Vector2i(ART.size * k)
@@ -638,7 +801,7 @@ func _on_rain_draw():
 	var whole = Rect2(-position, get_viewport_rect().size).grow(30)
 	if season == "winter":
 		rain_node.draw_set_transform(bg_node.position, 0.0, bg_node.scale)
-		if current_tab == "lobby": Season.fir(rain_node, Vector2(112, 22), 0.8, clock)
+		if current_tab == "lobby": Season.fir(rain_node, Vector2(152, 36), 0.62, clock)
 		rain_node.draw_set_transform(Vector2.ZERO)
 		return Season.fall(rain_node, season, whole, clock, int(whole.get_area() / 5200.0))
 	if season == "autumn": Season.fall(rain_node, season, whole, clock, 26)
@@ -681,10 +844,38 @@ func _on_live_draw():
 			live_node.draw_line(at - Vector2(0, r), at + Vector2(0, r), Color(1, 1, 0.9, 0.9), 1.3)
 	if owned_decor["neon"]: draw_neon()
 	if owned_decor["aquarium"]: draw_fish()
+	if current_tab == "lobby":
+		draw_vault_plate()
+		life.draw_phrase(live_node, preview_node.position + Vector2(0, -78))
 	for c in coins:
 		# Монета крутиться в польоті
 		var w = 16.0 * (0.3 + 0.7 * absf(cos(clock * 7.0 + c["vel"].x)))
 		live_node.draw_texture_rect(face_tex, Rect2(c["pos"] - Vector2(w * 0.5, 8), Vector2(w, 16)), false)
+
+# Підказка на сейфі замість великої кнопки: сяйво по колу й маленька табличка
+func draw_vault_plate():
+	var rich = money > 0
+	var pulse = 0.5 + 0.5 * sin(clock * 3.0)
+	var glow = (0.18 + 0.2 * pulse) if rich else 0.0
+	glow += vault_hover * 0.45
+	for i in range(3):
+		live_node.draw_arc(VAULT, 94.0 + i * 4.0, 0, TAU, 64, Color(1.0, 0.83, 0.3, glow / (i + 1.5)), 3.0)
+	if rich:
+		for i in range(3): # вогники бігають по кільцю
+			var at = VAULT + Vector2.from_angle(clock * 0.9 + i * TAU / 3.0) * 95.0
+			live_node.draw_circle(at, 5.0, Color(1.0, 0.85, 0.35, 0.28))
+			live_node.draw_circle(at, 2.0, Color(1.0, 0.97, 0.8))
+	var shake = sin(clock * 60.0) * 7.0 * vault_shake
+	var grow = 1.0 + vault_hover * 0.08
+	var plate = Rect2(VAULT + Vector2(-82 * grow + shake, -132), Vector2(164, 30) * grow)
+	live_node.draw_rect(plate.grow(2), Color(0.05, 0.04, 0.03, 0.9))
+	live_node.draw_rect(plate, Color(0.24, 0.17, 0.05) if rich else Color(0.13, 0.14, 0.17))
+	live_node.draw_rect(plate, Color(1.0, 0.83, 0.3, 0.6 + 0.4 * vault_hover) if rich else Color(0.45, 0.47, 0.55), false, 2.0)
+	var txt = Loc.t("bank_dive" if rich else "bank_empty")
+	var f = ThemeDB.fallback_font
+	var px = 16
+	while px > 9 and f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > plate.size.x - 10: px -= 1
+	live_node.draw_string(f, plate.position + Vector2(0, plate.size.y * 0.5 + px * 0.36), txt, HORIZONTAL_ALIGNMENT_CENTER, plate.size.x, px, Color(1.0, 0.92, 0.6) if rich else Color(0.7, 0.72, 0.8))
 
 func draw_neon():
 	var on = 1.0 if fposmod(clock + 2.0, 5.0) > 0.16 else 0.35
@@ -923,9 +1114,10 @@ func draw_gold(gold: Color):
 	var h = gold_height()
 	var w = clampf(money * 0.03, 0.0, 90.0)
 	var pile = PackedVector2Array([Vector2(-108 - w, 8), Vector2(-60 - w * 0.6, -14 - h * 0.35), Vector2(-24, -14 - h * 0.66), Vector2(0, -16 - h * 0.7), Vector2(24, -14 - h * 0.66), Vector2(60 + w * 0.6, -14 - h * 0.35), Vector2(108 + w, 8)])
-	bg_node.draw_colored_polygon(pile, gold.darkened(0.38))
-	bg_node.draw_polyline(pile, Color(0.3, 0.18, 0.02), 2.5)
-	var count = clampi(int(money / 14.0), 12, 170)
+	if money >= 150: # з кількома монетами купи ще нема, лежать самі монети
+		bg_node.draw_colored_polygon(pile, gold.darkened(0.38))
+		bg_node.draw_polyline(pile, Color(0.3, 0.18, 0.02), 2.5)
+	var count = clampi(ceili(money / 14.0), 1, 170)
 	for m in range(count):
 		var u = fposmod(m * 0.618, 1.0) * 2.0 - 1.0
 		var top = lerpf(-14.0 - h * 0.68, 4.0, pow(absf(u), 0.85))
@@ -1188,7 +1380,7 @@ func switch_tab(tab_name: String):
 	add_sub_tabs(tab_name)
 	match tab_name:
 		"lobby":
-			add_btn(Loc.t("bank_open" if money >= 2000 else "bank_closed"), 300, 588, 390, spawn_gold_splash)
+			add_vault_button()
 			var g = get_node_or_null("/root/Global")
 			var sk = g.skill()
 			var worn = upgrades_lvl["armor"] > 0 and not armor_off
@@ -1624,6 +1816,17 @@ func add_shop_card(i: int, kind: String, prices: Dictionary, owned: Dictionary, 
 			say(c, Vector2(16, 23), Loc.t("%s%d" % [kind, cur]), 15, Color.WHITE, 352)
 			say(c, Vector2(16, 45), Loc.t("%s%d" % [kind, next]) + (Loc.t("wear") if own else Loc.t("buy") + str(cost) + ")"), 13, ICE if own else price_color(cost), 352))
 
+# Невидима кнопка поверх сейфа: натискаєш на нього й пірнаєш у золото
+func add_vault_button():
+	vault_btn = Button.new()
+	vault_btn.size = Vector2(190, 225)
+	vault_btn.position = anchor - focus * zoom + VAULT * zoom - vault_btn.size * 0.5
+	vault_btn.focus_mode = Control.FOCUS_NONE
+	vault_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	for state in ["normal", "hover", "pressed", "focus"]: vault_btn.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	vault_btn.pressed.connect(spawn_gold_splash)
+	tab_container.add_child(vault_btn)
+
 func add_btn(txt: String, x: float, y: float, w: float, cb: Callable, save: bool = true) -> Button:
 	var b = Button.new()
 	b.text = txt
@@ -1693,7 +1896,14 @@ func add_wear(x: float, y: float, kind: String, prices: Dictionary, owned: Dicti
 				if head_only: Hero.head(c, Vector2(0, 0), look, 1.0)
 				else: Hero.torso(c, look, look["body"], 0.0, 1.0)
 				c.draw_set_transform(Vector2.ZERO)
-				c.draw_rect(Rect2(4, 55, cw - 8, 27), Color(0.03, 0.03, 0.06, 0.88))
-				say(c, Vector2(4, 66), Loc.t("%s%d" % [kind, i]), 11, Color.WHITE, cw - 8, HORIZONTAL_ALIGNMENT_CENTER)
+				var title = Loc.t("%s%d" % [kind, i])
+				# Довга назва з кількох слів іде у два рядки, щоб не обрізалась
+				var two = " " in title and ThemeDB.fallback_font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x > cw - 8
+				c.draw_rect(Rect2(4, 47 if two else 55, cw - 8, 35 if two else 27), Color(0.03, 0.03, 0.06, 0.88))
+				if two:
+					var cut = title.rfind(" ")
+					say(c, Vector2(4, 57), title.substr(0, cut), 10, Color.WHITE, cw - 8, HORIZONTAL_ALIGNMENT_CENTER)
+					say(c, Vector2(4, 68), title.substr(cut + 1), 10, Color.WHITE, cw - 8, HORIZONTAL_ALIGNMENT_CENTER)
+				else: say(c, Vector2(4, 66), title, 11, Color.WHITE, cw - 8, HORIZONTAL_ALIGNMENT_CENTER)
 				var state = Loc.t("pet_on") if cur == i else (Loc.t("owned").strip_edges() if own else "$%d" % cost)
 				say(c, Vector2(4, 79), state, 11, AMBER if cur == i else (ICE if own else price_color(cost)), cw - 8, HORIZONTAL_ALIGNMENT_CENTER))
