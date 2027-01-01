@@ -211,6 +211,7 @@ func relocalize():
 func _unhandled_input(event):
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_R and is_dead:
+			if result and is_instance_valid(result) and result.t < 0.8: return # R — ще й перезарядка: не перескакуємо екран смерті
 			if crew:
 				if crew.is_host(): crew.net.start_level(current_level, waves != null, waves.mode if waves else "")
 				return
@@ -322,6 +323,9 @@ func move_grenade(g: Dictionary, delta: float):
 	var hit = wall_hit(g["pos"], g["pos"] + step + step.normalized() * 8.0)
 	if hit.is_empty():
 		g["pos"] += step
+		return
+	if hit["normal"] == Vector2.ZERO: # кинуто зсередини стіни: летить назад
+		g["vel"] = -g["vel"] * 0.55
 		return
 	g["pos"] = hit["position"] + hit["normal"] * 8.0
 	g["vel"] = g["vel"].bounce(hit["normal"]) * 0.55
@@ -1013,7 +1017,10 @@ func trigger_boss_finale(boss_node):
 	update_hud_text()
 	var g = get_node("/root/Global")
 	var with_max = max_companion != null
-	# Обидві кінцівки зараховуються як проходження гри
+	# Обидві кінцівки зараховуються як проходження гри: нагорода та сама, що й за інші рівні
+	$Player.learn("boss")
+	$Player.money += 50 + current_level * 15
+	Quests.add(g, "level")
 	$Player.keep_found_weapons()
 	g.add_ending("good" if with_max else "sad")
 	var ending = ENDING_SCRIPT.new()

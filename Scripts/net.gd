@@ -245,6 +245,8 @@ func set_ready(on: bool):
 func ready_me(on: bool):
 	var id = multiplayer.get_remote_sender_id()
 	if not is_host() or not players.has(id): return
+	# Поки триває бій, «Готовий» означає лише «впустіть»: інакше позначка лишиться на наступний
+	if playing and not (crew() and crew().is_over()): return
 	if on: ready_ids[id] = true
 	else: ready_ids.erase(id)
 	ready_are.rpc(ready_ids)

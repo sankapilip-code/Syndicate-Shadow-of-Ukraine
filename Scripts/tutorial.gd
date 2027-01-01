@@ -52,9 +52,9 @@ func passed() -> bool:
 		"move": return p.global_position.distance_to(start) > 140.0
 		"dash": return p.dash_cd > 0.0
 		"shoot": return p.get_current_mag() < ammo or p.swing_timer > 0.0
-		"door": return world.doors.filter(func(d): return d["is_open"]).size() > open_doors
+		"door": return world.doors.filter(func(d): return d["is_open"]).size() > open_doors or world.doors.all(func(d): return d["is_open"])
 		"nade": return world.frag_ammo < nades or world.frag_ammo == 0
-		"kill": return alive() < foes
+		"kill": return alive() < foes or alive() == 0
 	return false
 
 func finish():

@@ -150,7 +150,12 @@ func _draw():
 	draw_rect(Rect2(28, 48, 270, 22), Color(0, 0, 0, 0.6))
 	draw_rect(Rect2(30, 50, 266 * hp_part, 18), hp_col)
 	text(Vector2(28, 65), "%d HP" % p.hp, 15, Color.WHITE, 270, HORIZONTAL_ALIGNMENT_CENTER)
-	text(Vector2(28, 100), "$%d" % p.money, 20, Color(0.3, 1.0, 0.5))
+	# Великі гроші дрібнішають, щоб не налазити на гранати
+	var cash = "$%d" % p.money
+	var room = 108.0 if Loc.touch else 88.0
+	var px = 20
+	while px > 10 and ThemeDB.fallback_font.get_string_size(cash, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > room: px -= 1
+	text(Vector2(28, 100), cash, px, Color(0.3, 1.0, 0.5))
 	var x = 120.0
 	for kit in [["G", "flash", world.flashbang_ammo, Color(0.4, 0.85, 1.0)], ["Q", "frag", world.frag_ammo, Color(0.65, 0.95, 0.4)]]:
 		var tone: Color = kit[3] if kit[2] > 0 else Color(0.5, 0.5, 0.55)

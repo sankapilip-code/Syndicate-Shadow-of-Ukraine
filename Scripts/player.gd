@@ -80,6 +80,7 @@ var recoil_offset = 0.0
 var hero_visual: Node2D = null
 var shield_timer = 3.0 # захист на старті рівня
 var temp_weapons: Array = [] # підібрана на рівні зброя: стає своєю після перемоги
+var money_loaded = false
 var locked = false # гонка зброї: зброю видає режим, свою не чіпаємо
 var best_streak = 0
 var step_timer = 0.0
@@ -168,10 +169,12 @@ func learn(role: String):
 	get_tree().call_group("sfx", "play", "win")
 	get_tree().call_group("fx", "number", global_position + Vector2(0, -30), "%s %d!" % [Loc.t("skill"), g.skill()[0]], Color(0.75, 0.55, 1.0))
 
-# Досвід не губиться, навіть якщо рівень не пройдено
+# Досвід і гроші не губляться (і не повертаються за куплені споруди), навіть якщо вийти посеред рівня
 func _exit_tree():
 	var g = get_node_or_null("/root/Global")
-	if g: g.save_game()
+	if not g: return
+	if money_loaded: g.money = money
+	g.save_game()
 
 func with_crit(dmg: int) -> int:
 	dmg = int(round(dmg * (1.0 + 0.03 * skill_level()) * perk_damage()))
@@ -217,7 +220,9 @@ func apply_saved_loadout():
 	for w in mods: # більший магазин повний уже на старті, а не після першої перезарядки
 		var key = "ak" if w == "ak47" else str(w)
 		if AMMO_BOX.has(key) and mods[w].get("mag", false): set(key + "_mag", mag_size(w))
-	if g.get("money") != null: money = g.money
+	if g.get("money") != null:
+		money = g.money
+		money_loaded = true
 	if g.get("has_armor") != null: has_armor = g.has_armor
 	if g.get("owned_weapons") != null and g.owned_weapons.size() > 0:
 		owned_weapons = g.owned_weapons.duplicate()
