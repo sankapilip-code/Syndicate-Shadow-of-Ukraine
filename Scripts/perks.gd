@@ -71,6 +71,8 @@ func pick(i: int):
 	queue_free()
 
 func _input(event):
+	# Поки відкрита пауза (у кімнаті гра не стоїть), дотики належать їй
+	if world.paused_menu(): return
 	if event is InputEventScreenTouch and event.pressed:
 		for i in range(cards.size()):
 			if cards[i].get_global_rect().has_point(event.position): pick(i)

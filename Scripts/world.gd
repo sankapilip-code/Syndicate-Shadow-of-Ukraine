@@ -1209,6 +1209,9 @@ func show_story_msg(txt: String):
 	await get_tree().create_timer(4.2, false).timeout
 	if my_id == story_id and is_instance_valid(story_panel): story_panel.visible = false
 
+func paused_menu() -> bool:
+	return get_children().any(func(c): return c.get_script() == PAUSE_SCRIPT and c.root.visible)
+
 # Напарник, якого гравець вибрав у меню. У гонці зброї його немає: інакше рахував би вбивства за гравця
 func spawn_pet():
 	var g = get_node_or_null("/root/Global")

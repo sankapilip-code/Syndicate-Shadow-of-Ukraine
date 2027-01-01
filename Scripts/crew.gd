@@ -397,3 +397,4 @@ func is_over() -> bool:
 
 func peer_left(id: int):
 	ready_peers.erase(id)
+	race_steps.erase(id) # інакше вороги рівнялися б на того, хто вже вийшов

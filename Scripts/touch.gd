@@ -31,7 +31,11 @@ const BUTTONS = [
 	["block", KEY_NONE, Vector2(-174, -318), 32.0]]
 
 static func enabled() -> bool:
-	return OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios") or "--touch" in OS.get_cmdline_user_args()
+	return OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios") or ipad() or "--touch" in OS.get_cmdline_user_args()
+
+# Safari на iPad називає себе комп'ютером Mac. Маків із сенсорним екраном не буває
+static func ipad() -> bool:
+	return OS.has_feature("web_macos") and DisplayServer.is_touchscreen_available()
 
 func _ready():
 	layer = 5

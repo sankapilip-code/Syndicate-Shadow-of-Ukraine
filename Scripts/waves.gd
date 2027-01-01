@@ -7,6 +7,7 @@ const BREAK_TIME = 6.0
 const PERKS = preload("res://Scripts/perks.gd")
 const MAX_ENEMIES = 32
 const MAX_LOOT = 120
+const MAX_GUNS = 24 # кинутої ворогами зброї: її ніхто не підбирає автоматично
 
 var world = null
 var wave = 0
@@ -254,4 +255,6 @@ func reward(n: int):
 	# За десятки хвиль набираються сотні предметів. Найстаріші прибираємо, щоб гра не важчала
 	var old = get_tree().get_nodes_in_group("loot").filter(func(l): return l.loot_type in l.AUTO)
 	for l in old.slice(0, maxi(0, old.size() - MAX_LOOT)): l.queue_free()
+	var guns = get_tree().get_nodes_in_group("loot").filter(func(l): return not l.loot_type in l.AUTO)
+	for l in guns.slice(0, maxi(0, guns.size() - MAX_GUNS)): l.queue_free()
 	g.save_game()
