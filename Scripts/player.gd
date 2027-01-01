@@ -212,6 +212,9 @@ func apply_saved_loadout():
 	var g = get_node_or_null("/root/Global")
 	if not g: return
 	if typeof(g.menu_data.get("mods")) == TYPE_DICTIONARY: mods = g.menu_data["mods"]
+	for w in mods: # більший магазин повний уже на старті, а не після першої перезарядки
+		var key = "ak" if w == "ak47" else str(w)
+		if AMMO_BOX.has(key) and mods[w].get("mag", false): set(key + "_mag", mag_size(w))
 	if g.get("money") != null: money = g.money
 	if g.get("has_armor") != null: has_armor = g.has_armor
 	if g.get("owned_weapons") != null and g.owned_weapons.size() > 0:

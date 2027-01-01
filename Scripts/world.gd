@@ -186,6 +186,9 @@ func _ready():
 func level_title() -> String:
 	if waves and waves.mode == "guns": return Loc.t("m_guns")
 	if waves and waves.mode == "bosses": return "%s: %d   •   %s" % [Loc.t("m_bosses"), maxi(1, waves.wave), Loc.t("wave_best") % get_node("/root/Global").best_boss]
+	if waves and waves.mode in ["night", "defend"]: # у цих режимів свої рекорди
+		var top = int(WAVES_SCRIPT.Goals.stats(get_node("/root/Global")).get("best_" + waves.mode, 0))
+		return "%s: %d   •   %s" % [Loc.t("m_" + waves.mode), maxi(1, waves.wave), Loc.t("wave_best") % top]
 	if waves: return "%s %d   •   %s" % [Loc.t("wave"), maxi(1, waves.wave), Loc.t("wave_best") % WAVES_SCRIPT.best(get_node_or_null("/root/Global"))]
 	return "%s %d/15: %s" % [Loc.t("level"), current_level, Loc.t("l%d" % current_level)]
 

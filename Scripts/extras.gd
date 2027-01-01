@@ -13,6 +13,7 @@ const LIMIT = [6, 3] # стільки кожен гравець може мат�
 const WALL_HP = 300.0
 const TURRET_SHOTS = 120
 const TURRET_RANGE = 360.0
+const OWNER = 100000
 const DARK = """
 shader_type canvas_item;
 uniform vec2 eye;
@@ -104,7 +105,7 @@ func build(kind: int):
 		return
 	p.money -= COST[kind]
 	built += 1
-	var id = (world.crew.my_id() if world.crew else 1) % 1000000 * 100 + built % 100
+	var id: int = (world.crew.my_id() if world.crew else 1) * OWNER + built # у номері видно, чиє це
 	var upright = absf(dir.x) > absf(dir.y)
 	place(id, kind, pos, upright, true)
 	if world.crew: world.crew.send("build", [id, kind, pos, upright])
@@ -134,6 +135,13 @@ func remove(id: int, tell: bool = false):
 	builds.erase(id)
 	queue_redraw()
 	if tell and world.crew: world.crew.send("unbuild", [id])
+
+# Друг вийшов: його барикади й турелі зникають разом з ним
+func drop_from(peer: int):
+	for id in builds.keys():
+		if id / OWNER == peer: remove(id)
+	says.erase(peer)
+	pings = pings.filter(func(x): return x["who"] != peer)
 
 # Куля ворога влучила в барикаду
 func hit(id: int, dmg: int):
@@ -201,6 +209,8 @@ func say_rect(i: int) -> Rect2:
 	return Rect2(screen.size.x * 0.5 - 330 + i * 168, screen.size.y * 0.5 - 150, 156, 56)
 
 func _input(event):
+	# Пауза, смерть чи кінець рівня закривають вибір фрази, щоб він не ловив натискання
+	if menu_open and (not playing() or world.paused_menu()): menu_open = false
 	if not menu_open: return
 	if event is InputEventScreenTouch and event.pressed or event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		for i in range(SAY.size()):
@@ -224,6 +234,7 @@ func _unhandled_key_input(event):
 		KEY_C: menu_open = world.crew != null and not menu_open
 
 func _process(delta):
+	if menu_open and (not playing() or world.paused_menu()): menu_open = false
 	screen.queue_redraw()
 	if get_tree().paused and not world.crew: return
 	world.slow_time = maxf(0.0, world.slow_time - delta)
