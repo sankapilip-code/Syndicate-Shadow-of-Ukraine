@@ -27,7 +27,7 @@ const BUTTONS = [
 	["frag", KEY_Q, Vector2(-200, -222), 34.0],
 	["flash", KEY_G, Vector2(-284, -160), 34.0],
 	["reload", KEY_R, Vector2(-308, -70), 34.0],
-	["use", KEY_E, Vector2(-74, -340), 32.0],
+	["use", KEY_E, Vector2(-272, -294), 32.0],
 	["block", KEY_NONE, Vector2(-174, -318), 32.0]]
 
 static func enabled() -> bool:
@@ -50,8 +50,16 @@ func usable() -> bool:
 	var p = hero()
 	return p != null and not get_tree().paused and not p.frozen and not world.is_dead and not world.level_finished
 
+# Розмір кнопок, який гравець обрав в опціях
+func scale_k() -> float:
+	return world.get_node("/root/Global").settings["touch_size"] / 100.0
+
+# Більші кнопки відсуваються від кута, щоб не налізти одна на одну. Менші лишаються на місці
 func center(b: Array) -> Vector2:
-	return pad.size + b[2]
+	return pad.size + b[2] * maxf(1.0, scale_k())
+
+func radius(b: Array) -> float:
+	return b[3] * scale_k()
 
 func pause_center() -> Vector2:
 	return Vector2(pad.size.x * 0.5 + 250, 38)
@@ -77,7 +85,7 @@ func _input(event):
 
 func press(id: int, at: Vector2):
 	if not usable(): return
-	if at.distance_to(pause_center()) < 30.0:
+	if at.distance_to(pause_center()) < 30.0 * scale_k():
 		release_all()
 		key(KEY_ESCAPE, true)
 		key(KEY_ESCAPE, false)
@@ -89,7 +97,7 @@ func press(id: int, at: Vector2):
 			key(code, false)
 			return
 	for b in BUTTONS:
-		if at.distance_to(center(b)) < b[3] + 8.0:
+		if at.distance_to(center(b)) < radius(b) + 8.0:
 			held[id] = b[0]
 			if b[0] == "block": block = true
 			else: key(b[1], true)
@@ -135,11 +143,11 @@ func _process(_delta):
 	pad.visible = true
 	var step = Vector2.ZERO
 	if move_id >= 0:
-		step = ((move_to - move_from) / STICK).limit_length(1.0)
+		step = ((move_to - move_from) / (STICK * scale_k())).limit_length(1.0)
 		if step.length() < 0.2: step = Vector2.ZERO
 		walk(step)
 	var p = hero()
-	var drag = (aim_to - aim_from) / STICK if aim_id >= 0 else Vector2.ZERO
+	var drag = (aim_to - aim_from) / (STICK * scale_k()) if aim_id >= 0 else Vector2.ZERO
 	firing = drag.length() > FIRE_FROM
 	reach = 300.0
 	if drag.length() > 0.15:
@@ -180,43 +188,46 @@ func aim_point() -> Vector2:
 func draw_pad():
 	var ink = Color(0.04, 0.04, 0.07, 0.55)
 	var edge = Color(0.85, 0.9, 1.0, 0.55)
-	for s in [[move_id, move_from, move_to, Vector2(150, pad.size.y - 150)], [aim_id, aim_from, aim_to, Vector2.ZERO]]:
+	var k = scale_k()
+	var stick = STICK * k
+	for s in [[move_id, move_from, move_to, Vector2(150 * k, pad.size.y - 150 * k)], [aim_id, aim_from, aim_to, Vector2.ZERO]]:
 		if s[0] < 0 and s[3] == Vector2.ZERO: continue # правий джойстик з'являється під пальцем
 		var from: Vector2 = s[1] if s[0] >= 0 else s[3]
-		var knob: Vector2 = from + ((s[2] - from).limit_length(STICK) if s[0] >= 0 else Vector2.ZERO)
-		pad.draw_circle(from, STICK * 0.75, Color(ink, 0.3))
-		pad.draw_arc(from, STICK * 0.75, 0, TAU, 40, Color(edge, 0.35), 2.0)
-		pad.draw_circle(knob, 30.0, Color(1.0, 0.35, 0.35, 0.55) if s[0] == aim_id and firing else Color(edge, 0.4))
+		var knob: Vector2 = from + ((s[2] - from).limit_length(stick) if s[0] >= 0 else Vector2.ZERO)
+		pad.draw_circle(from, stick * 0.75, Color(ink, 0.3))
+		pad.draw_arc(from, stick * 0.75, 0, TAU, 40, Color(edge, 0.35), 2.0)
+		pad.draw_circle(knob, 30.0 * k, Color(1.0, 0.35, 0.35, 0.55) if s[0] == aim_id and firing else Color(edge, 0.4))
 	var p = hero()
 	for b in BUTTONS:
 		var c = center(b)
 		var down = b[0] in held.values()
-		pad.draw_circle(c, b[3], Color(0.3, 0.4, 0.7, 0.8) if down else ink)
-		pad.draw_arc(c, b[3], 0, TAU, 32, edge, 2.0)
-		icon(b[0], c, p)
+		pad.draw_circle(c, radius(b), Color(0.3, 0.4, 0.7, 0.8) if down else ink)
+		pad.draw_arc(c, radius(b), 0, TAU, 32, edge, 2.0)
+		icon(b[0], c, k)
 	var c = pause_center()
-	pad.draw_circle(c, 24.0, ink)
-	pad.draw_arc(c, 24.0, 0, TAU, 28, edge, 2.0)
-	for x in [-7.0, 3.0]: pad.draw_rect(Rect2(c + Vector2(x, -9), Vector2(4, 18)), Color.WHITE)
+	pad.draw_circle(c, 24.0 * k, ink)
+	pad.draw_arc(c, 24.0 * k, 0, TAU, 28, edge, 2.0)
+	for x in [-7.0, 3.0]: pad.draw_rect(Rect2(c + Vector2(x, -9) * k, Vector2(4, 18) * k), Color.WHITE)
 
-func icon(id: String, c: Vector2, _p):
+func icon(id: String, c: Vector2, k: float):
 	var w = Color.WHITE
+	pad.draw_set_transform(c, 0.0, Vector2(k, k))
 	match id:
 		"dash":
-			for x in [-12.0, 4.0]: pad.draw_polyline(PackedVector2Array([c + Vector2(x, -12), c + Vector2(x + 11, 0), c + Vector2(x, 12)]), w, 4.0)
+			for x in [-12.0, 4.0]: pad.draw_polyline(PackedVector2Array([Vector2(x, -12), Vector2(x + 11, 0), Vector2(x, 12)]), w, 4.0)
 		"reload":
-			pad.draw_arc(c, 13.0, -0.4, 4.6, 20, w, 4.0)
-			pad.draw_colored_polygon(PackedVector2Array([c + Vector2(6, -16), c + Vector2(20, -7), c + Vector2(6, -2)]), w)
+			pad.draw_arc(Vector2.ZERO, 13.0, -0.4, 4.6, 20, w, 4.0)
+			pad.draw_colored_polygon(PackedVector2Array([Vector2(6, -16), Vector2(20, -7), Vector2(6, -2)]), w)
 		"frag", "flash":
 			var left = world.frag_ammo if id == "frag" else world.flashbang_ammo
-			pad.draw_set_transform(c + Vector2(-4, -3), 0.0, Vector2(1.5, 1.5))
+			pad.draw_string(ThemeDB.fallback_font, Vector2(6, 22), str(left), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, w if left > 0 else Color(0.6, 0.6, 0.65))
+			pad.draw_set_transform(c + Vector2(-4, -3) * k, 0.0, Vector2(1.5, 1.5) * k)
 			Gun.grenade(pad, id)
-			pad.draw_set_transform(Vector2.ZERO)
-			pad.draw_string(ThemeDB.fallback_font, c + Vector2(6, 22), str(left), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, w if left > 0 else Color(0.6, 0.6, 0.65))
 		"use":
-			pad.draw_string(ThemeDB.fallback_font, c + Vector2(-20, 8), "E", HORIZONTAL_ALIGNMENT_CENTER, 40, 22, w)
+			pad.draw_string(ThemeDB.fallback_font, Vector2(-20, 8), "E", HORIZONTAL_ALIGNMENT_CENTER, 40, 22, w)
 		"block":
-			pad.draw_colored_polygon(PackedVector2Array([c + Vector2(-12, -13), c + Vector2(12, -13), c + Vector2(12, 2), c + Vector2(0, 15), c + Vector2(-12, 2)]), Color(0.5, 0.8, 1.0))
+			pad.draw_colored_polygon(PackedVector2Array([Vector2(-12, -13), Vector2(12, -13), Vector2(12, 2), Vector2(0, 15), Vector2(-12, 2)]), Color(0.5, 0.8, 1.0))
+	pad.draw_set_transform(Vector2.ZERO)
 
 func _exit_tree():
 	walk(Vector2.ZERO)

@@ -5,7 +5,7 @@ const Sfx = preload("res://Scripts/sfx.gd")
 const SAVE_PATH = "user://savegame.save"
 const DEFAULT_SETTINGS = {
 	"lang": "ua", "difficulty": 1, "volume": 8, "fullscreen": false, "vsync": true,
-	"fps_limit": 0, "show_fps": false, "shake": true, "numbers": true,
+	"fps_limit": 0, "show_fps": false, "shake": true, "numbers": true, "touch_size": 100,
 	"minimap": true, "zoom": 100, "bike": true, "nick": "", "last_ip": ""
 }
 
@@ -236,6 +236,7 @@ func load_settings(data: Dictionary):
 	settings["difficulty"] = clampi(settings["difficulty"], 0, 3)
 	settings["volume"] = clampi(settings["volume"], 0, 10)
 	settings["zoom"] = clampi(settings["zoom"], 80, 140)
+	settings["touch_size"] = clampi(settings["touch_size"], 70, 140)
 
 func skill_cost(lvl: int) -> int:
 	return 150 + 60 * lvl
