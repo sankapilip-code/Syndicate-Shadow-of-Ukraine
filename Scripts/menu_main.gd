@@ -338,6 +338,7 @@ func spawn_gold_splash():
 		})
 
 func _on_net_changed():
+	label_play()
 	if current_tab == "online": switch_tab("online")
 
 # Випадковий просторий будинок, хвилі до першої смерті
@@ -345,14 +346,25 @@ func start_endless():
 	save_menu()
 	var g = get_node("/root/Global")
 	var map = Waves.MAPS.pick_random()
-	if in_room():
-		if net.is_host(): net.start_level(map, true)
-		else: deny()
-		return
+	if is_guest(): return refuse_guest()
+	if in_room(): return net.start_level(map, true)
 	g.endless = true
 	g.endless_map = map
 	g.on_foot = false
 	get_tree().change_scene_to_file("res://Scenes/world.tscn")
+
+# Ми в гостях або ще з'єднуємось: гру запускає господар
+func is_guest() -> bool:
+	return net != null and (net.connecting or (net.active and not net.is_host()))
+
+func label_play():
+	play_btn.text = Loc.t("fight_wait" if is_guest() else "fight")
+	play_btn.modulate = Color(0.62, 0.62, 0.7) if is_guest() else Color.WHITE
+	Loc.fit(play_btn, 380, 30)
+
+func refuse_guest():
+	deny()
+	switch_tab("online")
 
 func in_room() -> bool:
 	return net != null and net.active
@@ -360,10 +372,8 @@ func in_room() -> bool:
 func _on_play():
 	save_menu()
 	var g = get_node("/root/Global")
-	if in_room(): # у кімнаті гру запускає лише господар, одразу для всіх
-		if net.is_host(): net.start_level(g.current_level, false)
-		else: deny()
-		return
+	if is_guest(): return refuse_guest()
+	if in_room(): return net.start_level(g.current_level, false) # одразу для всіх
 	g.endless = false
 	g.race_mode = false
 	g.on_foot = false
@@ -877,8 +887,7 @@ func switch_tab(tab_name: String):
 	title_lbl.text = title[0].strip_edges()
 	name_lbl.text = title[1].strip_edges() if title.size() > 1 else ""
 	update_level_label()
-	play_btn.text = Loc.t("fight")
-	Loc.fit(play_btn, 380, 30)
+	label_play()
 	for t in tab_btns:
 		var b = tab_btns[t]
 		b.text = Loc.t("tab_" + t)

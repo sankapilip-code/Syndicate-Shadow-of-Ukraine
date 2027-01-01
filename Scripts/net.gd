@@ -32,7 +32,7 @@ var stun_list = [["stun.l.google.com", 19302], ["stun.cloudflare.com", 3478], ["
 var code_state = ""
 var my_code = ""
 var allow_local = false # лише для перевірок на одному комп'ютері
-var targets = []        # господар: [адреса друга, порт, доки пробувати, скільки портів ще перебрати]
+var targets = []        # господар: [адреса друга, порт, доки пробувати, скільки портів ще перебрати, чи вже зайшов]
 var friend_ips = {}     # id -> адреса, з якої зайшов друг
 var knock_ports = [1024, 65535]
 var horde = []          # гість із непередбачуваним портом: багато сокетів, кожен зі своїм портом назовні
@@ -391,9 +391,16 @@ func add_friend(text: String) -> bool:
 	var c = read_code(text)
 	if not is_host() or code_state != "ok" or not good_target(c): return false
 	targets = targets.filter(func(t): return t[0] != c["ip"] or t[1] != c["port"]).slice(-5)
-	targets.append([c["ip"], c["port"], Time.get_ticks_msec() + CODE_WAIT, KNOCKS])
+	targets.append([c["ip"], c["port"], 0, KNOCKS, false])
+	renew(targets[-1])
 	knock_timer = 0.0
 	return true
+
+# Перебір портів триває 2 хвилини з перервами, щоб не забити роутер
+func renew(t: Array):
+	t[2] = Time.get_ticks_msec() + (120000 if t[1] == ANY_PORT else CODE_WAIT)
+	t[3] = KNOCKS
+	t[4] = false
 
 # Друг зайшов: далі перебирати порти не треба, це лише забиває роутер. Вилетів: пробиваємо шлях знову
 func aim_knocks(id: int, on: bool):
@@ -405,8 +412,8 @@ func aim_knocks(id: int, on: bool):
 		friend_ips[id] = ip
 	for t in targets:
 		if t[0] != ip: continue
-		t[3] = KNOCKS if on else 0
-		if on: t[2] = Time.get_ticks_msec() + CODE_WAIT
+		if on: renew(t)
+		else: t[4] = true
 
 func join_code(text: String) -> bool:
 	var c = read_code(text)
@@ -492,8 +499,11 @@ func _process(delta):
 	if knock_timer <= 0.0:
 		knock_timer = 0.1
 		for t in targets:
-			if Time.get_ticks_msec() > t[2] or t[3] <= 0: continue
+			if Time.get_ticks_msec() > t[2] or t[4]: continue
 			var blind = t[1] == ANY_PORT
+			if t[3] <= 0: # 10 секунд відпочинку й новий захід
+				t[3] = t[3] - 30 if t[3] > -3000 else KNOCKS
+				continue
 			for i in 30 if blind else 1:
 				socket.socket_send(t[0], randi_range(knock_ports[0], knock_ports[1]) if blind else t[1], PackedByteArray([255, 255, 0, 0]))
 			if blind: t[3] -= 30
