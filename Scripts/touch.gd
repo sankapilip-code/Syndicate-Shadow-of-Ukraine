@@ -208,6 +208,10 @@ func draw_pad():
 		pad.draw_circle(c, radius(b), Color(0.3, 0.4, 0.7, 0.8) if down else ink)
 		pad.draw_arc(c, radius(b), 0, TAU, 32, edge, 2.0)
 		icon(b[0], c, k)
+		if b[0] == "dash" and p and p.dash_cd > 0: # перезарядка: затемнення, дуга і секунди
+			pad.draw_circle(c, radius(b), Color(0, 0, 0, 0.6))
+			pad.draw_arc(c, radius(b), -PI / 2, -PI / 2 + TAU * (1.0 - p.dash_cd / p.DASH_COOLDOWN), 32, Color.WHITE, 4.0)
+			pad.draw_string(ThemeDB.fallback_font, c + Vector2(-20, 8) * k, "%.1f" % p.dash_cd, HORIZONTAL_ALIGNMENT_CENTER, 40 * k, int(22 * k), Color.WHITE)
 	var c = pause_center()
 	pad.draw_circle(c, 24.0 * k, ink)
 	pad.draw_arc(c, 24.0 * k, 0, TAU, 28, edge, 2.0)

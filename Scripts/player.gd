@@ -69,6 +69,8 @@ var step_timer = 0.0
 var empty_click = 0.0
 # Ривок на пробіл: коротка мить, коли не влучити. Забирає витривалість
 const DASH_COST = 30.0
+const DASH_COOLDOWN = 2.0 # секунд між ривками
+var dash_cd = 0.0
 var dash_timer = -1.0
 var dash_dir = Vector2.ZERO
 var dash_held = false
@@ -266,6 +268,7 @@ func _physics_process(delta):
 	if empty_click > 0: empty_click -= delta
 	if hurt_time > 0: hurt_time -= delta
 	if dash_timer > -1.0: dash_timer -= delta
+	if dash_cd > 0: dash_cd = max(0.0, dash_cd - delta)
 	recoil_offset = lerp(recoil_offset, 0.0, delta * 18.0)
 	
 	if stun_timer > 0 or frozen:
@@ -326,10 +329,11 @@ func _physics_process(delta):
 	pose()
 
 func dash(dir: Vector2):
-	if dash_timer > -0.25 or stamina < DASH_COST or block_broken_timer > 0: return
+	if dash_cd > 0 or stamina < DASH_COST or block_broken_timer > 0: return
 	stamina -= DASH_COST * (1.0 - 0.12 * bonus("stamina"))
 	dash_dir = dir if dir != Vector2.ZERO else aim_dir()
 	dash_timer = 0.16
+	dash_cd = DASH_COOLDOWN
 	is_blocking = false
 	get_tree().call_group("sfx", "play", "swing_knuckles")
 	get_tree().call_group("fx", "burst", global_position + Vector2(0, 20), Color(0.8, 0.8, 0.85, 0.7), 10)
@@ -587,7 +591,7 @@ func pose():
 	var turn = mouse_dir.angle() + swing
 	parts["gun"].transform = Transform2D(turn, Vector2(1.0, flip), 0.0, Vector2(sin(walk_time) * 0.9 * walk_power, bounce * 1.3) + Vector2.from_angle(turn) * gun_push())
 	# Смужки, щит і спалах перемальовуємо, лише коли вони є або щойно зникли
-	var busy = [reload_timer > 0, stamina if stamina < max_stamina or block_broken_timer > 0 else -1.0, shield_timer > 0, recoil_offset > 1.6]
+	var busy = [reload_timer > 0, stamina if stamina < max_stamina or block_broken_timer > 0 else -1.0, shield_timer > 0, recoil_offset > 1.6, dash_cd]
 	if busy != hero_state or busy[0] or busy[3]:
 		hero_state = busy
 		hero_visual.queue_redraw()
@@ -610,6 +614,9 @@ func _on_hero_draw():
 		hero_visual.draw_rect(Rect2(-17, -43 + bounce, 34.0 * (stamina / max_stamina), 3), bar_col)
 		
 
+	if dash_cd > 0: # біла смужка заповнюється, поки ривок перезаряджається
+		hero_visual.draw_rect(Rect2(-17, -38, 34.0 * (1.0 - dash_cd / DASH_COOLDOWN), 2), Color(1, 1, 1, 0.85))
+	
 	if shield_timer > 0:
 		hero_visual.draw_arc(Vector2(0, -3), 34.0, 0, TAU, 32, Color(0.3, 0.85, 1.0, 0.8), 2.5)
 	
