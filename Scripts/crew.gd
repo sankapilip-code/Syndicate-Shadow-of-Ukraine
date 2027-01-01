@@ -45,6 +45,7 @@ const RULES = {
 	"wave_end": [true, [TYPE_INT]],
 	"sync": [true, [TYPE_INT, TYPE_BOOL, TYPE_FLOAT, TYPE_PACKED_INT32_ARRAY]],
 	"over": [true, [TYPE_BOOL, TYPE_BOOL]],
+	"car": [true, []],
 	"race": [false, [TYPE_INT]], # гонка зброї: якою зброєю по черзі вже грає друг
 	"done": [false, []],
 	"won": [true, [TYPE_INT, TYPE_INT]],
@@ -394,6 +395,7 @@ func on_event(from: int, kind, data):
 		"race": race_steps[from] = clampi(data[0], 0, 20)
 		"done": if is_host() and world.waves: world.waves.declare(from)
 		"won": if world.waves and world.waves.mode == "guns": world.waves.race_over(data[0], maxi(1, data[1]))
+		"car": world.need_car = true
 		"over":
 			world.alarm = data[1]
 			if data[0]: world.trigger_level_win()

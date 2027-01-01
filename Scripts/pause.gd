@@ -61,7 +61,8 @@ func show_page(is_settings: bool):
 			crew.net.start_level(get_parent().current_level, w != null, w.mode if w else "")
 			return
 		get_tree().paused = false
-		get_node("/root/Global").open_level())
+		if get_parent().has_method("finish"): get_tree().reload_current_scene() # поїздка чи гонка спочатку
+		else: get_node("/root/Global").open_level())
 	add_item(box, Loc.t("tab_settings"), func(): show_page(true))
 	add_item(box, Loc.t("to_menu"), func():
 		get_tree().paused = false

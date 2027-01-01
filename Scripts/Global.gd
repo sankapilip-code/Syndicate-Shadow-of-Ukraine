@@ -157,6 +157,13 @@ func save_data() -> Dictionary:
 var cover: CanvasLayer = null
 var opening = 0 # номер останнього запуску: у кімнаті господар може почати рівень знову, поки цей ще вантажиться
 
+# Новий рівень сюжету починається з дороги туди
+func drive_to_level():
+	race_mode = false
+	on_foot = false
+	if load("res://Scripts/cars.gd").ON and settings["bike"]: get_tree().change_scene_to_file("res://Scenes/drive.tscn")
+	else: open_level()
+
 func open_level():
 	opening += 1
 	var mine = opening

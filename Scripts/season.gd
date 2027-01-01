@@ -21,7 +21,7 @@ static func fall(v: CanvasItem, season: String, area: Rect2, t: float, count: in
 		var p = area.position + Vector2(x, y)
 		if skip.has_point(p): continue
 		if season == "winter":
-			v.draw_circle(p, 1.4 + (i % 3) * 0.7, Color(1, 1, 1, 0.8))
+			v.draw_rect(Rect2(p, Vector2.ONE * (2.5 + (i % 3))), Color(1, 1, 1, 0.8)) # квадратики малюються гуртом, кола - по одному
 		else:
 			var col: Color = LEAVES[i % 3] if season == "autumn" else Color(1.0, 0.75, 0.85)
 			var turn = Vector2.from_angle(t * 2.0 + i)

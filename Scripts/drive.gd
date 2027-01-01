@@ -268,6 +268,7 @@ func car_angle() -> float:
 # --- Що трапляється на дорозі ---
 func spawn(delta: float):
 	var hard = clampf(level / 15.0 + (pos.x / 60000.0 if race else 0.0), 0.0, 2.0)
+	if not race: hard *= 0.35 # дорога на місце має бути спокійною й на пізніх рівнях
 	while next_x < pos.x + 2100.0 and (race or next_x < length - 900.0):
 		add_pattern(next_x, hard)
 		next_x += randf_range(430.0, 640.0) - hard * 90.0
@@ -860,10 +861,16 @@ func _on_hud_draw():
 	say(c + Vector2(-60, 44), "%d" % int(speed * 0.2), 30, Color.WHITE, 120, HORIZONTAL_ALIGNMENT_CENTER)
 	if touchy and not over:
 		var view = hud.size
-		for z in [[Vector2(64, view.y * 0.45), "▲"], [Vector2(64, view.y * 0.8), "▼"], [Vector2(view.x - 64, view.y * 0.45), "■"], [Vector2(view.x - 190, view.y * 0.8), "N2O"]]:
+		for z in [[Vector2(64, view.y * 0.45), "up"], [Vector2(64, view.y * 0.8), "down"], [Vector2(view.x - 64, view.y * 0.45), "stop"], [Vector2(view.x - 252, view.y * 0.8), "N2O"]]:
 			hud.draw_circle(z[0], 38, Color(0.03, 0.03, 0.06, 0.55))
 			hud.draw_arc(z[0], 38, 0, TAU, 32, Color(AMBER, 0.8), 2.0)
-			say(z[0] + Vector2(-38, 8), z[1], 22, Color.WHITE, 76, HORIZONTAL_ALIGNMENT_CENTER)
+			# значки малюємо самі: у шрифті браузера трикутників немає
+			var ic: Vector2 = z[0]
+			match z[1]:
+				"up": hud.draw_colored_polygon(PackedVector2Array([ic + Vector2(0, -16), ic + Vector2(16, 12), ic + Vector2(-16, 12)]), Color.WHITE)
+				"down": hud.draw_colored_polygon(PackedVector2Array([ic + Vector2(0, 16), ic + Vector2(-16, -12), ic + Vector2(16, -12)]), Color.WHITE)
+				"stop": hud.draw_rect(Rect2(ic - Vector2(13, 13), Vector2(26, 26)), Color.WHITE)
+				_: say(ic + Vector2(-38, 8), z[1], 22, Color.WHITE, 76, HORIZONTAL_ALIGNMENT_CENTER)
 	if clock < 9.0 and not over and not touchy:
 		var r = Rect2((w - 700) * 0.5, h - 70, 700, 44)
 		if w < 1180.0: r = Rect2(100, h - 70, w - 306, 44)

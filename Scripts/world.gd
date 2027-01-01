@@ -986,7 +986,9 @@ func _process(delta):
 			need_find_max = current_level == 5 and not max_event_done
 			var choosing = choice_panel and choice_panel.visible
 			if not need_find_max and not choosing:
-				if has_car: need_car = true
+				if has_car:
+					if not need_car and crew: crew.tell("car", [])
+					need_car = true
 				else: trigger_level_win()
 	# Двері, гранати й панель оновлюємо 60 разів на секунду, хоч би скільки було кадрів
 	redraw_timer -= delta
@@ -1021,7 +1023,7 @@ func board_car(delta: float):
 		$Player.shield_timer = 5.0
 	leaving += delta
 	queue_redraw()
-	if leaving >= 1.1: trigger_level_win()
+	if leaving >= 1.1 and not (crew and not crew.is_host()): trigger_level_win() # гостю про перемогу скаже господар
 
 # Як далеко вже від'їхала машина
 func car_shift() -> Vector2:

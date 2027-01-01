@@ -1121,7 +1121,8 @@ func panel_rect() -> Rect2:
 # Версія внизу ліворуч, а в зібраній грі ще й кнопка оновлення
 func add_updater():
 	var boot = get_node_or_null("/root/Boot")
-	if not boot: return
+	# Веб оновлюється сам, а цей блок валив його на запуску ("null function")
+	if not boot or OS.has_feature("web"): return
 	boot.started()
 	var label = Label.new()
 	label.text = "v" + Version.V
@@ -1129,7 +1130,7 @@ func add_updater():
 	label.add_theme_font_size_override("font_size", 13)
 	label.modulate.a = 0.6
 	quit_btn.get_parent().add_child(label)
-	if not OS.has_feature("template") or OS.has_feature("web"): return
+	if not OS.has_feature("template"): return
 	var updater = Updater.new()
 	updater.button = nav_button(564, func(): pass)
 	add_child(updater)

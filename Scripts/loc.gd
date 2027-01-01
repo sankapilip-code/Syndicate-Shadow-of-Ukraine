@@ -46,7 +46,7 @@ const T = {
 	"skin": ["КОЛІР ШКІРИ", "SKIN COLOR", "KOLOR SKÓRY", "HAUTFARBE", "COULEUR DE PEAU", "COLOR DE PIEL", "COR DA PELE", "COLORE PELLE", "TEN RENGİ", "肤色", "肌の色", "피부색"],
 	"beard": ["ВУСА / БОРОДА", "MUSTACHE / BEARD", "WĄSY / BRODA", "SCHNURRBART / BART", "MOUSTACHE / BARBE", "BIGOTE / BARBA", "BIGODE / BARBA", "BAFFI / BARBA", "BIYIK / SAKAL", "胡子", "ひげ", "수염"],
 	"hair": ["КОЛІР ВОЛОССЯ", "HAIR COLOR", "KOLOR WŁOSÓW", "HAARFARBE", "COULEUR DES CHEVEUX", "COLOR DE PELO", "COR DO CABELO", "COLORE CAPELLI", "SAÇ RENGİ", "发色", "髪の色", "머리색"],
-	"pants": ["ШТАНИ / БЕЗ ШТАНІВ", "PANTS / UNDERWEAR", "SPODNIE / BIELIZNA", "HOSE / UNTERHOSE", "PANTALON / CALEÇON", "PANTALÓN / CALZONCILLOS", "CALÇA / CUECA", "PANTALONI / MUTANDE", "PANTOLON / İÇ ÇAMAŞIRI", "裤子 / 内裤", "ズボン / 下着", "바지 / 속옷"],
+	"pants": ["КОЛІР ШТАНІВ", "PANTS COLOR", "KOLOR SPODNI", "HOSENFARBE", "COULEUR DU PANTALON", "COLOR DEL PANTALÓN", "COR DA CALÇA", "COLORE PANTALONI", "PANTOLON RENGİ", "裤子颜色", "ズボンの色", "바지 색"],
 	"glasses0": ["Без окулярів", "No glasses", "Bez okularów", "Keine Brille", "Sans lunettes", "Sin gafas", "Sem óculos", "Senza occhiali", "Gözlük yok", "无眼镜", "メガネなし", "안경 없음"],
 	"glasses1": ["Чорні окуляри", "Black glasses", "Czarne okulary", "Schwarze Brille", "Lunettes noires", "Gafas negras", "Óculos pretos", "Occhiali neri", "Siyah gözlük", "黑色眼镜", "黒メガネ", "검은 안경"],
 	"glasses2": ["Неонові окуляри", "Neon glasses", "Neonowe okulary", "Neonbrille", "Lunettes néon", "Gafas neón", "Óculos neon", "Occhiali neon", "Neon gözlük", "霓虹眼镜", "ネオンメガネ", "네온 안경"],

@@ -73,7 +73,9 @@ func leave(scene: String):
 			crew.net.start_level(lvl, w != null, w.mode if w else "")
 		return
 	get_tree().paused = false
-	if scene == "": get_node("/root/Global").open_level()
+	var g = get_node("/root/Global")
+	if scene == "" and win and not (world and world.waves): g.drive_to_level()
+	elif scene == "": g.open_level()
 	else: get_tree().change_scene_to_file(scene)
 
 func add_button(label: String, col: Color, action: Callable):

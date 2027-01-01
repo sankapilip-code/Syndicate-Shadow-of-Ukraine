@@ -101,8 +101,8 @@ func draw_to_car(p):
 	if from.distance_to(at) < 150.0: return
 	var dir = (at - from).normalized()
 	var tip = from + dir * 92.0
-	var side = dir.orthogonal() * 13.0
-	draw_colored_polygon(PackedVector2Array([tip + dir * 22.0, tip + side, tip - side]), green)
+	var side = dir.orthogonal() * 11.0
+	draw_colored_polygon(PackedVector2Array([tip + dir * 38.0, tip + side, tip - side]), green)
 
 func draw_find_max(p):
 	var blue = Color(0.35, 0.75, 1.0)
