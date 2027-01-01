@@ -88,6 +88,22 @@ func draw_boss_bar():
 		return
 
 # Підказка на 5 рівні: напис зверху і стрілка від гравця до зачиненого туалету
+# Стрілка до машини, коли все зачищено
+func draw_to_car(p):
+	var green = Color(0.4, 1.0, 0.5)
+	var w = 440.0
+	var r = Rect2(max(326.0, (size.x - w) * 0.5), 14, w, 34)
+	box(r, green)
+	text(r.position + Vector2(0, 23), Loc.t("to_car"), 16, Color.WHITE, w, HORIZONTAL_ALIGNMENT_CENTER)
+	var view = get_viewport().get_canvas_transform()
+	var at = view * world.CAR_SPOT
+	var from = view * p.global_position
+	if from.distance_to(at) < 150.0: return
+	var dir = (at - from).normalized()
+	var tip = from + dir * 92.0
+	var side = dir.orthogonal() * 13.0
+	draw_colored_polygon(PackedVector2Array([tip + dir * 22.0, tip + side, tip - side]), green)
+
 func draw_find_max(p):
 	var blue = Color(0.35, 0.75, 1.0)
 	var w = 440.0
@@ -220,6 +236,7 @@ func _draw():
 		draw_rect(Rect2(mid - 60, 220, 120.0 * p.streak_timer / p.STREAK_TIME, 5), Color(1.0, 0.6, 0.2))
 
 	if world.need_find_max: draw_find_max(p)
+	elif world.need_car and world.leaving <= 0.0: draw_to_car(p)
 	if p.hp <= 0 and world.crew:
 		var note = Rect2((size.x - 520) * 0.5, size.y * 0.5 + 70, 520, 48)
 		box(note, Color(1.0, 0.3, 0.3))

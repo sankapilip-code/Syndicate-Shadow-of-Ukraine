@@ -7,9 +7,11 @@ const Quests = preload("res://Scripts/quests.gd")
 const Gun = preload("res://Scripts/gun_draw.gd")
 const Loc = preload("res://Scripts/loc.gd")
 const Levels = preload("res://Scripts/levels.gd")
+const Season = preload("res://Scripts/season.gd")
 const Sfx = preload("res://Scripts/sfx.gd")
 const Fx = preload("res://Scripts/fx.gd")
 const Pause = preload("res://Scripts/pause.gd")
+const Touch = preload("res://Scripts/touch.gd")
 
 const INK = Color(0.045, 0.045, 0.07)
 const AMBER = Color(1.0, 0.78, 0.25)
@@ -37,6 +39,8 @@ var slick = 0.0 # секунди ковзання на олії
 var safe = 0.0 # невразливість після удару
 var shot_wait = 0.0
 var braking = false
+var fingers = {} # палець -> місце на екрані: кермо зліва, гальмо й нітро справа
+var touchy = false
 var boosting = false
 var over = false
 
@@ -67,17 +71,21 @@ var engine: AudioStreamPlayer = null
 func _ready():
 	g = get_node("/root/Global")
 	race = g.race_mode
+	touchy = Touch.enabled()
 	level = randi_range(1, 14) if race else g.current_level
-	length = 0.0 if race else 21000.0 + 900.0 * level
+	length = 0.0 if race else 26000.0 + 900.0 * level
 	car_id = str(g.menu_data.get("car_id", "zhuk"))
 	conf = g.menu_data.get("cars", {}).get(car_id, Cars.new_conf())
 	stat = Cars.stats(car_id, conf)
 	hp = stat["hp"]
 	nitro = stat["nitro"] * 0.5
-	gangs_left = 9999 if race else 2 + int(level / 2.0)
+	gangs_left = 9999 if race else 0 # дорогою на місце спокійно, стрілянина лише у гонці
 	ground = Levels.info(level)["ground"]
-	snow = level == 7
-	rain = level % 4 == 2
+	var season = Season.current()
+	snow = level == 7 or season == "winter"
+	if snow: ground = ground.lerp(Color(0.78, 0.83, 0.9), 0.75)
+	elif season == "autumn": ground = ground.lerp(Color(0.42, 0.3, 0.1), 0.35)
+	rain = level % 4 == 2 and not snow
 	night = level % 3 == 0
 	cam = Camera2D.new()
 	add_child(cam)
@@ -172,12 +180,29 @@ func move_camera(part: float):
 	# По x тримаємося машини щокадру, інакше на великій швидкості вона втече з екрана
 	cam.position = Vector2(goal.x, lerpf(cam.position.y, goal.y, part))
 
+func _input(event):
+	if event is InputEventScreenTouch:
+		if event.pressed: fingers[event.index] = event.position
+		else: fingers.erase(event.index)
+	elif event is InputEventScreenDrag: fingers[event.index] = event.position
+
+# Чи тримає якийсь палець цю чверть екрана
+func touched(right: bool, low: bool) -> bool:
+	var view = get_viewport_rect().size
+	return fingers.values().any(func(at): return (at.x > view.x * 0.5) == right and (at.y > view.y * 0.62) == low and at.y > view.y * 0.25)
+
 func drive(delta: float):
 	var steer = float(held(KEY_S, KEY_DOWN)) - float(held(KEY_W, KEY_UP))
 	var gas = held(KEY_D, KEY_RIGHT)
 	braking = held(KEY_A, KEY_LEFT)
+	var nitro_held = Input.is_physical_key_pressed(KEY_SPACE)
+	if touchy: # на телефоні газ сам, пальцями лише кермувати
+		steer = clampf(steer + float(touched(false, true)) - float(touched(false, false)), -1.0, 1.0)
+		braking = braking or touched(true, false)
+		nitro_held = nitro_held or touched(true, true)
+		gas = not braking
 	var was_boosting = boosting
-	boosting = Input.is_physical_key_pressed(KEY_SPACE) and nitro > 0.0 and speed > 60.0
+	boosting = nitro_held and nitro > 0.0 and speed > 60.0
 	if boosting and not was_boosting: sound("nitro")
 	var top: float = stat["speed"]
 	var push: float = stat["accel"]
@@ -222,7 +247,7 @@ func drive(delta: float):
 	Quests.add(g, "km", speed * delta / KM)
 	safe = maxf(0.0, safe - delta)
 	shot_wait -= delta
-	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and shot_wait <= 0.0: fire(get_global_mouse_position())
+	if race and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and shot_wait <= 0.0: fire(get_global_mouse_position())
 
 func fire(at: Vector2):
 	shot_wait = stat["rate"]
@@ -757,14 +782,15 @@ func draw_my_car():
 	else:
 		var blink = safe > 0.0 and fposmod(safe, 0.16) > 0.08
 		Cars.top(self, car_id, Cars.paint(car_id, conf).lightened(0.45) if blink else Cars.paint(car_id, conf), conf, braking)
-		# Зброя на даху дивиться туди, куди цілить гравець
-		var aim = (get_global_mouse_position() - pos).angle() - a
-		draw_set_transform(pos - Vector2(0, height * 0.6), a + aim)
-		draw_circle(Vector2.ZERO, 11, INK)
-		Gun.part(self, -6, -5, 20, 10, Color(0.3, 0.32, 0.38))
-		for i in range(1 + int(conf.get("gun", 0) >= 3)): Gun.part(self, 14, -3 + i * 5, 24, 3, Color(0.55, 0.6, 0.67))
-		if shot_wait > stat["rate"] - 0.05:
-			draw_circle(Vector2(44, 0), 10, Color(1.0, 0.85, 0.3, 0.9))
+		if race:
+			# Зброя на даху дивиться туди, куди цілить гравець
+			var aim = (get_global_mouse_position() - pos).angle() - a
+			draw_set_transform(pos - Vector2(0, height * 0.6), a + aim)
+			draw_circle(Vector2.ZERO, 11, INK)
+			Gun.part(self, -6, -5, 20, 10, Color(0.3, 0.32, 0.38))
+			for i in range(1 + int(conf.get("gun", 0) >= 3)): Gun.part(self, 14, -3 + i * 5, 24, 3, Color(0.55, 0.6, 0.67))
+			if shot_wait > stat["rate"] - 0.05:
+				draw_circle(Vector2(44, 0), 10, Color(1.0, 0.85, 0.3, 0.9))
 	draw_set_transform(Vector2.ZERO)
 	if hp > 0.0 and hp < stat["hp"] * 0.35: # підбитий двигун димить
 		for i in range(4):
@@ -780,15 +806,16 @@ func draw_weather(from: float, to: float, view: Vector2):
 			var w = 60.0 + i * 45.0
 			draw_colored_polygon(PackedVector2Array([Vector2(66, -20), Vector2(620, -w), Vector2(620, w), Vector2(66, 20)]), Color(1.0, 0.94, 0.7, 0.07))
 		draw_set_transform(Vector2.ZERO)
-	if not rain and not snow: return
+	if snow or not rain: Season.fall(self, "winter" if snow else Season.current(), area, clock, 90, Rect2(), pos.x)
+	if not rain: return
 	var pts = PackedVector2Array()
 	for i in range(130):
-		var y = fposmod(i * 97.0 + clock * (280.0 if snow else 1100.0) * (1.0 + (i % 5) * 0.1), area.size.y)
+		var y = fposmod(i * 97.0 + clock * 1100.0 * (1.0 + (i % 5) * 0.1), area.size.y)
 		var x = fposmod(i * 173.0 - pos.x * 1.15 - y * 0.2, area.size.x)
 		var p = area.position + Vector2(x, y)
 		pts.append(p)
-		pts.append(p + (Vector2(-5, 5) if snow else Vector2(-14.0 - speed * 0.02, 26)))
-	draw_multiline(pts, Color(1, 1, 1, 0.75) if snow else Color(0.7, 0.83, 1.0, 0.35), 4.0 if snow else 1.6)
+		pts.append(p + Vector2(-14.0 - speed * 0.02, 26))
+	draw_multiline(pts, Color(0.7, 0.83, 1.0, 0.35), 1.6)
 
 func bar(at: Vector2, size: Vector2, part: float, col: Color):
 	hud.draw_rect(Rect2(at - Vector2(2, 2), size + Vector2(4, 4)), Color(0, 0, 0, 0.7))
@@ -810,7 +837,7 @@ func _on_hud_draw():
 	say(Vector2(32, 64), "%d / %d" % [ceili(hp), stat["hp"]], 13, Color.WHITE, 266, HORIZONTAL_ALIGNMENT_CENTER)
 	bar(Vector2(32, 76), Vector2(266, 10), nitro / stat["nitro"], Color(0.25, 0.8, 1.0))
 	say(Vector2(32, 114), "$%d" % earned, 22, Color(0.36, 0.95, 0.52))
-	say(Vector2(150, 112), "%s: %d" % [Loc.t("gangs"), kills], 14, Color(1.0, 0.55, 0.5), 150, HORIZONTAL_ALIGNMENT_RIGHT)
+	if race: say(Vector2(150, 112), "%s: %d" % [Loc.t("gangs"), kills], 14, Color(1.0, 0.55, 0.5), 150, HORIZONTAL_ALIGNMENT_RIGHT)
 	# Шлях до будинку або пройдена відстань
 	var mid = Vector2(maxf(334.0, w * 0.5 - 210.0), 26)
 	if race:
@@ -831,9 +858,15 @@ func _on_hud_draw():
 	hud.draw_arc(c, 68, PI * 0.8, PI * (0.8 + 1.4 * part), 40, Color(0.25, 0.8, 1.0) if boosting else Color(0.88, 0.2, 0.2), 9.0)
 	hud.draw_line(c, c + Vector2.from_angle(PI * (0.8 + 1.4 * part)) * 54, Color.WHITE, 3.5)
 	say(c + Vector2(-60, 44), "%d" % int(speed * 0.2), 30, Color.WHITE, 120, HORIZONTAL_ALIGNMENT_CENTER)
-	if clock < 9.0 and not over:
+	if touchy and not over:
+		var view = hud.size
+		for z in [[Vector2(64, view.y * 0.45), "▲"], [Vector2(64, view.y * 0.8), "▼"], [Vector2(view.x - 64, view.y * 0.45), "■"], [Vector2(view.x - 190, view.y * 0.8), "N2O"]]:
+			hud.draw_circle(z[0], 38, Color(0.03, 0.03, 0.06, 0.55))
+			hud.draw_arc(z[0], 38, 0, TAU, 32, Color(AMBER, 0.8), 2.0)
+			say(z[0] + Vector2(-38, 8), z[1], 22, Color.WHITE, 76, HORIZONTAL_ALIGNMENT_CENTER)
+	if clock < 9.0 and not over and not touchy:
 		var r = Rect2((w - 700) * 0.5, h - 70, 700, 44)
 		if w < 1180.0: r = Rect2(100, h - 70, w - 306, 44)
 		hud.draw_rect(r, Color(0.03, 0.03, 0.06, 0.85))
 		hud.draw_rect(Rect2(r.position, Vector2(5, 44)), AMBER)
-		say(r.position + Vector2(14, 28), Loc.t("drive_hint"), 16, Color.WHITE, r.size.x - 28, HORIZONTAL_ALIGNMENT_CENTER)
+		say(r.position + Vector2(14, 28), Loc.t("drive_hint" if race else "drive_hint_calm"), 16, Color.WHITE, r.size.x - 28, HORIZONTAL_ALIGNMENT_CENTER)

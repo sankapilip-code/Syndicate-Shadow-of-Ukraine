@@ -4,6 +4,7 @@ extends Node2D
 
 const INK = Color(0.04, 0.04, 0.06)
 const StreetCars = preload("res://Scripts/street_cars.gd")
+const Season = preload("res://Scripts/season.gd")
 
 var world = null
 var rng = RandomNumberGenerator.new()
@@ -19,7 +20,7 @@ func _draw():
 	draw_yard()
 
 func is_snow() -> bool:
-	return world.current_level == 7
+	return world.current_level == 7 or Season.current() == "winter"
 
 func house() -> Rect2:
 	var area: Rect2 = world.rooms[0]["rect"]
@@ -29,6 +30,10 @@ func house() -> Rect2:
 # --- Вулиця ---
 func draw_ground():
 	var ground: Color = world.theme_info["ground"]
+	var season = Season.current()
+	if season == "winter": ground = ground.lerp(Color(0.78, 0.83, 0.9), 0.75)
+	elif season == "autumn": ground = ground.lerp(Color(0.42, 0.3, 0.1), 0.35)
+	elif season == "spring": ground = ground.lerp(Color(0.2, 0.42, 0.16), 0.2)
 	draw_rect(Rect2(-2400, -1900, 7000, 3800), ground)
 	for i in range(90):
 		var p = Vector2(rng.randf_range(-1700, 3600), rng.randf_range(-1300, 1300))
@@ -133,7 +138,7 @@ func draw_bush(p: Vector2):
 		draw_circle(p + o - Vector2(3, 3), 9, col)
 
 func draw_tree(t: Vector2):
-	var col = Color(0.78, 0.85, 0.9) if is_snow() else Color(0.12, 0.31, 0.14)
+	var col = Color(0.78, 0.85, 0.9) if is_snow() else {"autumn": Color(0.75, 0.42, 0.1), "spring": Color(0.2, 0.46, 0.18)}.get(Season.current(), Color(0.12, 0.31, 0.14))
 	draw_circle(t + Vector2(8, 10), 46, Color(0, 0, 0, 0.35))
 	draw_circle(t, 12, Color(0.3, 0.19, 0.1))
 	for a in range(7):

@@ -15,6 +15,8 @@ var start_grace_timer = 0.5
 const CAR_SPOT = Vector2(-505, 130)
 var has_car = Cars.ON
 var trunk_used = false
+var need_car = false # ворогів нема: лишилося дійти до машини
+var leaving = 0.0 # секунди, відколи сіли в машину
 var car_id = "zhuk"
 var car_conf = {}
 
@@ -30,6 +32,7 @@ const LOOT_SCRIPT = preload("res://Scripts/loot.gd")
 var bank = null # запечені малюнки ворогів і предметів
 var redraw_timer = 0.0
 var house = Rect2()
+const WEATHER_SCRIPT = preload("res://Scripts/weather.gd")
 const HAZARDS_SCRIPT = preload("res://Scripts/hazards.gd")
 const WAVES_SCRIPT = preload("res://Scripts/waves.gd")
 const CREW_SCRIPT = preload("res://Scripts/crew.gd")
@@ -117,7 +120,8 @@ func _ready():
 		var net = get_node_or_null("/root/Net")
 		online = net != null and net.active
 		if online: current_level = net.level
-		has_car = Cars.ON and not g.on_foot
+		has_car = Cars.ON # пішки прийшов - машину все одно підженуть, щоб було на чому поїхати
+		trunk_used = g.on_foot
 		car_id = str(g.menu_data.get("car_id", "zhuk"))
 		car_conf = g.menu_data.get("cars", {}).get(car_id, {})
 	theme_info = Levels.info(current_level)
@@ -150,6 +154,8 @@ func _ready():
 	spawn_map_pickups()
 	if has_node("Player"):
 		$Player.global_position = Vector2(-425, 40)
+		if waves and waves.mode == "defend": # хату боронять зсередини, вороги ж ідуть з вулиці
+			$Player.global_position = free_pos(Vector2(house.position.x + 200.0, 0))
 		if g:
 			if $Player.get("money") != null: $Player.money = g.money
 			if $Player.has_method("apply_saved_loadout"): $Player.apply_saved_loadout()
@@ -172,6 +178,9 @@ func _ready():
 		crying_max.crying = true
 		crying_max.position = max_toilet_pos
 		add_child(crying_max)
+	var sky = WEATHER_SCRIPT.new()
+	sky.world = self
+	add_child(sky)
 	add_child(SFX_SCRIPT.new())
 	add_child(FX_SCRIPT.new())
 	add_child(PAUSE_SCRIPT.new())
@@ -959,6 +968,7 @@ func _process(delta):
 	if has_node("Player") and not is_dead and not level_finished and not finale_triggered:
 		if get_player_hp() <= 0 and not crew: # разом програють, лише коли лежать усі (crew.gd)
 			trigger_death()
+	if need_car and not level_finished and not is_dead: board_car(delta)
 	if has_node("Player") and $Player.visible and not level_finished and not is_dead:
 		check_story_triggers()
 	if waves == null and not (crew and not crew.is_host()) and was_started and start_grace_timer <= 0.0 and not level_finished and not is_dead and not finale_triggered:
@@ -975,7 +985,9 @@ func _process(delta):
 			# Рівень 5 не завершується без вибору щодо Макса, HUD показує дорогу до нього
 			need_find_max = current_level == 5 and not max_event_done
 			var choosing = choice_panel and choice_panel.visible
-			if not need_find_max and not choosing: trigger_level_win()
+			if not need_find_max and not choosing:
+				if has_car: need_car = true
+				else: trigger_level_win()
 	# Двері, гранати й панель оновлюємо 60 разів на секунду, хоч би скільки було кадрів
 	redraw_timer -= delta
 	if redraw_timer <= 0.0:
@@ -995,6 +1007,26 @@ func explode_flashbang(pos: Vector2, mine: bool = true):
 			if wall_hit(pos, en.global_position).is_empty():
 				if en.has_method("stun"): en.stun(5.0)
 				elif en.has_method("apply_stun"): en.apply_stun(5.0)
+
+# Рівень закінчується, коли хтось із команди дійшов до машини і вона рушила
+func board_car(delta: float):
+	if leaving <= 0.0:
+		var heroes = [$Player] if $Player.visible and $Player.hp > 0 else []
+		if crew: heroes += crew.mates.values().filter(func(m): return m.hp > 0)
+		if not heroes.any(func(h): return h.global_position.distance_to(CAR_SPOT) < 120.0): return
+		get_tree().call_group("sfx", "play", "door")
+		$Player.visible = false
+		$Player.set_physics_process(false) # сидить у машині
+		$Player.set_process_input(false)
+		$Player.shield_timer = 5.0
+	leaving += delta
+	queue_redraw()
+	if leaving >= 1.1: trigger_level_win()
+
+# Як далеко вже від'їхала машина
+func car_shift() -> Vector2:
+	var t = maxf(0.0, leaving - 0.25)
+	return Vector2(-420.0 * t * t, 0)
 
 func check_story_triggers():
 	var p_pos = $Player.global_position
@@ -1158,9 +1190,10 @@ func draw_grenade(kind: String, pos: Vector2, height: float, spin: float, lit: b
 	draw_set_transform(Vector2.ZERO)
 
 func draw_parked_car():
-	draw_set_transform(CAR_SPOT + Vector2(7, 9), -PI * 0.5)
+	var at = CAR_SPOT + car_shift()
+	draw_set_transform(at + Vector2(7, 9), -PI * 0.5)
 	draw_rect(Rect2(-68, -28, 136, 56), Color(0, 0, 0, 0.35))
-	draw_set_transform(CAR_SPOT, -PI * 0.5)
+	draw_set_transform(at, -PI * 0.5)
 	Cars.top(self, car_id, Cars.paint(car_id, car_conf), car_conf)
 	if not trunk_used:
 		draw_arc(Vector2(-58, 0), 24, 0, TAU, 24, Color(0.4, 1.0, 0.5, 0.45 + 0.3 * sin(Time.get_ticks_msec() * 0.005)), 3.0)

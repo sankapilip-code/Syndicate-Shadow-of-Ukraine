@@ -6,8 +6,8 @@ const Gun = preload("res://Scripts/gun_draw.gd")
 const INK = Color(0.045, 0.045, 0.07)
 const GOLD = Color(1.0, 0.8, 0.22)
 const MAX_LVL = 5
-# Машини тимчасово прибрано з гри. true повертає їзду, гараж, гонку та багажник
-const ON = false
+# false прибирає їзду, гараж, гонку та багажник
+const ON = true
 
 # speed - найбільша швидкість, accel - розгін, grip - керованість, hp - міцність
 const LIST = [

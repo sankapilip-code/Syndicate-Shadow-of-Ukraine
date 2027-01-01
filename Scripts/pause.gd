@@ -54,7 +54,7 @@ func show_page(is_settings: bool):
 	box.position = Vector2(66, 176)
 	root.add_child(box)
 	add_item(box, Loc.t("resume"), toggle, true)
-	var crew = get_parent().crew
+	var crew = get_parent().get("crew") # у поїздці команди нема
 	if not crew or crew.is_host(): add_item(box, Loc.t("restart"), func():
 		if crew:
 			var w = get_parent().waves
@@ -88,7 +88,7 @@ func draw_art(art: Control):
 	art.draw_string_outline(font, Vector2(66, 108), Loc.t("pause"), HORIZONTAL_ALIGNMENT_LEFT, 360, 56, 10, Color(0.88, 0.13, 0.2, 0.55))
 	art.draw_string(font, Vector2(66, 108), Loc.t("pause"), HORIZONTAL_ALIGNMENT_LEFT, 360, 56, Color(1.0, 0.95, 0.88))
 	art.draw_rect(Rect2(68, 122, 90, 5), Color(1.0, 0.71, 0.2))
-	art.draw_string(font, Vector2(68, 154), w.level_title(), HORIZONTAL_ALIGNMENT_LEFT, 350, 17, Color(1.0, 0.8, 0.35))
+	art.draw_string(font, Vector2(68, 154), w.level_title() if w.has_method("level_title") else "", HORIZONTAL_ALIGNMENT_LEFT, 350, 17, Color(1.0, 0.8, 0.35))
 	if p == null: return
 	var mid = 470.0 + (size.x - 470.0) * 0.5
 	# Світло під героєм
@@ -147,10 +147,11 @@ func toggle():
 	# не відкриваємо поверх вікна смерті чи вибору
 	if not root.visible and get_tree().paused: return
 	var w = get_parent()
-	if w.crew and (w.is_dead or w.level_finished): return
+	var crew = w.get("crew") # у поїздці немає ні команди, ні кінця рівня
+	if crew and (w.is_dead or w.level_finished): return
 	root.visible = not root.visible
 	# У спільній грі час не зупиняється: друг же грає далі
-	if w.crew:
+	if crew:
 		if w.has_node("Player"): w.get_node("Player").frozen = root.visible
 	else: get_tree().paused = root.visible
 	if root.visible: show_page(false)

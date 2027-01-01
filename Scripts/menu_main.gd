@@ -1,5 +1,6 @@
 extends Control
 
+const Season = preload("res://Scripts/season.gd")
 const Hero = preload("res://Scripts/hero_draw.gd")
 const Gun = preload("res://Scripts/gun_draw.gd")
 const Sfx = preload("res://Scripts/sfx.gd")
@@ -633,6 +634,15 @@ func draw_skyline(i: int):
 	n.draw_rect(Rect2(-1200, 430, 3600, 900), Color(0.045, 0.045, 0.072))
 
 func _on_rain_draw():
+	var season = Season.current()
+	var whole = Rect2(-position, get_viewport_rect().size).grow(30)
+	if season == "winter":
+		rain_node.draw_set_transform(bg_node.position, 0.0, bg_node.scale)
+		if current_tab == "lobby": Season.fir(rain_node, Vector2(112, 22), 0.8, clock)
+		rain_node.draw_set_transform(Vector2.ZERO)
+		return Season.fall(rain_node, season, whole, clock, int(whole.get_area() / 5200.0))
+	if season == "autumn": Season.fall(rain_node, season, whole, clock, 26)
+	elif season == "spring": Season.fall(rain_node, season, whole, clock, 40)
 	var pts = PackedVector2Array()
 	var area = Rect2(-position, get_viewport_rect().size).grow(30)
 	for i in range(int(area.get_area() / 7500.0)):
