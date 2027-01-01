@@ -1276,6 +1276,8 @@ func die(_heavy_hit: bool = false):
 	fall()
 
 func spawn_drop(l_type: String, amt: int):
+	var w = get_parent().get("waves")
+	if w and w.mode == "guns" and Gun.CENTER.has(l_type): return # зброю в гонці видає сам режим
 	var item = LOOT_SCENE.instantiate()
 	if ResourceLoader.exists("res://Scenes/loot.gd"): item.set_script(load("res://Scenes/loot.gd"))
 	item.set("loot_type", l_type)

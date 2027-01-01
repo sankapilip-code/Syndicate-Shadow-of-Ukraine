@@ -35,6 +35,7 @@ const WAVES_SCRIPT = preload("res://Scripts/waves.gd")
 const CREW_SCRIPT = preload("res://Scripts/crew.gd")
 const BOSS_ROLES = {5: "brute", 10: "hawk"} # боси посеред гри, Глава чекає на 15 рівні
 var hazards: Node2D = null
+const LOOT_SCRIPT_SCENE = preload("res://Scenes/loot.tscn")
 var waves: Node = null # лише в нескінченному режимі
 var enemy_level = 1 # сила ворогів
 var alarm = false # чи хтось уже помітив гравця
@@ -169,6 +170,8 @@ func _ready():
 	get_tree().call_group("sfx", "play", "bell")
 
 func level_title() -> String:
+	if waves and waves.mode == "guns": return Loc.t("m_guns")
+	if waves and waves.mode == "bosses": return "%s: %d   •   %s" % [Loc.t("m_bosses"), maxi(1, waves.wave), Loc.t("wave_best") % get_node("/root/Global").best_boss]
 	if waves: return "%s %d   •   %s" % [Loc.t("wave"), maxi(1, waves.wave), Loc.t("wave_best") % WAVES_SCRIPT.best(get_node_or_null("/root/Global"))]
 	return "%s %d/15: %s" % [Loc.t("level"), current_level, Loc.t("l%d" % current_level)]
 
@@ -1013,11 +1016,13 @@ func show_result(win: bool, guns: Array):
 	story_panel.visible = false
 	result = RESULT_SCRIPT.new()
 	result.win = win
+	result.world = self
 	result.online = crew != null
 	result.crew = crew
 	result.title = Loc.t("win" if win else "dead")
 	result.subtitle = level_title()
-	if win: result.story = get_level_story(current_level)
+	if win and not waves: result.story = get_level_story(current_level)
+	if win and waves: result.title = Loc.t("victory")
 	result.guns = guns
 	result.total = maxi(1, total_enemies)
 	result.killed = total_enemies if win else clampi(total_enemies - get_tree().get_nodes_in_group("enemies").size(), 0, total_enemies)

@@ -58,7 +58,7 @@ func _ready():
 	for i in range(34): drips.append([(i + randf()) / 34.0, randf_range(12, 95), randf_range(3, 8), randf_range(0.0, 1.2)])
 	for i in range(60): bits.append([randf(), randf(), randf_range(0.05, 0.16), randf_range(0.0, TAU), randf_range(1.5, 4.0)])
 	if win:
-		if not online or crew.is_host(): add_button(Loc.t("next_level"), GOLD, func(): leave(""))
+		if not online or crew.is_host(): add_button(Loc.t("again" if world and world.waves else "next_level"), GOLD, func(): leave(""))
 		add_button(Loc.t("lobby_btn"), Color(0.25, 0.8, 1.0), func(): leave("res://Scenes/menu.tscn"))
 	else:
 		if not online or crew.is_host(): add_button(Loc.t("retry"), RED, func(): leave(""))

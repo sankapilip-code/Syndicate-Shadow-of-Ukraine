@@ -268,6 +268,7 @@ func begin(lvl: int, waves: bool):
 	states = {}
 	var g = get_node("/root/Global")
 	g.endless = waves
+	g.mode = ""
 	g.endless_map = level
 	get_tree().paused = false
 	g.open_level()

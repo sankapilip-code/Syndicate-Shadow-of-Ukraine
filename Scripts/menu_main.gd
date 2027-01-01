@@ -24,6 +24,8 @@ var selected_gun = "pistol"
 var weapon_shop = [["pistol", 0], ["knuckles", 250], ["bat", 400], ["knife", 550], ["uzi", 1100], ["shotgun", 1800], ["ak47", 2800], ["molotov", 1500], ["sniper", 4200], ["mg", 5500], ["launcher", 7000]]
 const GUN_ZOOM = {"pistol": 1.6, "knuckles": 1.7, "uzi": 1.6, "knife": 1.6, "bat": 1.45, "shotgun": 1.35, "ak47": 1.3, "sniper": 1.15, "mg": 1.15, "launcher": 1.35, "molotov": 1.9}
 const Waves = preload("res://Scripts/waves.gd")
+const Modes = preload("res://Scripts/modes.gd")
+var modes: Control = null # відкритий екран вибору режиму
 @onready var net = get_node_or_null("/root/Net")
 
 var cars = {} # куплені машини та їхня прокачка
@@ -288,7 +290,53 @@ func click_sound(loudness: float):
 	if is_inside_tree(): get_tree().call_group("sfx", "play", "click", loudness)
 
 func _unhandled_key_input(event):
-	if event.is_action_pressed("ui_cancel") and current_tab != "lobby": switch_tab("lobby")
+	if not event.is_action_pressed("ui_cancel"): return
+	if is_instance_valid(modes): close_modes()
+	elif current_tab != "lobby": switch_tab("lobby")
+
+# --- Режими гри ---
+func open_modes():
+	close_modes()
+	save_menu()
+	var g = get_node("/root/Global")
+	modes = Modes.new()
+	modes.look = Hero.make_look(g.menu_data)
+	var lvl = Loc.t("level") + " %d/15" % g.current_level
+	modes.records = {"story": lvl, "waves": Loc.t("wave_best") % g.best_wave,
+		"bosses": Loc.t("wave_best") % g.best_boss,
+		"guns": Loc.t("wave_best_time") % clock_text(g.best_gun) if g.best_gun > 0 else Loc.t("no_record")}
+	if is_guest(): modes.blocked = {"story": Loc.t("m_host"), "waves": Loc.t("m_host"), "bosses": Loc.t("m_solo"), "guns": Loc.t("m_solo")}
+	elif in_room(): modes.blocked = {"bosses": Loc.t("m_solo"), "guns": Loc.t("m_solo")}
+	if not tab_btns.has("online"): modes.blocked["online"] = Loc.t("m_no_web")
+	modes.picked.connect(pick_mode)
+	add_child(modes)
+
+func close_modes():
+	if is_instance_valid(modes): modes.queue_free()
+	modes = null
+
+static func clock_text(sec: int) -> String:
+	return "%d:%02d" % [sec / 60, sec % 60]
+
+func pick_mode(id: String):
+	if modes.blocked.has(id): return deny()
+	click_sound(1.0)
+	close_modes()
+	match id:
+		"story": _on_play()
+		"waves": start_endless()
+		"online": switch_tab("online")
+		_: start_arena(id)
+
+# Боси підряд і гонка зброї: лише наодинці, на одному з просторих будинків
+func start_arena(mode: String):
+	save_menu()
+	var g = get_node("/root/Global")
+	g.endless = true
+	g.mode = mode
+	g.endless_map = Waves.MAPS.pick_random()
+	g.on_foot = false
+	g.open_level()
 
 func update_level_label():
 	var g = get_node_or_null("/root/Global")
@@ -352,6 +400,7 @@ func start_endless():
 	if is_guest(): return refuse_guest()
 	if in_room(): return net.start_level(map, true)
 	g.endless = true
+	g.mode = ""
 	g.endless_map = map
 	g.on_foot = false
 	g.open_level()
@@ -379,6 +428,7 @@ func _on_play():
 	if is_guest(): return refuse_guest()
 	if in_room(): return net.start_level(g.current_level, false) # одразу для всіх
 	g.endless = false
+	g.mode = ""
 	g.race_mode = false
 	g.on_foot = false
 	if Cars.ON and g.settings["bike"]: get_tree().change_scene_to_file("res://Scenes/drive.tscn")
@@ -882,6 +932,7 @@ func panel_rect() -> Rect2:
 	return Rect2(616, PANEL_Y, 508, 402) if current_tab == "settings" else Rect2(PANEL_X, PANEL_Y, 408, 402)
 
 func switch_tab(tab_name: String):
+	close_modes()
 	update_endings_label()
 	current_tab = tab_name
 	if tab_name != "garage": view_car = Cars.index(car_id)
@@ -922,11 +973,12 @@ func switch_tab(tab_name: String):
 				c.draw_rect(Rect2(16, 33, 360, 7), Color(0, 0, 0, 0.7))
 				c.draw_rect(Rect2(16, 33, 360.0 * clampf(float(sk[1]) / sk[2], 0.0, 1.0), 7), violet)
 				say(c, Vector2(16, 60), Loc.t("skill_vest" if worn else "skill_bare"), 12, AMBER if worn else Color(0.7, 0.74, 0.82), 362))
-			var eb = add_btn("%s   •   %s" % [Loc.t("endless"), Loc.t("wave_best") % Waves.best(g)], PANEL_X + 8, 446, 392, start_endless, false)
-			eb.size.y = 50
-			Loc.fit(eb, 380, 18)
-			eb.add_theme_stylebox_override("normal", slab(Color(0.2, 0.09, 0.36, 0.96), Color(0.72, 0.42, 1.0)))
-			eb.add_theme_stylebox_override("hover", slab(Color(0.34, 0.16, 0.56, 0.98), Color.WHITE))
+			var door = Modes.Door.new()
+			door.position = Vector2(PANEL_X + 8, 443)
+			door.size = Vector2(392, 62)
+			door.pressed.connect(open_modes)
+			wire_sound(door)
+			tab_container.add_child(door)
 		"online":
 			fill_online(x, y)
 		"locker":

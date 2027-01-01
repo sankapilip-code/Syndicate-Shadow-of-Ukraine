@@ -159,7 +159,13 @@ func _draw():
 		text(Vector2(x + 48, 90), "x%d" % kit[2], 14, tone)
 		x += 92.0
 	text(Vector2(120, 111), "%s: %d" % [Loc.t("enemies"), get_tree().get_nodes_in_group("enemies").size()], 13, Color(1.0, 0.5, 0.5))
-	if world.waves:
+	if world.waves and world.waves.mode == "guns":
+		var w = world.waves
+		var sec = int(world.level_time)
+		var line = "%s %d/%d   •   %s: %d   •   %d:%02d" % [Loc.t("gun_step"), w.step + 1, w.GUNS.size(), Loc.t("gun_left"), w.GUN_KILLS - w.kills, sec / 60, sec % 60]
+		text(Vector2(size.x * 0.5 - 300, size.y - 92), line, 18, Color(0.5, 1.0, 0.65), 600, HORIZONTAL_ALIGNMENT_CENTER)
+		if not w.fighting: text(Vector2(size.x * 0.5 - 250, 190), Loc.t("get_ready") % ceili(maxf(0.0, w.pause)), 26, Color(1.0, 0.8, 0.3), 500, HORIZONTAL_ALIGNMENT_CENTER)
+	elif world.waves:
 		if not world.waves.fighting: text(Vector2(size.x * 0.5 - 250, 190), Loc.t("next_wave") % ceili(maxf(0.0, world.waves.pause)), 26, Color(1.0, 0.8, 0.3), 500, HORIZONTAL_ALIGNMENT_CENTER)
 	else:
 		var tag = Rect2(14, 124, 130, 24)

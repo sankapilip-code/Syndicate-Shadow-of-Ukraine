@@ -16,6 +16,8 @@ var has_armor: bool = false
 var max_saved_with_us: bool = false
 var endings: Array = [] # відкриті кінцівки: "good", "sad"
 var best_wave: int = 0 # рекорд нескінченного режиму
+var best_boss: int = 0 # скільки раундів пройдено в режимі «Боси»
+var best_gun: int = 0 # найшвидша гонка зброї, секунди. 0 - ще не проходив
 var skill_xp: int = 0 # досвід за вбивства, у броні росте втричі швидше
 const MAX_SKILL = 20
 
@@ -29,6 +31,7 @@ var fps_label: Label = null
 var race_mode = false # вільна гонка замість шляху до рівня
 var endless = false # нескінченний режим
 var endless_map = 4
+var mode = "" # "" - звичайні хвилі, "bosses", "guns"
 var on_foot = false # машину розбито дорогою, на рівень прийшли пішки
 
 func _ready():
@@ -129,6 +132,8 @@ func save_data() -> Dictionary:
 		"max_saved_with_us": max_saved_with_us,
 		"endings": endings,
 		"best_wave": best_wave,
+		"best_boss": best_boss,
+		"best_gun": best_gun,
 		"skill_xp": skill_xp,
 		"hoodie_r": hoodie_color.r,
 		"hoodie_g": hoodie_color.g,
@@ -186,6 +191,8 @@ func load_game():
 	money = max(0, int(data.get("money", 0)))
 	has_armor = bool(data.get("has_armor", false))
 	best_wave = maxi(0, int(data.get("best_wave", 0)))
+	best_boss = maxi(0, int(data.get("best_boss", 0)))
+	best_gun = maxi(0, int(data.get("best_gun", 0)))
 	skill_xp = maxi(0, int(data.get("skill_xp", 0)))
 	max_saved_with_us = bool(data.get("max_saved_with_us", false))
 	var saved_endings = data.get("endings", [])
@@ -253,6 +260,8 @@ func reset_progress():
 	max_saved_with_us = false
 	endings = []
 	best_wave = 0
+	best_boss = 0
+	best_gun = 0
 	skill_xp = 0
 	hoodie_color = Color(0.11, 0.11, 0.14)
 	owned_weapons = ["pistol"]

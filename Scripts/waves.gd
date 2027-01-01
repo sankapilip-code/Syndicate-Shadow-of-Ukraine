@@ -13,10 +13,20 @@ var pause = 4.0 # скільки лишилося до наступної хви
 var fighting = false
 var remote = false # гість у кімнаті: хвилі веде господар
 var call_timer = 0.0
+const GUNS = ["pistol", "uzi", "shotgun", "ak47", "mg", "sniper", "launcher", "molotov", "knife", "bat", "knuckles"]
+const GUN_KILLS = 3 # скільки вбити кожною зброєю
+
+var mode = "" # "", "bosses", "guns" (Global.mode)
+var step = 0 # гонка зброї: яка зброя по черзі
+var kills = 0 # скільки вбито нею
+var spawn_timer = 0.0
 var coming = [] # хто ще має вийти: по двоє за раз, щоб хвиля не починалася з ривка
 
 func _ready():
 	process_mode = Node.PROCESS_MODE_PAUSABLE
+	var g = get_node_or_null("/root/Global")
+	mode = g.mode if g else ""
+	if mode == "guns": pause = 3.0
 
 static func best(g: Node) -> int:
 	return int(g.best_wave) if g else 0
@@ -30,6 +40,9 @@ func _physics_process(delta):
 		pause = maxf(0.0, pause - delta)
 		return
 	if world.get_node("Player").hp <= 0 and not (world.crew and world.crew.friends_up()): return
+	if world.level_finished: return
+	if mode == "guns": return race(delta)
+	if mode == "bosses" and fighting: spare_ammo(delta)
 	if fighting:
 		for kit in coming.slice(0, 2): world.spawn_enemy(kit[0], kit[1], far_pos()).notice_player()
 		coming = coming.slice(2)
@@ -46,11 +59,93 @@ func hunt(delta: float):
 	call_timer = 3.0
 	for e in alive(): e.notice_player()
 
+# Гонка зброї: ворогів завжди кілька, набої не кінчаються, кожні три вбивства - нова зброя
+func race(delta: float):
+	var p = world.get_node("Player")
+	p.set_current_reserve(999)
+	if not fighting:
+		if not p.locked: give_gun(p)
+		pause -= delta
+		if pause <= 0.0:
+			fighting = true
+			announce(0)
+		return
+	spawn_timer -= delta
+	if spawn_timer <= 0.0 and alive().size() < 5 + get_node("/root/Global").settings["difficulty"]:
+		spawn_timer = 0.6
+		world.enemy_level = 1 + step
+		var kit = world.pick_enemy(2 + step / 2)
+		if kit[0] in ["shield", "medic"]: kit = ["bandit", "pistol"] # вони лише гальмують гонку
+		world.spawn_enemy(kit[0], kit[1], far_pos()).notice_player()
+		world.total_enemies += 1
+	hunt(delta)
+
+func give_gun(p):
+	p.locked = true
+	var id: String = GUNS[step]
+	p.equip_weapon(id)
+	if p.AMMO_BOX.has(p.ammo_key()): p.set_current_mag(p.WEAPON_STATS[id]["mag"])
+	p.set_current_reserve(999)
+
+# Викликає гравець за кожного вбитого
+func gun_kill():
+	if mode != "guns" or not fighting or world.level_finished: return
+	kills += 1
+	if kills < GUN_KILLS: return
+	kills = 0
+	step += 1
+	if step >= GUNS.size(): return finish_race()
+	var p = world.get_node("Player")
+	give_gun(p)
+	p.hp = mini(p.max_hp, p.hp + 20)
+	get_tree().call_group("sfx", "play", "ding")
+	get_tree().call_group("fx", "number", p.global_position + Vector2(0, -40), Loc.t("w_" + GUNS[step]), Color(0.4, 1.0, 0.5))
+
+func finish_race():
+	var g = get_node("/root/Global")
+	var sec = maxi(1, int(world.level_time))
+	var record = g.best_gun == 0 or sec < g.best_gun
+	if record: g.best_gun = sec
+	var p = world.get_node("Player")
+	p.money += 150
+	g.money = p.money
+	g.save_game()
+	world.level_finished = true
+	step = GUNS.size() - 1
+	get_tree().call_group("sfx", "play", "win")
+	world.show_result(true, [])
+	world.result.subtitle = "%s   •   %d:%02d%s" % [Loc.t("m_guns"), sec / 60, sec % 60, "   •   " + Loc.t("new_record") if record else ""]
+
+# У режимі босів набої можуть скінчитись посеред бою: тоді поруч з'являється коробка
+func spare_ammo(delta: float):
+	spawn_timer -= delta
+	if spawn_timer > 0.0: return
+	spawn_timer = 6.0
+	var p = world.get_node("Player")
+	if not p.AMMO_BOX.has(p.ammo_key()) or p.get_current_mag() + p.get_current_reserve() > 5: return
+	var box = world.LOOT_SCRIPT_SCENE.instantiate()
+	box.loot_type = "ammo"
+	box.global_position = world.free_pos(p.global_position + Vector2.from_angle(randf() * TAU) * 110.0)
+	world.add_child(box)
+
+# Раунд режиму «Боси»: здоровань і яструб по черзі, з кожним разом їх і помічників більше
+func boss_round():
+	var count = mini(1 + (wave - 1) / 3, 3)
+	for i in range(count):
+		world.spawn_enemy("brute" if (wave + i) % 2 == 1 else "hawk", "", far_pos()).notice_player()
+	var helpers = mini(wave - 1, 8)
+	world.total_enemies += count + helpers
+	for i in range(helpers): coming.append(world.pick_enemy(mini(wave + 1, 15)))
+
 func start_wave():
 	fighting = true
 	wave += 1
 	call_timer = 0.0
 	world.enemy_level = mini(wave + 1, 30)
+	if mode == "bosses":
+		boss_round()
+		announce(wave)
+		return
 	var boss = wave % 5 == 0
 	if boss: world.spawn_enemy("brute" if wave % 10 == 5 else "hawk", "", far_pos())
 	var more = [0.8, 1.0, 1.2, 1.4][get_node("/root/Global").settings["difficulty"]]
@@ -65,7 +160,9 @@ func announce(n: int):
 	wave = n
 	fighting = true
 	var boss = n % 5 == 0
-	world.show_story_msg("%s %d" % [Loc.t("wave"), wave] + ("\n" + Loc.t("boss_come") if boss else ""))
+	if mode == "guns": world.show_story_msg(Loc.t("m_guns") + "\n" + Loc.t("md_guns"))
+	elif mode == "bosses": world.show_story_msg("%s: %d" % [Loc.t("m_bosses"), wave])
+	else: world.show_story_msg("%s %d" % [Loc.t("wave"), wave] + ("\n" + Loc.t("boss_come") if boss else ""))
 	get_tree().call_group("sfx", "play", "bell")
 
 # Точка в будинку, але не поруч із гравцями
@@ -99,6 +196,9 @@ func reward(n: int):
 	if p.hp <= 0: p.get_up(0.4) # поранений встає сам, коли хвилю відбито
 	p.hp = mini(p.max_hp, p.hp + 30)
 	p.pickup_loot("ammo", 1)
+	if mode == "bosses": # після босів повне відновлення
+		p.hp = p.max_hp
+		p.pickup_loot("ammo", 1)
 	world.flashbang_ammo = maxi(world.flashbang_ammo, mini(5, world.flashbang_ammo + 1))
 	world.frag_ammo = maxi(world.frag_ammo, mini(5, world.frag_ammo + 1))
 	get_tree().call_group("sfx", "play", "win")
@@ -106,7 +206,8 @@ func reward(n: int):
 	var g = get_node_or_null("/root/Global")
 	if not g: return
 	g.money = p.money
-	g.best_wave = maxi(g.best_wave, wave)
+	if mode == "bosses": g.best_boss = maxi(g.best_boss, wave)
+	else: g.best_wave = maxi(g.best_wave, wave)
 	# За десятки хвиль набираються сотні предметів. Найстаріші прибираємо, щоб гра не важчала
 	var old = get_tree().get_nodes_in_group("loot").filter(func(l): return l.loot_type in l.AUTO)
 	for l in old.slice(0, maxi(0, old.size() - MAX_LOOT)): l.queue_free()

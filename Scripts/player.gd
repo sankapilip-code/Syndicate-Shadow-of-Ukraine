@@ -63,6 +63,7 @@ var recoil_offset = 0.0
 var hero_visual: Node2D = null
 var shield_timer = 3.0 # захист на старті рівня
 var temp_weapons: Array = [] # підібрана на рівні зброя: стає своєю після перемоги
+var locked = false # гонка зброї: зброю видає режим, свою не чіпаємо
 var best_streak = 0
 var step_timer = 0.0
 var empty_click = 0.0
@@ -158,6 +159,8 @@ func with_crit(dmg: int) -> int:
 
 func on_enemy_killed():
 	var g = get_node_or_null("/root/Global")
+	var w = get_parent().get("waves")
+	if w: w.gun_kill()
 	streak = streak + 1 if streak_timer > 0.0 else 1
 	streak_timer = STREAK_TIME
 	best_streak = maxi(best_streak, streak)
@@ -186,6 +189,7 @@ func save_loadout_to_global():
 	var g = get_node_or_null("/root/Global")
 	if not g: return
 	g.money = money
+	if locked: return g.save_game()
 	if g.get("has_armor") != null: g.has_armor = has_armor
 	g.owned_weapons = owned_weapons.filter(func(w): return not temp_weapons.has(w))
 	if not temp_weapons.has(current_weapon): g.equipped_weapon = current_weapon
@@ -215,13 +219,14 @@ const SLOTS = [["mg", "launcher", "sniper", "ak47", "shotgun", "uzi"], ["pistol"
 
 func slot_weapon(i: int) -> String:
 	if SLOTS[i].has(current_weapon): return current_weapon
+	if locked: return ""
 	for w in SLOTS[i]:
 		if owned_weapons.has(w): return w
 	return ""
 
 # Повторне натискання тієї ж цифри перемикає зброю всередині слота
 func _unhandled_key_input(event):
-	if not event.pressed or event.echo or hp <= 0 or not visible or get_tree().paused: return
+	if not event.pressed or event.echo or hp <= 0 or not visible or get_tree().paused or locked: return
 	var i = [KEY_1, KEY_2, KEY_3].find(event.physical_keycode)
 	if i < 0: return
 	var mine = SLOTS[i].filter(func(w): return owned_weapons.has(w))
@@ -483,7 +488,7 @@ func pickup_loot(l_type: String, amt: int):
 		get_parent().frag_ammo = mini(9, get_parent().frag_ammo + 1)
 		get_parent().tip("frag")
 	elif l_type == "flash": get_parent().flashbang_ammo = mini(9, get_parent().flashbang_ammo + 1)
-	elif WEAPON_STATS.has(l_type):
+	elif WEAPON_STATS.has(l_type) and not locked:
 		if not owned_weapons.has(l_type):
 			owned_weapons.append(l_type)
 			temp_weapons.append(l_type)
