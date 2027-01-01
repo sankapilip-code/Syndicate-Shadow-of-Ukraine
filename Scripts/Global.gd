@@ -48,10 +48,23 @@ func _ready():
 func _process(_delta):
 	if fps_label.visible: fps_label.text = "FPS %d" % Engine.get_frames_per_second()
 
+# Гра у фоні (перейшли в Discord чи браузер) не повинна вантажити комп'ютер.
+# На рівні кадрів лишаємо більше: в онлайні друзі грають далі
+func _notification(what):
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN: limit_fps(false)
+	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT: limit_fps(true)
+
+func limit_fps(away: bool):
+	var top = settings["fps_limit"]
+	if away:
+		var quiet = 60 if get_tree().get_first_node_in_group("player") else 30
+		top = quiet if top == 0 else mini(top, quiet)
+	Engine.max_fps = top
+
 func apply_settings():
 	Loc.lang = settings["lang"]
 	fps_label.visible = settings["show_fps"]
-	Engine.max_fps = settings["fps_limit"]
+	limit_fps(false)
 	var volume = settings["volume"] / 10.0
 	AudioServer.set_bus_mute(0, volume <= 0.0)
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(volume, 0.001)))
