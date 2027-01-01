@@ -1011,10 +1011,10 @@ func fill_online(x: float, y: float):
 	nick.text_changed.connect(func(v): g.settings["nick"] = v)
 	if in_room() or net.connecting:
 		if net.is_host():
-			var give = net.my_code if net.my_code != "" else net.my_address()
-			var ab = add_btn(Loc.t("on_code" if net.my_code != "" else "on_addr") % give + "   " + Loc.t("on_copy"), x, y + 62, 384, func(): DisplayServer.clipboard_set(give), false)
+			var give = net.room_code if net.room_code != "" else net.my_code if net.my_code != "" else net.my_address()
+			var ab = add_btn(Loc.t("on_code" if net.room_code + net.my_code != "" else "on_addr") % give + "   " + Loc.t("on_copy"), x, y + 62, 384, func(): DisplayServer.clipboard_set(give), false)
 			ab.size.y = 44
-			Loc.fit(ab, 370, 16)
+			Loc.fit(ab, 370, 20 if net.room_code != "" else 16)
 			ab.add_theme_color_override("font_color", AMBER)
 		else:
 			if net.my_code != "" and net.connecting:
@@ -1031,7 +1031,8 @@ func fill_online(x: float, y: float):
 				c.draw_circle(Vector2(20, 22), 5, CASH if here else Color(0.25, 0.26, 0.33))
 				say(c, Vector2(34, 28), nick_ if here else "...", 15, Color.WHITE if here else Color(0.45, 0.47, 0.55), 146))
 		add_btn(Loc.t("on_leave"), x, y + 214, 384, func(): net.stop(), false).size.y = 34
-		if net.is_host() and net.code_state == "ok":
+		if net.is_host() and net.room_code != "": pass # сервер уже дав короткий код, більше нічого не треба
+		elif net.is_host() and net.code_state == "ok":
 			var fc = LineEdit.new()
 			fc.position = Vector2(x, y + 254)
 			fc.size = Vector2(234, 34)
@@ -1064,7 +1065,7 @@ func fill_online(x: float, y: float):
 		var ip = add_field(Loc.t("on_ip"), "" if old.begins_with("127.") else old, x, y + 122, 384, 120)
 		ip.placeholder_text = "192.168.1.5"
 		var jb = add_btn(Loc.t("on_join"), x, y + 184, 384, func():
-			if not net.is_code(ip.text): g.settings["last_ip"] = ip.text.strip_edges()
+			if not net.is_code(ip.text) and not net.is_short(ip.text): g.settings["last_ip"] = ip.text.strip_edges()
 			g.save_game()
 			net.join(ip.text), false)
 		jb.size.y = 46
@@ -1074,6 +1075,7 @@ func fill_online(x: float, y: float):
 	add_info(Rect2(x, y + 294, 384, 50), func(c):
 		var tip = "on_beta"
 		if net.is_host() and net.error != "": tip = net.error
+		elif net.is_host() and net.room_code != "": tip = "on_tip_room"
 		elif net.is_host(): tip = {"ok": "on_tip_host", "fail": "on_no_code", "silent": "on_silent"}.get(net.code_state, tip)
 		elif net.connecting and net.my_code != "": tip = "on_tip_guest"
 		c.draw_multiline_string(ThemeDB.fallback_font, Vector2(16, 23), Loc.t(tip), HORIZONTAL_ALIGNMENT_LEFT, 356, 13, 2, Color(0.75, 0.8, 0.88)))

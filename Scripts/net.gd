@@ -50,8 +50,18 @@ var keep_timer = 0.0
 var retry_timer = 0.0
 var attempt = 0         # скасовує застарілі запити
 
+# Сервер-посередник "адреса:порт". Порожньо: його немає, граємо напряму за довгими кодами
+const Relay = preload("res://Scripts/relay.gd")
+var relay_at = ""
+var relay = null
+var room_code = "" # короткий код кімнати, який дав сервер
+
 func _ready():
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	# Інший сервер можна вказати, не збираючи гру заново: файл server.txt поруч із грою
+	var own = OS.get_executable_path().get_base_dir().path_join("server.txt")
+	if FileAccess.file_exists(own): relay_at = FileAccess.get_file_as_string(own).strip_edges()
+	if relay_at.count(":") != 1 or not relay_at.get_slice(":", 1).is_valid_int(): relay_at = ""
 	multiplayer.connected_to_server.connect(_on_connected)
 	multiplayer.connection_failed.connect(func(): if goal.is_empty(): stop("on_fail")) # за кодом пробуємо далі
 	multiplayer.server_disconnected.connect(_on_host_lost)
@@ -94,13 +104,22 @@ func host() -> bool:
 	multiplayer.multiplayer_peer = peer
 	active = true
 	players[1] = my_profile()
+	if relay_at != "":
+		relay = Relay.new(relay_at)
+		relay.open_room(PORT)
 	changed.emit()
 	return true
 
 func join(ip: String) -> bool:
 	stop()
 	ip = ip.strip_edges()
-	typed = ip if is_code(ip) else ""
+	typed = ip if is_code(ip) or is_short(ip) else ""
+	if relay_at != "" and is_short(ip):
+		relay = Relay.new(relay_at)
+		relay.enter(short_code(ip))
+		connecting = true
+		changed.emit()
+		return true
 	if is_code(ip): return join_code(ip)
 	if not ip.is_valid_ip_address():
 		stop("on_bad_ip")
@@ -116,6 +135,9 @@ func join(ip: String) -> bool:
 
 func stop(why: String = ""):
 	attempt += 1
+	if relay: relay.stop()
+	relay = null
+	room_code = ""
 	horde = []
 	code_state = ""
 	my_code = ""
@@ -272,6 +294,29 @@ static func my_addresses() -> Array:
 func my_address() -> String:
 	var list = my_addresses()
 	return list[0] if not list.is_empty() else "127.0.0.1"
+
+# --- Вхід через сервер ---
+static func short_code(text: String) -> String:
+	return text.strip_edges().to_upper().replace("O", "0").replace("I", "1").replace("L", "1")
+
+static func is_short(text: String) -> bool:
+	return RegEx.create_from_string("^[0-9A-HJKMNP-TV-Z]{5}$").search(short_code(text)) != null
+
+func watch_relay():
+	var now = relay.read("state")
+	if relay.hosting:
+		var code = relay.read("room") if now == "ok" else ""
+		if code == room_code: return
+		room_code = code
+		changed.emit()
+	elif connecting and goal.is_empty() and now != "wait":
+		if now != "ok": return stop({"none": "on_no_room", "full": "on_full"}.get(now, "on_no_server"))
+		# Сервер уже знає цей порт, тож гра продовжує з нього
+		goal = {"ip": relay.ip, "port": relay.port, "local": relay.read("local"), "until": Time.get_ticks_msec() + 15000, "blind": false}
+		knock_door()
+
+func _exit_tree():
+	if relay: relay.stop()
 
 # --- Вхід за кодом ---
 # Кожен дізнається в публічного STUN-сервера, який порт дав йому роутер, і ховає адресу в код.
@@ -510,6 +555,7 @@ func knock_door():
 	if peer.create_client(goal["ip"], goal["port"], 0, 0, 0, goal["local"]) == OK: multiplayer.multiplayer_peer = peer
 
 func _process(delta):
+	if relay: watch_relay()
 	if not goal.is_empty() and connecting:
 		retry_timer -= delta
 		if Time.get_ticks_msec() > goal["until"]: stop("on_fail")
