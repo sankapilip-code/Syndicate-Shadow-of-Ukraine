@@ -66,7 +66,11 @@ func _ready():
 
 func leave(scene: String):
 	if scene == "" and online:
-		if crew.is_host(): crew.net.start_level(mini(15, crew.world.current_level + int(win)), crew.world.waves != null)
+		if crew.is_host():
+			var w = crew.world.waves
+			# В аренах номер рівня це лише карта, тож на наступний не переходимо
+			var lvl = crew.world.current_level if w else mini(15, crew.world.current_level + int(win))
+			crew.net.start_level(lvl, w != null, w.mode if w else "")
 		return
 	get_tree().paused = false
 	if scene == "": get_node("/root/Global").open_level()

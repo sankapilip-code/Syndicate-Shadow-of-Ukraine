@@ -108,6 +108,7 @@ const T = {
 	"s_fps_limit": ["ЛІМІТ FPS", "FPS LIMIT", "LIMIT FPS", "FPS-LIMIT", "LIMITE FPS", "LÍMITE FPS", "LIMITE DE FPS", "LIMITE FPS", "FPS SINIRI", "帧率上限", "FPS上限", "FPS 제한"],
 	"s_show_fps": ["ПОКАЗУВАТИ FPS", "SHOW FPS", "POKAŻ FPS", "FPS ANZEIGEN", "AFFICHER LES FPS", "MOSTRAR FPS", "MOSTRAR FPS", "MOSTRA FPS", "FPS GÖSTER", "显示帧率", "FPS表示", "FPS 표시"],
 	"s_touch_size": ["КНОПКИ", "BUTTONS", "PRZYCISKI", "TASTEN", "BOUTONS", "BOTONES", "BOTÕES", "TASTI", "DÜĞMELER", "按钮大小", "ボタン", "버튼"],
+	"race_lost": ["ПЕРЕМІГ %s", "%s WINS", "WYGRYWA %s", "%s GEWINNT", "%s GAGNE", "GANA %s", "%s VENCEU", "VINCE %s", "%s KAZANDI", "%s 获胜", "%sの勝ち", "%s 승리"],
 	"s_shake": ["ТРЯСКА КАМЕРИ", "CAMERA SHAKE", "WSTRZĄSY KAMERY", "KAMERAWACKELN", "SECOUSSES CAMÉRA", "TEMBLOR DE CÁMARA", "TREMOR DA CÂMERA", "VIBRAZIONE CAMERA", "KAMERA SARSINTISI", "镜头震动", "画面の揺れ", "카메라 흔들림"],
 	"s_numbers": ["ЦИФРИ УРОНУ", "DAMAGE NUMBERS", "LICZBY OBRAŻEŃ", "SCHADENSZAHLEN", "CHIFFRES DE DÉGÂTS", "NÚMEROS DE DAÑO", "NÚMEROS DE DANO", "NUMERI DANNI", "HASAR SAYILARI", "伤害数字", "ダメージ数字", "피해 숫자"],
 	"s_minimap": ["МІНІКАРТА", "MINIMAP", "MINIMAPA", "MINIKARTE", "MINI-CARTE", "MINIMAPA", "MINIMAPA", "MINIMAPPA", "MİNİ HARİTA", "小地图", "ミニマップ", "미니맵"],

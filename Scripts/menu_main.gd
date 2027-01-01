@@ -305,8 +305,8 @@ func open_modes():
 	modes.records = {"story": lvl, "waves": Loc.t("wave_best") % g.best_wave,
 		"bosses": Loc.t("wave_best") % g.best_boss,
 		"guns": Loc.t("wave_best_time") % clock_text(g.best_gun) if g.best_gun > 0 else Loc.t("no_record")}
-	if is_guest(): modes.blocked = {"story": Loc.t("m_host"), "waves": Loc.t("m_host"), "bosses": Loc.t("m_solo"), "guns": Loc.t("m_solo")}
-	elif in_room(): modes.blocked = {"bosses": Loc.t("m_solo"), "guns": Loc.t("m_solo")}
+	if is_guest():
+		for id in ["story", "waves", "bosses", "guns"]: modes.blocked[id] = Loc.t("m_host")
 	if not tab_btns.has("online"): modes.blocked["online"] = Loc.t("m_no_web")
 	modes.picked.connect(pick_mode)
 	add_child(modes)
@@ -328,13 +328,16 @@ func pick_mode(id: String):
 		"online": switch_tab("online")
 		_: start_arena(id)
 
-# Боси підряд і гонка зброї: лише наодинці, на одному з просторих будинків
+# Боси підряд і гонка зброї на одному з просторих будинків. У кімнаті запускає господар для всіх
 func start_arena(mode: String):
 	save_menu()
 	var g = get_node("/root/Global")
+	var map = Waves.MAPS.pick_random()
+	if is_guest(): return refuse_guest()
+	if in_room(): return net.start_level(map, true, mode)
 	g.endless = true
 	g.mode = mode
-	g.endless_map = Waves.MAPS.pick_random()
+	g.endless_map = map
 	g.on_foot = false
 	g.open_level()
 

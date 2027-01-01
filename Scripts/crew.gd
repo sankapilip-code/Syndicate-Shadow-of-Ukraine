@@ -43,7 +43,10 @@ const RULES = {
 	"wave": [true, [TYPE_INT, TYPE_INT]],
 	"wave_end": [true, [TYPE_INT]],
 	"sync": [true, [TYPE_INT, TYPE_BOOL, TYPE_FLOAT, TYPE_PACKED_INT32_ARRAY]],
-	"over": [true, [TYPE_BOOL, TYPE_BOOL]]
+	"over": [true, [TYPE_BOOL, TYPE_BOOL]],
+	"race": [false, [TYPE_INT]], # гонка зброї: якою зброєю по черзі вже грає друг
+	"done": [false, []],
+	"won": [true, [TYPE_INT, TYPE_INT]]
 }
 
 var world = null
@@ -57,6 +60,7 @@ var next_id = 1
 var last_snap = -9999
 var hello_timer = 0.0
 var synced = false
+var race_steps = {} # id -> номер зброї друга в гонці
 
 class Mate extends Node2D:
 	var crew = null
@@ -202,6 +206,7 @@ func help_mates(delta: float):
 
 func check_all_down():
 	if world.is_dead or world.level_finished: return
+	if world.waves and world.waves.mode == "guns": return # у гонці кожен встає сам
 	var p = hero()
 	if not p or p.hp > 0: return
 	for id in mates:
@@ -356,6 +361,9 @@ func on_event(from: int, kind, data):
 				world.waves.fighting = data[1]
 				world.waves.pause = data[2]
 			for i in data[3]: if i >= 0 and i < world.doors.size(): world.open_door(world.doors[i], world.doors[i]["center"] - Vector2(20, 20), false)
+		"race": race_steps[from] = clampi(data[0], 0, 20)
+		"done": if is_host() and world.waves: world.waves.declare(from)
+		"won": if world.waves and world.waves.mode == "guns": world.waves.race_over(data[0], maxi(1, data[1]))
 		"over":
 			world.alarm = data[1]
 			if data[0]: world.trigger_level_win()

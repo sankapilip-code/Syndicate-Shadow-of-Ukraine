@@ -194,7 +194,7 @@ func _unhandled_input(event):
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_R and is_dead:
 			if crew:
-				if crew.is_host(): crew.net.start_level(current_level, waves != null)
+				if crew.is_host(): crew.net.start_level(current_level, waves != null, waves.mode if waves else "")
 				return
 			get_tree().paused = false
 			get_node("/root/Global").open_level()

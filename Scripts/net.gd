@@ -7,7 +7,7 @@ signal changed # склад кімнати або стан з'єднання з�
 
 const PORT = 24565
 const MAX_PLAYERS = 4
-const VERSION = 3 # різні версії гри не з'єднуються
+const VERSION = 4 # різні версії гри не з'єднуються
 const NICK_LENGTH = 14
 const LOOK_LIMITS = {"skin_idx": 3, "hair_idx": 4, "pants_idx": 4, "hoodie_idx": 5, "hat_idx": 3, "glasses_idx": 3, "chain_idx": 3, "mustache_idx": 3}
 const WEAPONS = ["knuckles", "bat", "knife", "pistol", "uzi", "shotgun", "ak47", "sniper", "mg", "launcher", "molotov"]
@@ -19,6 +19,7 @@ var players = {}        # id -> {"nick", "look"}
 var states = {}         # id -> останній стан героя на рівні
 var level = 1
 var endless = false
+var mode = "" # "", "bosses" або "guns" у нескінченному
 var playing = false     # господар уже на рівні: хто зайде пізніше, одразу потрапить туди ж
 
 
@@ -202,7 +203,7 @@ func hello(version: int, profile: Dictionary):
 	players[id] = clean_profile(profile)
 	send_roster()
 	# Поки в господаря екран результату, заходити нікуди: друг чекає наступного рівня в кімнаті
-	if playing and not (crew() and crew().is_over()): begin.rpc_id(id, level, endless)
+	if playing and not (crew() and crew().is_over()): begin.rpc_id(id, level, endless, mode)
 	changed.emit()
 
 # Гість вийшов у меню, а господар ще грає: вітаємось ще раз, і він пустить назад на рівень
@@ -220,10 +221,10 @@ func roster(list: Dictionary):
 	changed.emit()
 
 # --- Гра ---
-func start_level(lvl: int, waves: bool):
+func start_level(lvl: int, waves: bool, arena: String = ""):
 	if not is_host(): return
 	playing = true
-	begin.rpc(lvl, waves)
+	begin.rpc(lvl, waves, arena)
 
 # Господар повернувся в меню: решта теж
 func leave_level():
@@ -262,13 +263,14 @@ func snap(data: PackedFloat32Array):
 	if crew(): crew().on_snap(data)
 
 @rpc("authority", "call_local", "reliable")
-func begin(lvl: int, waves: bool):
+func begin(lvl: int, waves: bool, arena: String):
 	level = clampi(lvl, 1, 15)
 	endless = waves
+	mode = arena if waves and arena in ["bosses", "guns"] else ""
 	states = {}
 	var g = get_node("/root/Global")
 	g.endless = waves
-	g.mode = ""
+	g.mode = mode
 	g.endless_map = level
 	get_tree().paused = false
 	g.open_level()

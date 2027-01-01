@@ -43,7 +43,8 @@ func show_page(is_settings: bool):
 	var crew = get_parent().crew
 	if not crew or crew.is_host(): add_item(vbox, Loc.t("restart"), func():
 		if crew:
-			crew.net.start_level(get_parent().current_level, get_parent().waves != null)
+			var w = get_parent().waves
+			crew.net.start_level(get_parent().current_level, w != null, w.mode if w else "")
 			return
 		get_tree().paused = false
 		get_node("/root/Global").open_level())

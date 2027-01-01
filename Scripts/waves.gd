@@ -15,6 +15,9 @@ var remote = false # гість у кімнаті: хвилі веде госп�
 var call_timer = 0.0
 const GUNS = ["pistol", "uzi", "shotgun", "ak47", "mg", "sniper", "launcher", "molotov", "knife", "bat", "knuckles"]
 const GUN_KILLS = 3 # скільки вбити кожною зброєю
+const REVIVE_AFTER = 3.0
+var down = 0.0 # скільки лежить у гонці
+var asked = false # гість уже сказав господарю, що пройшов усе
 
 var mode = "" # "", "bosses", "guns" (Global.mode)
 var step = 0 # гонка зброї: яка зброя по черзі
@@ -36,12 +39,15 @@ func alive() -> Array:
 
 func _physics_process(delta):
 	if world.is_dead or not world.has_node("Player"): return
+	if mode == "guns":
+		if not world.level_finished: race(delta) # у гонці кожен веде свою зброю, тож і гість теж
+		return
 	if remote:
 		pause = maxf(0.0, pause - delta)
+		if mode == "bosses" and fighting and not world.level_finished: spare_ammo(delta)
 		return
 	if world.get_node("Player").hp <= 0 and not (world.crew and world.crew.friends_up()): return
 	if world.level_finished: return
-	if mode == "guns": return race(delta)
 	if mode == "bosses" and fighting: spare_ammo(delta)
 	if fighting:
 		for kit in coming.slice(0, 2): world.spawn_enemy(kit[0], kit[1], far_pos()).notice_player()
@@ -62,19 +68,24 @@ func hunt(delta: float):
 # Гонка зброї: ворогів завжди кілька, набої не кінчаються, кожні три вбивства - нова зброя
 func race(delta: float):
 	var p = world.get_node("Player")
+	if not p.locked: give_gun(p)
 	p.set_current_reserve(999)
+	if p.hp <= 0: # у гонці не чекають допомоги
+		down += delta
+		if down >= REVIVE_AFTER: p.get_up(0.5)
+	else: down = 0.0
 	if not fighting:
-		if not p.locked: give_gun(p)
 		pause -= delta
 		if pause <= 0.0:
 			fighting = true
 			announce(0)
 		return
+	if remote: return # ворогів випускає лише господар
 	spawn_timer -= delta
-	if spawn_timer <= 0.0 and alive().size() < 5 + get_node("/root/Global").settings["difficulty"]:
+	if spawn_timer <= 0.0 and alive().size() < (5 + get_node("/root/Global").settings["difficulty"]) * world.crowd():
 		spawn_timer = 0.6
-		world.enemy_level = 1 + step
-		var kit = world.pick_enemy(2 + step / 2)
+		world.enemy_level = 1 + leader()
+		var kit = world.pick_enemy(2 + leader() / 2)
 		if kit[0] in ["shield", "medic"]: kit = ["bandit", "pistol"] # вони лише гальмують гонку
 		world.spawn_enemy(kit[0], kit[1], far_pos()).notice_player()
 		world.total_enemies += 1
@@ -95,26 +106,52 @@ func gun_kill():
 	kills = 0
 	step += 1
 	if step >= GUNS.size(): return finish_race()
+	if world.crew: world.crew.send("race", [step])
 	var p = world.get_node("Player")
 	give_gun(p)
 	p.hp = mini(p.max_hp, p.hp + 20)
 	get_tree().call_group("sfx", "play", "ding")
 	get_tree().call_group("fx", "number", p.global_position + Vector2(0, -40), Loc.t("w_" + GUNS[step]), Color(0.4, 1.0, 0.5))
 
+# Наскільки далеко зайшов перший: під нього й вороги
+func leader() -> int:
+	var far = step
+	if world.crew:
+		for v in world.crew.race_steps.values(): far = maxi(far, v)
+	return mini(far, GUNS.size() - 1)
+
+# Свої 11 пройдено. У кімнаті переможця називає господар: хто перший до нього дійшов
 func finish_race():
-	var g = get_node("/root/Global")
+	step = GUNS.size() - 1
+	if not world.crew: return race_over(1, maxi(1, int(world.level_time)))
+	if world.crew.is_host(): declare(world.crew.my_id())
+	elif not asked:
+		asked = true
+		world.crew.send("done", [], 1)
+
+func declare(id: int):
+	if mode != "guns" or world.level_finished: return
 	var sec = maxi(1, int(world.level_time))
-	var record = g.best_gun == 0 or sec < g.best_gun
-	if record: g.best_gun = sec
+	world.crew.tell("won", [id, sec])
+	race_over(id, sec)
+
+func race_over(winner: int, sec: int):
+	if world.level_finished: return
+	var won = not world.crew or winner == world.crew.my_id()
+	var g = get_node("/root/Global")
 	var p = world.get_node("Player")
-	p.money += 150
+	var record = won and (g.best_gun == 0 or sec < g.best_gun)
+	if record: g.best_gun = sec
+	if won: p.money += 150
 	g.money = p.money
 	g.save_game()
 	world.level_finished = true
-	step = GUNS.size() - 1
-	get_tree().call_group("sfx", "play", "win")
-	world.show_result(true, [])
+	get_tree().call_group("sfx", "play", "win" if won else "death")
+	world.show_result(won, [])
 	world.result.subtitle = "%s   •   %d:%02d%s" % [Loc.t("m_guns"), sec / 60, sec % 60, "   •   " + Loc.t("new_record") if record else ""]
+	if not won:
+		var who = world.crew.net.players.get(winner, {}).get("nick", "?")
+		world.result.title = Loc.t("race_lost") % who
 
 # У режимі босів набої можуть скінчитись посеред бою: тоді поруч з'являється коробка
 func spare_ammo(delta: float):
@@ -133,7 +170,7 @@ func boss_round():
 	var count = mini(1 + (wave - 1) / 3, 3)
 	for i in range(count):
 		world.spawn_enemy("brute" if (wave + i) % 2 == 1 else "hawk", "", far_pos()).notice_player()
-	var helpers = mini(wave - 1, 8)
+	var helpers = mini(int(mini(wave - 1, 8) * world.crowd()), MAX_ENEMIES - count)
 	world.total_enemies += count + helpers
 	for i in range(helpers): coming.append(world.pick_enemy(mini(wave + 1, 15)))
 
@@ -144,6 +181,7 @@ func start_wave():
 	world.enemy_level = mini(wave + 1, 30)
 	if mode == "bosses":
 		boss_round()
+		if world.crew: world.crew.tell("wave", [wave, world.total_enemies])
 		announce(wave)
 		return
 	var boss = wave % 5 == 0
