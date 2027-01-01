@@ -41,4 +41,6 @@ func _on_body_entered(body):
 		if pierce > 0: pierce -= 1
 		else: queue_free()
 	elif body is StaticBody2D:
+		# Кулі ворогів летять у кожного в кімнаті, тому бочку від них рахує лише господар
+		if body.has_meta("barrel") and not (is_enemy_bullet and get_parent().crew and not get_parent().crew.is_host()): get_parent().hit_barrel(body.get_meta("barrel"), damage)
 		queue_free()

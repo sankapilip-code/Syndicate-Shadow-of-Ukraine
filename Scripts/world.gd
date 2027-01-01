@@ -81,6 +81,8 @@ var flash_screen_alpha = 0.0
 var flashbang_ammo = 2
 var nades = [] # осколкові гранати гравців
 var frag_ammo = 1
+var barrels = [] # червоні бочки, що вибухають
+const BARREL_RADIUS = 150.0
 const NADE_RADIUS = 145.0
 const NADE_DAMAGE = 190 # росте з рівнем, щоб щитоносця вбивало завжди
 const THROW_RANGE = 430.0
@@ -345,9 +347,35 @@ func blast(pos: Vector2, radius: float, dmg: int, hero_dmg: int, mine: bool = tr
 	if has_node("Player") and hero_dmg > 0: victims.append($Player)
 	for v in victims:
 		if not is_instance_valid(v) or v.global_position.distance_to(pos) > radius: continue
-		if wall_hit(pos, v.global_position).is_empty(): 
+		if wall_hit(pos, v.global_position).is_empty():
 			v.take_damage(hero_dmg if v.is_in_group("player") else dmg)
 			if v.is_in_group("enemies") and v.is_dead: Quests.add(get_node_or_null("/root/Global"), "blast")
+	if not mine: return
+	for i in range(barrels.size()): # сусідні бочки вибухають слідом
+		var b = barrels[i]
+		if b["hp"] > 0 and b["pos"].distance_to(pos) < radius and wall_hit(pos, b["pos"]).is_empty(): hit_barrel(i, 999)
+
+# Червона бочка: два влучання, і вибух. У спільній грі про нього повідомляє той, хто влучив
+func hit_barrel(i: int, dmg: int):
+	var b = barrels[i]
+	if b["hp"] <= 0: return
+	b["hp"] -= dmg
+	get_tree().call_group("fx", "burst", b["pos"], Color(1.0, 0.6, 0.2), 6)
+	get_tree().call_group("sfx", "play", "clink")
+	if b["hp"] > 0: return
+	tip("barrel")
+	if crew: crew.send("barrel", [i, true])
+	await get_tree().create_timer(0.12, false).timeout
+	blow_barrel(i, true, true)
+
+func blow_barrel(i: int, mine: bool, loud: bool):
+	var b = barrels[i]
+	if b["gone"]: return
+	b["hp"] = 0
+	b["gone"] = true
+	if is_instance_valid(b["body"]): b["body"].queue_free()
+	if loud: blast(b["pos"], BARREL_RADIUS, int(NADE_DAMAGE * (1.0 + 0.05 * (enemy_level - 1))), 35, mine)
+	queue_redraw()
 
 func kick_nearest_door():
 	if not has_node("Player"): return
@@ -448,6 +476,9 @@ func add_prop(x: float, y: float, w: float, h: float, col: Color, kind: String =
 		c.shape = s
 		body.add_child(c)
 		add_child(body)
+		if kind == "barrel" and col.r > col.b:
+			body.set_meta("barrel", barrels.size())
+			barrels.append({"pos": body.position, "hp": 50, "gone": false, "body": body})
 # Крізь машини не пройти, за ними можна сховатися від куль
 func add_parked_cars():
 	parked = StreetCars.layout(current_level)
@@ -593,7 +624,7 @@ func furnish_room(rect: Rect2, kind: String):
 			add_prop(q.x - 52, q.y - 42, 52, 42, Color(0.92, 0.94, 0.98), "sink")
 		"garage":
 			add_prop(p.x, p.y, 52, 52, Color(0.55, 0.38, 0.18), "crate")
-			add_prop(p.x + 52, p.y, 45, 45, Color(0.18, 0.35, 0.55), "barrel")
+			add_prop(p.x + 52, p.y, 45, 45, Color(0.6, 0.18, 0.14), "barrel")
 			add_prop(q.x - 60, p.y, 60, 60, Color(0.4, 0.4, 0.44), "tires")
 			add_prop(p.x, q.y - 68, 120, 40, brown, "bench")
 			add_prop(q.x - 60, q.y - 60, 60, 60, Color(0.55, 0.38, 0.18), "crate")
@@ -1016,6 +1047,11 @@ func _draw():
 		draw_rect(Rect2(clue_pos.x - 8, clue_pos.y - 10, 16, 20), Color(0.96, 0.94, 0.82))
 	if current_level == 5 and not max_event_done:
 		draw_circle(max_toilet_pos, 30, Color(0.2, 0.65, 1.0, 0.18 + 0.08 * sin(Time.get_ticks_msec() * 0.005)))
+	for b in barrels: # бочка намальована на карті, тож закриваємо її кіптявою
+		if not b["gone"]: continue
+		draw_circle(b["pos"], 30.0, Color(0.05, 0.04, 0.04, 0.5))
+		draw_rect(Rect2(b["pos"] - Vector2(23.5, 23.5), Vector2(47, 47)), Color(0.09, 0.075, 0.07))
+		for k in range(7): draw_circle(b["pos"] + Vector2.from_angle(k * 2.4) * (6.0 + k * 2.2), 2.6, Color(0.42, 0.14, 0.1) if k % 2 == 0 else Color(0.25, 0.22, 0.2))
 	var cam = get_viewport().get_camera_2d()
 	var eye = cam.get_screen_center_position() if cam else Vector2.ZERO
 	for d in doors:

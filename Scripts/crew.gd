@@ -23,6 +23,7 @@ const RULES = {
 	"here": [false, []],
 	"hit": [false, [TYPE_INT, TYPE_INT]],
 	"plate": [false, [TYPE_INT, TYPE_INT]],
+	"barrel": [false, [TYPE_INT, TYPE_BOOL]],
 	"nade": [false, [TYPE_VECTOR2, TYPE_VECTOR2]],
 	"stun": [false, [TYPE_INT, TYPE_FLOAT]],
 	"shot": [false, [TYPE_VECTOR2, TYPE_VECTOR2, TYPE_FLOAT]],
@@ -310,6 +311,7 @@ func on_event(from: int, kind, data):
 		"plate":
 			var e = foes.get(data[0])
 			if is_host() and e != null and is_instance_valid(e): e.hit_plate(clampi(data[1], 0, 4000))
+		"barrel": if data[0] >= 0 and data[0] < world.barrels.size(): world.blow_barrel(data[0], false, data[1])
 		"nade": world.add_nade(data[0], data[1].limit_length(2200.0), 0, false)
 		"stun":
 			var e = foes.get(data[0])
@@ -371,6 +373,7 @@ func welcome(id: int):
 	send("spawn", [list, world.total_enemies], id)
 	var open = PackedInt32Array()
 	for i in range(world.doors.size()): if world.doors[i]["is_open"]: open.append(i)
+	for i in range(world.barrels.size()): if world.barrels[i]["gone"]: send("barrel", [i, false], id)
 	var w = world.waves
 	send("sync", [w.wave if w else 0, w.fighting if w else false, float(w.pause) if w else 0.0, open], id)
 

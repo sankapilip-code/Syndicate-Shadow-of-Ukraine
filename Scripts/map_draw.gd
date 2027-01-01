@@ -447,7 +447,10 @@ func draw_details(r: Rect2, kind: String, col: Color):
 			draw_circle(c, 19, INK); draw_circle(c, 17.5, light); draw_circle(c, 14, col)
 			draw_arc(c, 9, 0, TAU, 18, dark, 1.5)
 			draw_circle(c + Vector2(7, -6), 3, INK)
-			draw_colored_polygon(PackedVector2Array([c + Vector2(-5, 6), c + Vector2(0, -3), c + Vector2(5, 6)]), Color(1.0, 0.85, 0.2))
+			if col.r > col.b: # вибухова: знак небезпеки
+				draw_colored_polygon(PackedVector2Array([c + Vector2(-9, 7), c + Vector2(0, -9), c + Vector2(9, 7)]), Color(1.0, 0.85, 0.2))
+				draw_line(c + Vector2(0, -4), c + Vector2(0, 2), INK, 2.2)
+				draw_circle(c + Vector2(0, 4.6), 1.3, INK)
 		"table":
 			draw_rect(r.grow(-6), light)
 			for k in range(1, 3): draw_line(Vector2(p.x + 6, p.y + r.size.y * k / 3.0), Vector2(r.end.x - 6, p.y + r.size.y * k / 3.0), col, 1.5)
