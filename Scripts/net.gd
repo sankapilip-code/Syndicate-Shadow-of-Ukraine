@@ -37,7 +37,7 @@ var code_state = ""
 var my_code = ""
 var allow_local = false # лише для перевірок на одному комп'ютері
 var targets = []        # господар: [адреса друга, порт, доки пробувати, скільки портів ще перебрати, чи вже зайшов]
-var friend_ips = {}     # id -> адреса, з якої зайшов друг
+var friend_ips = {}     # id -> [адреса, порт], з яких зайшов друг
 var knock_ports = [1024, 65535]
 var horde = []          # гість із непередбачуваним портом: багато сокетів, кожен зі своїм портом назовні
 var horde_size = 256
@@ -514,15 +514,19 @@ func renew(t: Array):
 # Друг зайшов: далі перебирати порти не треба, це лише забиває роутер. Вилетів: пробиваємо шлях знову
 func aim_knocks(id: int, on: bool):
 	if not is_host(): return
-	var ip = ""
-	if on: ip = friend_ips.get(id, "")
-	else:
-		ip = multiplayer.multiplayer_peer.get_peer(id).get_remote_address()
-		friend_ips[id] = ip
+	if not on:
+		var from = multiplayer.multiplayer_peer.get_peer(id)
+		friend_ips[id] = [from.get_remote_address(), from.get_remote_port()]
+	var who: Array = friend_ips.get(id, ["", 0])
+	mark_target(who[0], who[1], on)
+
+# Двоє друзів можуть сидіти за однією адресою (один дім), тому звіряємо й порт
+func mark_target(ip: String, port: int, on: bool):
 	for t in targets:
-		if t[0] != ip: continue
+		if t[0] != ip or (t[1] != port and t[1] != ANY_PORT) or t[4] == (not on): continue
 		if on: renew(t)
 		else: t[4] = true
+		return
 
 func join_code(text: String) -> bool:
 	var c = read_code(text)
