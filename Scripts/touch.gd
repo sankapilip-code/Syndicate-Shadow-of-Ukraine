@@ -29,6 +29,20 @@ const BUTTONS = [
 	["reload", KEY_R, Vector2(-308, -70), 34.0],
 	["use", KEY_E, Vector2(-272, -294), 32.0],
 	["block", KEY_NONE, Vector2(-174, -318), 32.0]]
+# Ці з'являються, лише коли потрібні. Додатне x - відлік від лівого краю
+const EXTRA = [
+	["ult", KEY_V, Vector2(-84, -350), 32.0],
+	["wall", KEY_B, Vector2(56, -322), 30.0],
+	["turret", KEY_T, Vector2(134, -322), 30.0],
+	["ping", KEY_X, Vector2(56, -398), 28.0],
+	["say", KEY_C, Vector2(134, -398), 28.0]]
+
+func buttons() -> Array:
+	var p = hero()
+	return BUTTONS + EXTRA.filter(func(b):
+		if b[0] == "ult": return p != null and p.charge >= 100.0
+		if b[0] in ["wall", "turret"]: return world.extras.can_build()
+		return world.crew != null)
 
 static func enabled() -> bool:
 	return OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios") or ipad() or "--touch" in OS.get_cmdline_user_args()
@@ -60,7 +74,9 @@ func scale_k() -> float:
 
 # Більші кнопки відсуваються від кута, щоб не налізти одна на одну. Менші лишаються на місці
 func center(b: Array) -> Vector2:
-	return pad.size + b[2] * maxf(1.0, scale_k())
+	var k = maxf(1.0, scale_k())
+	if b[2].x > 0: return Vector2(b[2].x * k, pad.size.y + b[2].y * k)
+	return pad.size + b[2] * k
 
 func radius(b: Array) -> float:
 	return b[3] * scale_k()
@@ -100,7 +116,7 @@ func press(id: int, at: Vector2):
 			key(code, true)
 			key(code, false)
 			return
-	for b in BUTTONS:
+	for b in buttons():
 		if at.distance_to(center(b)) < radius(b) + 8.0:
 			held[id] = b[0]
 			if b[0] == "block": block = true
@@ -121,7 +137,7 @@ func release(id: int):
 		var name_ = held[id]
 		held.erase(id)
 		if name_ == "block": block = false
-		for b in BUTTONS:
+		for b in BUTTONS + EXTRA:
 			if b[0] == name_ and b[1] != KEY_NONE: key(b[1], false)
 	if id == move_id:
 		move_id = -1
@@ -202,7 +218,7 @@ func draw_pad():
 		pad.draw_arc(from, stick * 0.75, 0, TAU, 40, Color(edge, 0.35), 2.0)
 		pad.draw_circle(knob, 30.0 * k, Color(1.0, 0.35, 0.35, 0.55) if s[0] == aim_id and firing else Color(edge, 0.4))
 	var p = hero()
-	for b in BUTTONS:
+	for b in buttons():
 		var c = center(b)
 		var down = b[0] in held.values()
 		pad.draw_circle(c, radius(b), Color(0.3, 0.4, 0.7, 0.8) if down else ink)
@@ -221,6 +237,20 @@ func icon(id: String, c: Vector2, k: float):
 	var w = Color.WHITE
 	pad.draw_set_transform(c, 0.0, Vector2(k, k))
 	match id:
+		"ult":
+			pad.draw_circle(Vector2.ZERO, 24.0, Color(1.0, 0.8, 0.2, 0.5))
+			pad.draw_colored_polygon(PackedVector2Array([Vector2(3, -19), Vector2(-10, 3), Vector2(-1, 3), Vector2(-4, 19), Vector2(10, -4), Vector2(1, -4)]), w)
+		"wall":
+			for row in range(3): pad.draw_rect(Rect2(-15, -13 + row * 10, 30, 7), Color(0.75, 0.55, 0.3))
+		"turret":
+			pad.draw_circle(Vector2(0, 5), 10.0, Color(0.45, 0.85, 0.95))
+			pad.draw_line(Vector2(0, 5), Vector2(13, -13), w, 5.0)
+		"ping":
+			pad.draw_colored_polygon(PackedVector2Array([Vector2(-11, -12), Vector2(11, -12), Vector2(0, 8)]), Color(1.0, 0.85, 0.2))
+			pad.draw_circle(Vector2(0, 14), 3.0, w)
+		"say":
+			pad.draw_rect(Rect2(-14, -12, 28, 19), w)
+			pad.draw_colored_polygon(PackedVector2Array([Vector2(-6, 6), Vector2(4, 6), Vector2(-9, 15)]), w)
 		"dash":
 			for x in [-12.0, 4.0]: pad.draw_polyline(PackedVector2Array([Vector2(x, -12), Vector2(x + 11, 0), Vector2(x, 12)]), w, 4.0)
 		"reload":

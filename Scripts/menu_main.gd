@@ -26,6 +26,9 @@ const GUN_ZOOM = {"pistol": 1.6, "knuckles": 1.7, "uzi": 1.6, "knife": 1.6, "bat
 const Waves = preload("res://Scripts/waves.gd")
 const Pet = preload("res://Scripts/pet.gd")
 const Modes = preload("res://Scripts/modes.gd")
+const Goals = preload("res://Scripts/goals.gd")
+var mods = {} # прокачка зброї: {зброя: {mag, sil, laser, paint, color}}
+const MODS = [["mag", 900], ["sil", 700], ["laser", 600], ["paint", 400]]
 var modes: Control = null # відкритий екран вибору режиму
 @onready var net = get_node_or_null("/root/Net")
 
@@ -68,7 +71,7 @@ var tab_btns = {}
 
 var armor_off = false # куплений бронежилет можна зняти
 var tips = [] # підказки, які вже показували (world.gd)
-const MENU_KEYS = ["tips", "armor_off", "upgrades_lvl", "cars", "car_id", "quests", "race_best", "owned_decor", "skin_idx", "mustache_idx", "glasses_idx", "chain_idx", "hoodie_idx", "pants_idx", "hair_idx", "hat_idx", "owned_hoodies", "owned_hats", "owned_glasses", "owned_chains", "pet", "owned_pets", "pet_armor", "own_armor"]
+const MENU_KEYS = ["tips", "armor_off", "upgrades_lvl", "cars", "car_id", "quests", "race_best", "owned_decor", "skin_idx", "mustache_idx", "glasses_idx", "chain_idx", "hoodie_idx", "pants_idx", "hair_idx", "hat_idx", "owned_hoodies", "owned_hats", "owned_glasses", "owned_chains", "pet", "owned_pets", "pet_armor", "own_armor", "mods"]
 
 func load_menu():
 	var g = get_node_or_null("/root/Global")
@@ -96,6 +99,8 @@ func save_menu():
 	if not g: return
 	var data = {}
 	for key in MENU_KEYS: data[key] = get(key)
+	for key in ["daily", "stats", "ach"]: # їх веде goals.gd прямо в menu_data
+		if g.menu_data.has(key): data[key] = g.menu_data[key]
 	g.menu_data = data.duplicate(true)
 	g.money = money
 	g.owned_weapons = owned_weapons.keys()
@@ -126,6 +131,7 @@ const SHOTS = {
 	"decor": [Vector2(95, -120), Vector2(500, 350), 0.86],
 	"upgrades": [Vector2(0, -70), Vector2(500, 370), 1.35],
 	"partner": [Vector2(0, -70), Vector2(500, 370), 1.35],
+	"goals": [Vector2(-10, -60), Vector2(450, 395), 1.0],
 	"online": [Vector2(-10, -60), Vector2(450, 395), 1.0],
 	"settings": [Vector2(-10, -60), Vector2(450, 395), 1.0]
 }
@@ -248,7 +254,7 @@ func _ready():
 	title_lbl.gui_input.connect(_on_title_tap)
 	money_lbl = make_label(Vector2(916, 25), Vector2(196, 40), 26, CASH, HORIZONTAL_ALIGNMENT_RIGHT)
 
-	var tabs = ["lobby", "contracts", "garage", "weapons", "upgrades", "partner", "locker", "decor", "online", "settings"]
+	var tabs = ["lobby", "contracts", "goals", "garage", "weapons", "upgrades", "partner", "locker", "decor", "online", "settings"]
 	if not net or OS.has_feature("web"): tabs.erase("online")
 	if not Cars.ON: tabs.erase("garage")
 	for i in range(tabs.size()):
@@ -336,9 +342,11 @@ func open_modes():
 	var lvl = Loc.t("level") + " %d/15" % g.current_level
 	modes.records = {"story": lvl, "waves": Loc.t("wave_best") % g.best_wave,
 		"bosses": Loc.t("wave_best") % g.best_boss,
+		"night": Loc.t("wave_best") % int(Goals.stats(g).get("best_night", 0)),
+		"defend": Loc.t("wave_best") % int(Goals.stats(g).get("best_defend", 0)),
 		"guns": Loc.t("wave_best_time") % clock_text(g.best_gun) if g.best_gun > 0 else Loc.t("no_record")}
 	if is_guest():
-		for id in ["story", "waves", "bosses", "guns"]: modes.blocked[id] = Loc.t("m_host")
+		for id in ["story", "waves", "bosses", "guns", "night", "defend"]: modes.blocked[id] = Loc.t("m_host")
 	if not tab_btns.has("online"): modes.blocked["online"] = Loc.t("m_no_web")
 	modes.picked.connect(pick_mode)
 	add_child(modes)
@@ -1151,23 +1159,26 @@ func switch_tab(tab_name: String):
 				var cost = weapon_shop[i][1]
 				var own = owned_weapons.has(id)
 				var held = selected_gun == id
-				add_card(Rect2(x + (i % 3) * 130, y + int(i / 3.0) * 87, 124, 81), func():
+				add_card(Rect2(x + (i % 3) * 130, y + int(i / 3.0) * 72, 124, 69), func():
 					if own: selected_gun = id
 					elif money >= cost: money -= cost; owned_weapons[id] = true; selected_gun = id
 					else: deny()
 					, held, func(c):
 						var k = GUN_ZOOM[id]
-						c.draw_set_transform(Vector2(64, 26) - Gun.CENTER[id] * k, 0.0, Vector2(k, k))
+						c.draw_set_transform(Vector2(64, 20) - Gun.CENTER[id] * k, 0.0, Vector2(k, k))
 						Gun.weapon(c, id)
 						c.draw_set_transform(Vector2.ZERO)
-						if not own: c.draw_rect(Rect2(4, 1, 119, 47), Color(0.05, 0.05, 0.08, 0.4))
-						say(c, Vector2(10, 59), Loc.t("w_" + id), 12, Color.WHITE, 108)
+						if not own: c.draw_rect(Rect2(4, 1, 119, 36), Color(0.05, 0.05, 0.08, 0.4))
+						say(c, Vector2(10, 49), Loc.t("w_" + id), 12, Color.WHITE, 108)
 						var state = Loc.t("equipped") if held else (Loc.t("owned") if own else "$%d" % cost)
-						say(c, Vector2(10, 75), state.strip_edges(), 12, AMBER if held else (ICE if own else price_color(cost)), 108))
+						say(c, Vector2(10, 63), state.strip_edges(), 11, AMBER if held else (ICE if own else price_color(cost)), 108))
+			fill_mods(x, y + 292)
 		"garage":
 			fill_garage(x, y)
 		"contracts":
 			fill_contracts(x, y)
+		"goals":
+			fill_goals(x, y)
 		"decor":
 			for i in range(decor_list.size()):
 				var id = decor_list[i][0]
@@ -1382,6 +1393,54 @@ func fill_contracts(x: float, y: float):
 	add_info(Rect2(x, y + 268, 384, 74), func(c):
 		say(c, Vector2(16, 30), Loc.t("q_done") % int(quests["done"]), 15, Color.WHITE, 352)
 		if Cars.ON: say(c, Vector2(16, 56), "%s: %.1f" % [Loc.t("race_rec"), float(race_best)], 14, AMBER, 352))
+
+# Прокачка вибраної зброї. Ближній бій не покращується, гранатомет і коктейль без глушника
+func fill_mods(x: float, y: float):
+	var id: String = selected_gun
+	if id in ["knife", "bat", "knuckles"] or not owned_weapons.has(id): return
+	var have: Dictionary = mods.get(id, {})
+	for i in range(MODS.size()):
+		var key: String = MODS[i][0]
+		var cost: int = MODS[i][1]
+		if key != "paint" and id in ["launcher", "molotov"] and key != "mag": continue
+		var own: bool = have.get(key, false)
+		add_card(Rect2(x + i * 97, y, 93, 64), func():
+			var m: Dictionary = mods.get(id, {})
+			if m.get(key, false):
+				if key == "paint": m["color"] = (int(m.get("color", 0)) + 1) % 6
+			elif money >= cost: money -= cost; m[key] = true
+			else: deny()
+			mods[id] = m
+			, own, func(c):
+				say(c, Vector2(6, 22), Loc.t("mod_" + key), 12, Color.WHITE, 82, HORIZONTAL_ALIGNMENT_CENTER)
+				say(c, Vector2(6, 46), "$%d" % cost if not own else (Loc.t("mod_next") if key == "paint" else Loc.t("installed").strip_edges()), 11, ICE if own else price_color(cost), 82, HORIZONTAL_ALIGNMENT_CENTER))
+
+# Щоденне завдання зверху, під ним досягнення. Виконане забирають натиском
+func fill_goals(x: float, y: float):
+	var g = get_node("/root/Global")
+	var d: Dictionary = Goals.daily(g)
+	var done: bool = d["have"] >= d["goal"]
+	add_card(Rect2(x, y, 384, 72), func():
+		var pay = Goals.claim_daily(g)
+		if pay > 0: money += pay; spawn_gold_splash()
+		, done and not d["taken"], func(c):
+			say(c, Vector2(16, 20), Loc.t("daily") + "  $%d" % int(d["pay"]), 13, AMBER, 352)
+			say(c, Vector2(16, 42), Loc.t("day_" + d["kind"]) % int(d["goal"]), 15, Color.WHITE, 352)
+			var state = Loc.t("daily_taken") if d["taken"] else (Loc.t("claim") if done else "%d / %d" % [int(d["have"]), int(d["goal"])])
+			say(c, Vector2(16, 63), state, 13, CASH if done else Color(0.75, 0.78, 0.86), 352))
+	var names = Goals.ACH.keys()
+	for i in range(names.size()):
+		var id: String = names[i]
+		var need: int = Goals.ACH[id][1]
+		var got: bool = id in Goals.taken(g)
+		var now = mini(need, Goals.have(g, id))
+		add_card(Rect2(x + (i % 2) * 195, y + 77 + int(i / 2.0) * 45, 189, 42), func():
+			var pay = Goals.claim(g, id)
+			if pay > 0: money += pay; spawn_gold_splash()
+			, now >= need and not got, func(c):
+				say(c, Vector2(10, 18), Loc.t("a_" + id), 12, AMBER if got else Color.WHITE, 170)
+				var state = "✔" if got else (Loc.t("claim") if now >= need else "%d / %d  •  $%d" % [now, need, Goals.ACH[id][2]])
+				say(c, Vector2(10, 35), state, 11, CASH if now >= need else Color(0.65, 0.68, 0.76), 170))
 
 func price_color(cost: int) -> Color:
 	return CASH if money >= cost else Color(1.0, 0.45, 0.42)

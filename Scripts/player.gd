@@ -6,6 +6,23 @@ const BLOCK_SPEED = 145.0
 const Hero = preload("res://Scripts/hero_draw.gd")
 const Gun = preload("res://Scripts/gun_draw.gd")
 const Quests = preload("res://Scripts/quests.gd")
+const Goals = preload("res://Scripts/goals.gd")
+const ULT_PER_KILL = 8.0 # 13 вбивств заповнюють шкалу
+const ULT_TIME = 5.0
+var charge = 0.0 # шкала ультимейта
+var mods = {} # прокачка зброї з меню: {зброя: {mag, sil, laser, color}}
+const PAINTS = [Color.WHITE, Color(1.0, 0.45, 0.4), Color(0.5, 1.0, 0.55), Color(0.5, 0.75, 1.0), Color(1.0, 0.82, 0.3), Color(1.0, 0.55, 0.95)]
+
+func ulting() -> bool:
+	var t = get_parent().get("slow_time")
+	return t != null and t > 0.0
+
+func has_mod(id: String) -> bool:
+	return mods.get(current_weapon, {}).get(id, false) == true
+
+func mag_size(w: String) -> int:
+	var n: int = WEAPON_STATS[w].get("mag", 0)
+	return int(ceil(n * 1.5)) if mods.get(w, {}).get("mag", false) and not locked else n
 const STREAK_TIME = 4.0
 var streak = 0 # вбивства поспіль
 var streak_timer = 0.0
@@ -143,6 +160,7 @@ func skill_level() -> int:
 func learn(role: String):
 	var g = get_node_or_null("/root/Global")
 	if not g: return
+	if role in ["boss", "brute", "hawk"]: Goals.add(g, "boss")
 	var xp = {"boss": 100, "brute": 60, "hawk": 60, "guard": 8, "tank": 8, "shield": 8}.get(role, 5) * (3 if has_armor else 1)
 	if not g.add_xp(xp): return
 	max_hp += 3
@@ -178,6 +196,8 @@ func on_enemy_killed():
 	streak = streak + 1 if streak_timer > 0.0 else 1
 	streak_timer = STREAK_TIME
 	best_streak = maxi(best_streak, streak)
+	Goals.top(g, "combo", streak)
+	if charge < 100.0 and not ulting(): charge = minf(100.0, charge + ULT_PER_KILL)
 	Quests.add(g, "kill")
 	if streak == 3: Quests.add(g, "streak")
 	if streak >= 2:
@@ -191,6 +211,7 @@ func on_enemy_killed():
 func apply_saved_loadout():
 	var g = get_node_or_null("/root/Global")
 	if not g: return
+	if typeof(g.menu_data.get("mods")) == TYPE_DICTIONARY: mods = g.menu_data["mods"]
 	if g.get("money") != null: money = g.money
 	if g.get("has_armor") != null: has_armor = g.has_armor
 	if g.get("owned_weapons") != null and g.owned_weapons.size() > 0:
@@ -376,14 +397,14 @@ func set_current_reserve(val: int):
 
 func start_reload():
 	if WEAPON_STATS[current_weapon]["type"] != "gun": return
-	var max_m = WEAPON_STATS[current_weapon]["mag"]
+	var max_m = mag_size(current_weapon)
 	if get_current_mag() >= max_m or get_current_reserve() <= 0: return
 	reload_timer = reload_time()
 	get_tree().call_group("sfx", "play", "reload_" + current_weapon)
 
 func finish_reload():
 	if WEAPON_STATS[current_weapon]["type"] != "gun": return
-	var max_m = WEAPON_STATS[current_weapon]["mag"]
+	var max_m = mag_size(current_weapon)
 	var need = max_m - get_current_mag()
 	var take = min(need, get_current_reserve())
 	set_current_mag(get_current_mag() + take)
@@ -402,7 +423,10 @@ func try_shoot():
 	shoot_cooldown = stats["rate"] * (1.0 - 0.07 * bonus("fire_rate"))
 	set_current_mag(mag - 1)
 	get_tree().call_group("sfx", "play", "shot_" + current_weapon)
-	get_tree().call_group("enemies", "hear", global_position)
+	if has_mod("sil"): # з глушником чують лише ті, хто поруч
+		for e in get_tree().get_nodes_in_group("enemies"):
+			if e.global_position.distance_to(global_position) < 150.0: e.hear(global_position)
+	else: get_tree().call_group("enemies", "hear", global_position)
 	get_tree().call_group("crew", "player_shot")
 	var heavy = current_weapon in ["shotgun", "sniper", "launcher"]
 	get_tree().call_group("fx", "shake", 6.0 if heavy else 2.0)
@@ -418,7 +442,7 @@ func try_shoot():
 	elif current_weapon == "molotov": get_parent().hazards.throw_bottle(global_position, aim_point())
 	elif current_weapon == "sniper": spawn_player_bullet(dir, with_crit(stats["damage"]), 1300.0, 3)
 	else:
-		var spread = {"uzi": 0.08, "mg": 0.07}.get(current_weapon, 0.03)
+		var spread = {"uzi": 0.08, "mg": 0.07}.get(current_weapon, 0.03) * (0.35 if has_mod("laser") else 1.0)
 		spawn_player_bullet(dir.rotated(randf_range(-spread, spread)), with_crit(stats["damage"]))
 		
 	if get_current_mag() <= 0 and get_current_reserve() > 0:
@@ -429,7 +453,7 @@ func wall_between(to: Vector2) -> bool:
 	var query = PhysicsRayQueryParameters2D.create(global_position, to)
 	query.exclude = [get_rid()]
 	var hit = get_world_2d().direct_space_state.intersect_ray(query)
-	return not hit.is_empty() and hit.collider is StaticBody2D and not hit.collider.is_in_group("enemies")
+	return not hit.is_empty() and hit.collider is StaticBody2D and not hit.collider.is_in_group("enemies") and not hit.collider.has_meta("barricade")
 
 func spawn_player_bullet(dir: Vector2, dmg: int, speed: float = 750.0, pierce: int = 0):
 	if wall_between(global_position + dir * 36.0): return
@@ -586,6 +610,8 @@ func pose():
 		parts["body"].show_cell(bake_torso(bank, look.duplicate(), col, flip))
 		parts["gun"].show_cell(bake_gun(bank, look, current_weapon))
 	hero_visual.modulate.a = 0.55 if dash_timer > 0.0 else 1.0
+	var paint = int(mods.get(current_weapon, {}).get("color", 0))
+	parts["gun"].modulate = PAINTS[clampi(paint, 0, PAINTS.size() - 1)]
 	parts["body"].transform = Transform2D(Hero.lean(walk), Vector2(0, bounce))
 	var swing = sin(swing_timer * 25.0) * 1.2 if swing_timer > 0 else 0.0
 	var turn = mouse_dir.angle() + swing

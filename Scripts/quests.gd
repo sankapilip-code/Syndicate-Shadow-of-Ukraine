@@ -1,4 +1,5 @@
 extends RefCounted
+const Goals = preload("res://Scripts/goals.gd")
 # Контракти: завжди три активні завдання. Виконане забирають у меню, на його місце приходить нове
 
 # blast - вбити вибухом, plate - зламати щит, quiet - вбити тихо
@@ -41,6 +42,7 @@ static func ready(data) -> Dictionary:
 
 static func add(g: Node, kind: String, amount: float = 1.0):
 	if not g: return
+	Goals.add(g, kind, int(amount))
 	var q = ready(g.menu_data.get("quests"))
 	for x in q["list"]:
 		if x["kind"] == kind: x["have"] = minf(x["goal"], x["have"] + amount)

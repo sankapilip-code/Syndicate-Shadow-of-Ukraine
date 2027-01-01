@@ -7,7 +7,7 @@ signal changed # склад кімнати або стан з'єднання з�
 
 const PORT = 24565
 const MAX_PLAYERS = 4
-const VERSION = 5 # різні версії гри не з'єднуються
+const VERSION = 6 # різні версії гри не з'єднуються
 const NICK_LENGTH = 14
 const LOOK_LIMITS = {"skin_idx": 3, "hair_idx": 6, "pants_idx": 6, "hoodie_idx": 11, "hat_idx": 8, "glasses_idx": 6, "chain_idx": 5, "mustache_idx": 3, "pet": 5}
 const WEAPONS = ["knuckles", "bat", "knife", "pistol", "uzi", "shotgun", "ak47", "sniper", "mg", "launcher", "molotov"]
@@ -268,7 +268,7 @@ func snap(data: PackedFloat32Array):
 func begin(lvl: int, waves: bool, arena: String):
 	level = clampi(lvl, 1, 15)
 	endless = waves
-	mode = arena if waves and arena in ["bosses", "guns"] else ""
+	mode = arena if waves and arena in ["bosses", "guns", "night", "defend"] else ""
 	states = {}
 	var g = get_node("/root/Global")
 	g.endless = waves

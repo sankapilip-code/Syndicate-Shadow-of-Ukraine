@@ -21,10 +21,15 @@ func _ready():
 	queue_free()
 
 func _physics_process(delta):
-	position += direction * speed * delta
+	position += direction * speed * delta * (get_parent().pace() if is_enemy_bullet and get_parent().has_method("pace") else 1.0)
 	rotation = direction.angle()
 
 func _on_body_entered(body):
+	if body.has_meta("barricade"): # свої стріляють поверх, ворожі кулі застрягають
+		if is_enemy_bullet:
+			get_parent().extras.hit(body.get_meta("barricade"), damage)
+			queue_free()
+		return
 	if ghost:
 		if body is StaticBody2D or body.is_in_group("enemies"): queue_free()
 		return

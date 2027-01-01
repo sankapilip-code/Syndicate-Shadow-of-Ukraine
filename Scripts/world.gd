@@ -39,6 +39,9 @@ const TOUCH_SCRIPT = preload("res://Scripts/touch.gd")
 const PET_SCRIPT = preload("res://Scripts/pet.gd")
 const LOOT_SCRIPT_SCENE = preload("res://Scenes/loot.tscn")
 var waves: Node = null # лише в нескінченному режимі
+const EXTRAS_SCRIPT = preload("res://Scripts/extras.gd")
+var extras: Node2D = null
+var slow_time = 0.0 # скільки ще діє ультимейт
 var enemy_level = 1 # сила ворогів
 var alarm = false # чи хтось уже помітив гравця
 var silent_kills = 0
@@ -165,11 +168,14 @@ func _ready():
 	add_child(SFX_SCRIPT.new())
 	add_child(FX_SCRIPT.new())
 	add_child(PAUSE_SCRIPT.new())
+	extras = EXTRAS_SCRIPT.new()
+	extras.world = self
 	if TOUCH_SCRIPT.enabled() and has_node("Player"):
 		var pad = TOUCH_SCRIPT.new()
 		pad.world = self
 		add_child(pad)
 		$Player.touch = pad
+	add_child(extras) # після пальців: вибір фрази забирає дотик першим
 	spawn_pet()
 	style_hud()
 	create_max_choice_menu()
@@ -901,7 +907,7 @@ func _process(delta):
 	if not entered and has_node("Player") and house.grow(-20).has_point($Player.global_position):
 		entered = true
 		$Player.shield_timer = maxf($Player.shield_timer, 1.5)
-	update_frags(delta)
+	update_frags(delta * pace())
 	update_nades(delta)
 	for d in doors:
 		d["angle"] = lerp_angle(d["angle"], d["target_angle"], delta * 12.0)
@@ -1208,6 +1214,11 @@ func show_story_msg(txt: String):
 	var my_id = story_id
 	await get_tree().create_timer(4.2, false).timeout
 	if my_id == story_id and is_instance_valid(story_panel): story_panel.visible = false
+
+# Під час ультимейта все вороже вповільнене
+const SLOW = 0.35
+func pace() -> float:
+	return SLOW if slow_time > 0.0 else 1.0
 
 func paused_menu() -> bool:
 	return get_children().any(func(c): return c.get_script() == PAUSE_SCRIPT and c.root.visible)

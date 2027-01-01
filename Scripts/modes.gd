@@ -12,9 +12,11 @@ const LIST = [
 	["waves", Color(0.72, 0.42, 1.0)],
 	["bosses", Color(1.0, 0.25, 0.3)],
 	["guns", Color(0.36, 0.95, 0.52)],
+	["night", Color(0.5, 0.55, 1.0)],
+	["defend", Color(0.95, 0.65, 0.35)],
 	["online", Color(0.42, 0.82, 0.95)]]
-const CARD = Vector2(200, 372)
-const GAP = 14.0
+const CARD = Vector2(146, 372)
+const GAP = 8.0
 
 var records = {} # режим -> рядок під описом
 var look = {}
@@ -45,12 +47,12 @@ class Door extends Button:
 		var font = ThemeDB.fallback_font
 		var label = Loc.t("modes_btn")
 		var px = 26
-		while px > 14 and font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > w - 160: px -= 1
+		while px > 14 and font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > w - 198: px -= 1
 		draw_string_outline(font, Vector2(26, h * 0.5 + px * 0.36), label, HORIZONTAL_ALIGNMENT_LEFT, -1, px, 6, INK)
 		draw_string(font, Vector2(26, h * 0.5 + px * 0.36), label, HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color.WHITE)
 		var colors = LIST.map(func(m): return m[1])
-		for i in range(5):
-			var at = Vector2(w - 122 + i * 22, h * 0.5 + sin(t * 3.0 + i * 0.7) * (4.0 if hot else 2.0))
+		for i in range(LIST.size()):
+			var at = Vector2(w - 160 + i * 21, h * 0.5 + sin(t * 3.0 + i * 0.7) * (4.0 if hot else 2.0))
 			var d = PackedVector2Array([at + Vector2(0, -10), at + Vector2(9, 0), at + Vector2(0, 10), at + Vector2(-9, 0)])
 			draw_colored_polygon(d, colors[i])
 			draw_polyline(d + PackedVector2Array([d[0]]), INK, 2.0, true)
@@ -93,7 +95,7 @@ class Card extends Button:
 		draw_set_transform(Vector2.ZERO)
 		draw_rect(Rect2(0, 168, w, 3), tint)
 		var font = ThemeDB.fallback_font
-		var title = Loc.t("endless" if id == "waves" else "tab_online" if id == "online" else "m_" + id)
+		var title = Loc.t("endless" if id == "waves" else "tab_online" if id == "online" else "m_" + id).to_upper()
 		var lines = [title]
 		if font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x > w - 20 and " " in title:
 			var cut = title.find(" ")
@@ -105,7 +107,7 @@ class Card extends Button:
 			draw_string_outline(font, Vector2(10, y), line, HORIZONTAL_ALIGNMENT_CENTER, w - 20, px, 6, INK)
 			draw_string(font, Vector2(10, y), line, HORIZONTAL_ALIGNMENT_CENTER, w - 20, px, Color.WHITE)
 			y += 25.0
-		draw_multiline_string(font, Vector2(14, y + 6), Loc.t("md_" + id), HORIZONTAL_ALIGNMENT_CENTER, w - 28, 13, 4, Color(0.78, 0.8, 0.88))
+		draw_multiline_string(font, Vector2(10, y + 6), Loc.t("md_" + id), HORIZONTAL_ALIGNMENT_CENTER, w - 20, 12, 7, Color(0.78, 0.8, 0.88))
 		var note: String = owner_.blocked.get(id, owner_.records.get(id, ""))
 		if note != "":
 			var px = 14
@@ -135,7 +137,7 @@ func _ready():
 		c.tint = LIST[i][1]
 		c.born = i * 0.05
 		c.size = CARD
-		c.base = Vector2(48 + i * (CARD.x + GAP), 138)
+		c.base = Vector2(41 + i * (CARD.x + GAP), 138)
 		c.position = c.base
 		c.pressed.connect(func(): picked.emit(c.id))
 		add_child(c)
@@ -148,8 +150,21 @@ func _ready():
 
 # Значок режиму в шапці картки
 func icon(c: CanvasItem, id: String, at: Vector2, t: float, lift: float):
-	var k = 1.0 + lift * 0.08
+	var k = (1.0 + lift * 0.08) * 0.82
 	match id:
+		"night":
+			c.draw_set_transform(at, 0.0, Vector2(k, k))
+			c.draw_circle(Vector2(-22, -34), 20.0, Color(0.95, 0.93, 0.75))
+			c.draw_circle(Vector2(-13, -40), 17.0, Color(0.12, 0.13, 0.28))
+			var sway = sin(t * 1.5) * 0.25
+			c.draw_colored_polygon(PackedVector2Array([Vector2(-34, 34), Vector2(-34, 34) + Vector2.from_angle(-0.45 + sway) * 96.0, Vector2(-34, 34) + Vector2.from_angle(0.15 + sway) * 96.0]), Color(1.0, 0.95, 0.6, 0.4))
+			c.draw_circle(Vector2(-34, 34), 12.0, Color(0.75, 0.78, 0.85))
+		"defend":
+			c.draw_set_transform(at, 0.0, Vector2(k, k))
+			c.draw_colored_polygon(PackedVector2Array([Vector2(-42, -10), Vector2(0, -50), Vector2(42, -10)]), Color(0.75, 0.3, 0.25))
+			c.draw_rect(Rect2(-32, -10, 64, 44), Color(0.9, 0.82, 0.65))
+			c.draw_rect(Rect2(-9, 8, 18, 26), Color(0.35, 0.22, 0.12))
+			for i in range(3): c.draw_rect(Rect2(-56, 36 + i * 12, 112, 8), Color(0.6, 0.42, 0.22))
 		"story":
 			c.draw_set_transform(at + Vector2(-8, 2), 0.0, Vector2(2.4, 2.4) * k)
 			Hero.body(c, look, look["body"], Vector3.ZERO, sin(t * 2.4) * 0.5, 1.0)

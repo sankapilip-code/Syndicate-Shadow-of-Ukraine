@@ -469,6 +469,8 @@ func _physics_process(delta):
 	if puppet:
 		follow_host(delta)
 		return
+	var k: float = get_parent().pace() if get_parent().has_method("pace") else 1.0
+	delta *= k
 	if muzzle_flash > 0: muzzle_flash -= delta
 	if stun_timer > 0:
 		stun_timer -= delta
@@ -608,7 +610,7 @@ func _physics_process(delta):
 
 	if move_dir != Vector2.ZERO and has_los and dist >= 90.0: move_dir = steer(move_dir)
 	# Розганяється й гальмує плавно, а не миттєво стрибає вбік
-	velocity = velocity.move_toward(move_dir * move_speed + push_apart(), delta * (2600.0 if dodge_timer > 0 else (1000.0 if has_los else 1500.0)))
+	velocity = velocity.move_toward(move_dir * move_speed * k + push_apart(), delta * (2600.0 if dodge_timer > 0 else (1000.0 if has_los else 1500.0)))
 	walk_power = move_toward(walk_power, minf(1.0, velocity.length() / 110.0), delta * 6.0)
 	walk_time += delta * velocity.length() * 0.06
 	# Дивиться на гравця, лише коли справді бачить його, інакше туди, куди йде
@@ -669,7 +671,7 @@ func hawk_attack(aim: Vector2, dist: float):
 		blink()
 		return
 	if aim_time > 0.0:
-		aim_time -= get_physics_process_delta_time()
+		aim_time -= get_physics_process_delta_time() * (get_parent().pace() if get_parent().has_method("pace") else 1.0)
 		if aim_time > 0.22: aim_dir = aim
 		if aim_time <= 0.0:
 			aim_time = 0.0

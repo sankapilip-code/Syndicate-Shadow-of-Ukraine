@@ -47,7 +47,12 @@ const RULES = {
 	"over": [true, [TYPE_BOOL, TYPE_BOOL]],
 	"race": [false, [TYPE_INT]], # гонка зброї: якою зброєю по черзі вже грає друг
 	"done": [false, []],
-	"won": [true, [TYPE_INT, TYPE_INT]]
+	"won": [true, [TYPE_INT, TYPE_INT]],
+	"ult": [false, [TYPE_FLOAT]],
+	"ping": [false, [TYPE_VECTOR2]],
+	"say": [false, [TYPE_INT]],
+	"build": [false, [TYPE_INT, TYPE_INT, TYPE_VECTOR2, TYPE_BOOL]],
+	"unbuild": [false, [TYPE_INT]]
 }
 
 var world = null
@@ -365,6 +370,11 @@ func on_event(from: int, kind, data):
 				world.waves.fighting = data[1]
 				world.waves.pause = data[2]
 			for i in data[3]: if i >= 0 and i < world.doors.size(): world.open_door(world.doors[i], world.doors[i]["center"] - Vector2(20, 20), false)
+		"ult": world.extras.slow(clampf(data[0], 0.0, 5.0))
+		"ping": world.extras.add_ping(data[0], from)
+		"say": world.extras.heard_say(from, data[0])
+		"build": world.extras.place(data[0], data[1], data[2], data[3], false)
+		"unbuild": world.extras.remove(data[0])
 		"race": race_steps[from] = clampi(data[0], 0, 20)
 		"done": if is_host() and world.waves: world.waves.declare(from)
 		"won": if world.waves and world.waves.mode == "guns": world.waves.race_over(data[0], maxi(1, data[1]))
@@ -386,6 +396,9 @@ func welcome(id: int):
 	var open = PackedInt32Array()
 	for i in range(world.doors.size()): if world.doors[i]["is_open"]: open.append(i)
 	for i in range(world.barrels.size()): if world.barrels[i]["gone"]: send("barrel", [i, false], id)
+	for i in world.extras.builds:
+		var b = world.extras.builds[i]
+		send("build", [i, b["kind"], b["pos"], b["upright"]], id)
 	var w = world.waves
 	send("sync", [w.wave if w else 0, w.fighting if w else false, float(w.pause) if w else 0.0, open], id)
 

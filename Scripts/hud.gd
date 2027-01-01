@@ -62,7 +62,9 @@ func draw_minimap(p):
 		draw_circle(d["center"] * k + shift, 1.8, Color(0.4, 0.95, 0.5) if d["is_open"] else Color(1.0, 0.65, 0.2))
 	for item in get_tree().get_nodes_in_group("loot"):
 		if item.loot_type == "medkit": draw_circle(item.global_position * k + shift, 1.8, Color(1.0, 0.6, 0.75))
+	var night: bool = world.waves != null and world.waves.mode == "night" # у темряві мапа ворогів не видає
 	for en in get_tree().get_nodes_in_group("enemies"):
+		if night: continue
 		if en.alert_timer > 0 or en.global_position.distance_to(p.global_position) < 330.0:
 			draw_circle(en.global_position * k + shift, 3.0, Color(1.0, 0.25, 0.25))
 	for m in get_tree().get_nodes_in_group("mates"):
@@ -227,18 +229,18 @@ func _draw():
 		text(a.position + Vector2(14, 66), Loc.t("melee"), 18, Color.WHITE, 180)
 		return
 	var mag = p.get_current_mag()
-	text(a.position + Vector2(14, 66), str(mag), 40, Color(1.0, 0.35, 0.35) if mag <= stats["mag"] / 4 else Color.WHITE)
+	text(a.position + Vector2(14, 66), str(mag), 40, Color(1.0, 0.35, 0.35) if mag <= p.mag_size(p.current_weapon) / 4 else Color.WHITE)
 	text(a.position + Vector2(84, 66), "/ %d" % p.get_current_reserve(), 22, Color(0.7, 0.7, 0.8))
 	# кулі в обоймі смужками (під час перезарядки - прогрес)
 	if p.reload_timer > 0:
 		var prog = clamp(1.0 - p.reload_timer / p.reload_time(), 0.0, 1.0)
 		draw_rect(Rect2(a.position.x + 14, a.position.y + 78, 172, 10), Color(0, 0, 0, 0.6))
 		draw_rect(Rect2(a.position.x + 14, a.position.y + 78, 172 * prog, 10), Color(1.0, 0.82, 0.2))
-	elif stats["mag"] > 40: # довга стрічка кулемета
+	elif p.mag_size(p.current_weapon) > 40: # довга стрічка кулемета
 		draw_rect(Rect2(a.position.x + 14, a.position.y + 77, 172, 12), Color(0.25, 0.25, 0.32))
-		draw_rect(Rect2(a.position.x + 14, a.position.y + 77, 172.0 * mag / stats["mag"], 12), Color(1.0, 0.82, 0.2))
+		draw_rect(Rect2(a.position.x + 14, a.position.y + 77, 172.0 * mag / p.mag_size(p.current_weapon), 12), Color(1.0, 0.82, 0.2))
 	else:
-		var cell = 172.0 / stats["mag"]
-		for i in range(stats["mag"]):
+		var cell = 172.0 / p.mag_size(p.current_weapon)
+		for i in range(p.mag_size(p.current_weapon)):
 			var col = Color(1.0, 0.82, 0.2) if i < mag else Color(0.25, 0.25, 0.32)
 			draw_rect(Rect2(a.position.x + 14 + i * cell, a.position.y + 77, max(2.0, cell - 2.0), 12), col)

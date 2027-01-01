@@ -5,6 +5,7 @@ const Loc = preload("res://Scripts/loc.gd")
 const MAPS = [4, 6, 11, 14] # просторі будинки, де зручно оборонятися
 const BREAK_TIME = 6.0
 const PERKS = preload("res://Scripts/perks.gd")
+const Goals = preload("res://Scripts/goals.gd")
 const MAX_ENEMIES = 32
 const MAX_LOOT = 120
 const MAX_GUNS = 24 # кинутої ворогами зброї: її ніхто не підбирає автоматично
@@ -21,7 +22,7 @@ const REVIVE_AFTER = 3.0
 var down = 0.0 # скільки лежить у гонці
 var asked = false # гість уже сказав господарю, що пройшов усе
 
-var mode = "" # "", "bosses", "guns" (Global.mode)
+var mode = "" # "", "bosses", "guns", "night", "defend" (Global.mode)
 var step = 0 # гонка зброї: яка зброя по черзі
 var kills = 0 # скільки вбито нею
 var spawn_timer = 0.0
@@ -202,7 +203,7 @@ func announce(n: int):
 	var boss = n % 5 == 0
 	if mode == "guns": world.show_story_msg(Loc.t("m_guns") + "\n" + Loc.t("md_guns"))
 	elif mode == "bosses": world.show_story_msg("%s: %d" % [Loc.t("m_bosses"), wave])
-	else: world.show_story_msg("%s %d" % [Loc.t("wave"), wave] + ("\n" + Loc.t("boss_come") if boss else ""))
+	else: world.show_story_msg("%s%s %d" % [Loc.t("m_" + mode) + "\n" if mode in ["night", "defend"] else "", Loc.t("wave"), wave] + ("\n" + Loc.t("boss_come") if boss else ""))
 	get_tree().call_group("sfx", "play", "bell")
 
 # Точка в будинку, але не поруч із гравцями
@@ -250,7 +251,9 @@ func reward(n: int):
 	var g = get_node_or_null("/root/Global")
 	if not g: return
 	g.money = p.money
+	Goals.add(g, "wave")
 	if mode == "bosses": g.best_boss = maxi(g.best_boss, wave)
+	elif mode in ["night", "defend"]: Goals.top(g, "best_" + mode, wave)
 	else: g.best_wave = maxi(g.best_wave, wave)
 	# За десятки хвиль набираються сотні предметів. Найстаріші прибираємо, щоб гра не важчала
 	var old = get_tree().get_nodes_in_group("loot").filter(func(l): return l.loot_type in l.AUTO)
