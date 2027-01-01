@@ -48,7 +48,7 @@ func hero():
 # Під час паузи, вибору чи на екрані результату кнопки гри не працюють
 func usable() -> bool:
 	var p = hero()
-	return p != null and not get_tree().paused and not p.frozen and not world.is_dead and not world.level_finished
+	return p != null and get_tree().get_nodes_in_group("perks").is_empty() and not get_tree().paused and not p.frozen and not world.is_dead and not world.level_finished
 
 # Розмір кнопок, який гравець обрав в опціях
 func scale_k() -> float:

@@ -36,6 +36,7 @@ const CREW_SCRIPT = preload("res://Scripts/crew.gd")
 const BOSS_ROLES = {5: "brute", 10: "hawk"} # боси посеред гри, Глава чекає на 15 рівні
 var hazards: Node2D = null
 const TOUCH_SCRIPT = preload("res://Scripts/touch.gd")
+const PET_SCRIPT = preload("res://Scripts/pet.gd")
 const LOOT_SCRIPT_SCENE = preload("res://Scenes/loot.tscn")
 var waves: Node = null # лише в нескінченному режимі
 var enemy_level = 1 # сила ворогів
@@ -169,6 +170,7 @@ func _ready():
 		pad.world = self
 		add_child(pad)
 		$Player.touch = pad
+	spawn_pet()
 	style_hud()
 	create_max_choice_menu()
 	create_story_popup()
@@ -1206,3 +1208,14 @@ func show_story_msg(txt: String):
 	var my_id = story_id
 	await get_tree().create_timer(4.2, false).timeout
 	if my_id == story_id and is_instance_valid(story_panel): story_panel.visible = false
+
+# Напарник, якого гравець вибрав у меню. У гонці зброї його немає: інакше рахував би вбивства за гравця
+func spawn_pet():
+	var g = get_node_or_null("/root/Global")
+	var kind = int(g.menu_data.get("pet", 0)) if g else 0
+	if kind <= 0 or kind >= PET_SCRIPT.KINDS.size() or not has_node("Player") or (waves and waves.mode == "guns"): return
+	var pet = PET_SCRIPT.new()
+	pet.world = self
+	pet.kind = kind
+	pet.position = $Player.position + Vector2(-34, 16)
+	add_child(pet)

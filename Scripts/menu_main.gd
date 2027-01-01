@@ -24,6 +24,7 @@ var selected_gun = "pistol"
 var weapon_shop = [["pistol", 0], ["knuckles", 250], ["bat", 400], ["knife", 550], ["uzi", 1100], ["shotgun", 1800], ["ak47", 2800], ["molotov", 1500], ["sniper", 4200], ["mg", 5500], ["launcher", 7000]]
 const GUN_ZOOM = {"pistol": 1.6, "knuckles": 1.7, "uzi": 1.6, "knife": 1.6, "bat": 1.45, "shotgun": 1.35, "ak47": 1.3, "sniper": 1.15, "mg": 1.15, "launcher": 1.35, "molotov": 1.9}
 const Waves = preload("res://Scripts/waves.gd")
+const Pet = preload("res://Scripts/pet.gd")
 const Modes = preload("res://Scripts/modes.gd")
 var modes: Control = null # відкритий екран вибору режиму
 @onready var net = get_node_or_null("/root/Net")
@@ -68,7 +69,7 @@ var tab_btns = {}
 
 var armor_off = false # куплений бронежилет можна зняти
 var tips = [] # підказки, які вже показували (world.gd)
-const MENU_KEYS = ["tips", "armor_off", "upgrades_lvl", "cars", "car_id", "quests", "race_best", "owned_decor", "skin_idx", "mustache_idx", "glasses_idx", "chain_idx", "hoodie_idx", "pants_idx", "hair_idx", "hat_idx", "owned_hoodies", "owned_hats", "owned_glasses", "owned_chains"]
+const MENU_KEYS = ["tips", "armor_off", "upgrades_lvl", "cars", "car_id", "quests", "race_best", "owned_decor", "skin_idx", "mustache_idx", "glasses_idx", "chain_idx", "hoodie_idx", "pants_idx", "hair_idx", "hat_idx", "owned_hoodies", "owned_hats", "owned_glasses", "owned_chains", "pet", "owned_pets"]
 
 func load_menu():
 	var g = get_node_or_null("/root/Global")
@@ -102,6 +103,9 @@ func save_menu():
 	g.hoodie_color = skin_colors[skin_idx] if hoodie_idx == 0 else hoodie_colors[hoodie_idx]
 	g.save_game()
 
+var pet = 0 # напарник: 0 - без нього
+var owned_pets = {0: true}
+
 const INK = Color(0.045, 0.045, 0.07)
 const RED = Color(0.88, 0.13, 0.2)
 const AMBER = Color(1.0, 0.71, 0.2)
@@ -118,6 +122,7 @@ const SHOTS = {
 	"contracts": [Vector2(-10, -60), Vector2(450, 395), 1.0],
 	"decor": [Vector2(95, -120), Vector2(500, 350), 0.86],
 	"upgrades": [Vector2(0, -70), Vector2(500, 370), 1.35],
+	"partner": [Vector2(0, -70), Vector2(500, 370), 1.35],
 	"online": [Vector2(-10, -60), Vector2(450, 395), 1.0],
 	"settings": [Vector2(-10, -60), Vector2(450, 395), 1.0]
 }
@@ -235,9 +240,12 @@ func _ready():
 	title_lbl.add_theme_constant_override("shadow_offset_y", 4)
 	title_lbl.add_theme_color_override("font_shadow_color", RED)
 	name_lbl = make_label(Vector2(38, 76), Vector2(420, 26), 17, AMBER)
+	# Для перевірки: сім дотиків по назві гри дають гроші. Прибрати перед справжнім випуском
+	title_lbl.mouse_filter = Control.MOUSE_FILTER_STOP
+	title_lbl.gui_input.connect(_on_title_tap)
 	money_lbl = make_label(Vector2(916, 25), Vector2(196, 40), 26, CASH, HORIZONTAL_ALIGNMENT_RIGHT)
 
-	var tabs = ["lobby", "contracts", "garage", "weapons", "upgrades", "locker", "decor", "online", "settings"]
+	var tabs = ["lobby", "contracts", "garage", "weapons", "upgrades", "partner", "locker", "decor", "online", "settings"]
 	if not net or OS.has_feature("web"): tabs.erase("online")
 	if not Cars.ON: tabs.erase("garage")
 	for i in range(tabs.size()):
@@ -361,6 +369,18 @@ func start_arena(mode: String):
 	g.endless_map = map
 	g.on_foot = false
 	g.open_level()
+
+var secret_taps = 0
+
+func _on_title_tap(event):
+	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT): return
+	secret_taps += 1
+	if secret_taps < 7: return
+	secret_taps = 0
+	money += 100000
+	save_menu()
+	spawn_gold_splash()
+	switch_tab(current_tab)
 
 func update_level_label():
 	var g = get_node_or_null("/root/Global")
@@ -1025,6 +1045,21 @@ func switch_tab(tab_name: String):
 			tab_container.add_child(door)
 		"online":
 			fill_online(x, y)
+		"partner":
+			for i in range(Pet.KINDS.size()):
+				var cost: int = Pet.KINDS[i][1]
+				var own = owned_pets.has(i)
+				add_card(Rect2(x, y + i * 88, 384, 80), func():
+					if own: pet = i
+					elif money >= cost: money -= cost; owned_pets[i] = true; pet = i
+					else: deny()
+					, pet == i, func(c):
+						say(c, Vector2(16, 32), Loc.t(Pet.KINDS[i][0]), 18, Color.WHITE, 260)
+						var state = Loc.t("pet_on") if pet == i else (Loc.t("owned") if own else "$%d" % cost)
+						say(c, Vector2(16, 60), state.strip_edges(), 14, AMBER if pet == i else (ICE if own else price_color(cost)), 260)
+						if i > 0:
+							Pet.draw(c, i, 1.0, 0.0, 0.0, false, Vector2(320, 40)))
+			add_info(Rect2(x, y + 270, 384, 60), func(c): say(c, Vector2(16, 36), Loc.t("pet_tip"), 13, Color(0.75, 0.8, 0.9), 356))
 		"locker":
 			add_look_card(0, "skin", skin_colors[skin_idx], func(): skin_idx = (skin_idx + 1) % 3)
 			add_look_card(1, "hair", hair_colors[hair_idx], func(): hair_idx = (hair_idx + 1) % 4)

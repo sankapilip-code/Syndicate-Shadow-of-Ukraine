@@ -4,6 +4,7 @@ extends Node2D
 # Здобич у кожного своя. Усі повідомлення перевіряються за таблицею RULES.
 
 const Hero = preload("res://Scripts/hero_draw.gd")
+const Pet = preload("res://Scripts/pet.gd")
 const Gun = preload("res://Scripts/gun_draw.gd")
 const Loc = preload("res://Scripts/loc.gd")
 const ENEMY_SCENE = preload("res://Scenes/enemy.tscn")
@@ -94,6 +95,9 @@ class Mate extends Node2D:
 		var head = velocity.normalized() * power
 		var walk = Vector3(steps, head.x, head.y)
 		var up = Hero.bob(walk)
+		var dog = int(profile["look"].get("pet", 0))
+		if dog > 0:
+			Pet.draw(self, dog, flip, steps * 1.6, 0.0, power > 0.1, Vector2(-flip * 34.0, 10))
 		var look = Hero.make_look(profile["look"])
 		if down: draw_set_transform(Vector2(0, 8), 1.45, Vector2.ONE)
 		Hero.body(self, look, look["body"], walk, up, flip)

@@ -4,6 +4,7 @@ extends Node
 const Loc = preload("res://Scripts/loc.gd")
 const MAPS = [4, 6, 11, 14] # просторі будинки, де зручно оборонятися
 const BREAK_TIME = 6.0
+const PERKS = preload("res://Scripts/perks.gd")
 const MAX_ENEMIES = 32
 const MAX_LOOT = 120
 
@@ -227,7 +228,7 @@ func finish_wave():
 func reward(n: int):
 	wave = n
 	fighting = false
-	pause = BREAK_TIME
+	pause = BREAK_TIME if not world.crew else BREAK_TIME + 4.0 # у кімнаті час на вибір, бо гра не стоїть
 	var p = world.get_node("Player")
 	var pay = 20 + wave * 10
 	p.money += pay
@@ -239,6 +240,10 @@ func reward(n: int):
 		p.pickup_loot("ammo", 1)
 	world.flashbang_ammo = maxi(world.flashbang_ammo, mini(5, world.flashbang_ammo + 1))
 	world.frag_ammo = maxi(world.frag_ammo, mini(5, world.frag_ammo + 1))
+	var pick = PERKS.new()
+	pick.world = world
+	pick.solo = world.crew == null
+	world.add_child(pick)
 	get_tree().call_group("sfx", "play", "win")
 	get_tree().call_group("fx", "number", p.global_position, "+$%d" % pay, Color(0.4, 1.0, 0.5))
 	var g = get_node_or_null("/root/Global")

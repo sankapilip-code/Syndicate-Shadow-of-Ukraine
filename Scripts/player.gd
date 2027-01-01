@@ -131,7 +131,7 @@ func bonus(key: String) -> int:
 	return max(0, upgrade(key) - 1)
 
 func reload_time() -> float:
-	return WEAPON_STATS[current_weapon].get("reload", 2.0) * (1.0 - 0.1 * bonus("reload"))
+	return WEAPON_STATS[current_weapon].get("reload", 2.0) * (1.0 - 0.1 * bonus("reload")) * pow(0.8, perks.get("reload", 0))
 
 func skill_level() -> int:
 	var g = get_node_or_null("/root/Global")
@@ -154,8 +154,20 @@ func _exit_tree():
 	if g: g.save_game()
 
 func with_crit(dmg: int) -> int:
-	dmg = int(round(dmg * (1.0 + 0.03 * skill_level())))
+	dmg = int(round(dmg * (1.0 + 0.03 * skill_level()) * perk_damage()))
 	return dmg * 2 if randf() < 0.07 * bonus("crit") else dmg
+
+func perk_damage() -> float:
+	return 1.0 + 0.2 * perks.get("dmg", 0)
+
+func add_perk(id: String):
+	perks[id] = perks.get(id, 0) + 1
+	if id == "hp":
+		max_hp += 25
+		if hp > 0: hp = mini(max_hp, hp + 25)
+	elif id == "nades":
+		get_parent().frag_ammo = mini(9, get_parent().frag_ammo + 3)
+		get_parent().flashbang_ammo = mini(9, get_parent().flashbang_ammo + 3)
 
 func on_enemy_killed():
 	var g = get_node_or_null("/root/Global")
@@ -172,6 +184,7 @@ func on_enemy_killed():
 		get_tree().call_group("fx", "number", global_position, "x%d  +$%d" % [streak, pay], Color(1.0, 0.65, 0.2))
 	if upgrade("vampire") > 0 and hp > 0:
 		hp = min(max_hp, hp + 8)
+	if perks.has("vamp") and hp > 0: hp = min(max_hp, hp + 6 * perks["vamp"])
 
 func apply_saved_loadout():
 	var g = get_node_or_null("/root/Global")
@@ -287,7 +300,7 @@ func _physics_process(delta):
 		var ky = int(Input.is_physical_key_pressed(KEY_S)) - int(Input.is_physical_key_pressed(KEY_W))
 		input_dir = Vector2(kx, ky).normalized()
 		
-	var cur_speed = BLOCK_SPEED if is_blocking else SPEED * (1.0 + 0.05 * bonus("speed"))
+	var cur_speed = BLOCK_SPEED if is_blocking else SPEED * (1.0 + 0.05 * bonus("speed")) * (1.0 + 0.1 * perks.get("speed", 0))
 	if current_weapon == "mg": cur_speed *= 0.82 # важкий
 	velocity = velocity.move_toward(input_dir * cur_speed, delta * 2800.0)
 	var dash_key = Input.is_physical_key_pressed(KEY_SPACE)
@@ -321,6 +334,7 @@ func dash(dir: Vector2):
 	get_tree().call_group("sfx", "play", "swing_knuckles")
 	get_tree().call_group("fx", "burst", global_position + Vector2(0, 20), Color(0.8, 0.8, 0.85, 0.7), 10)
 
+var perks = {} # бонуси між хвилями (perks.gd), лише на цей забіг
 var touch = null # керування пальцями (touch.gd), на комп'ютері його немає
 
 # Куди цілиться гравець: мишка або правий джойстик
@@ -444,7 +458,7 @@ func try_melee():
 					en.alert(global_position)
 					continue
 				get_tree().call_group("sfx", "play", "hit_" + current_weapon)
-				var dmg = stats["damage"] * (1.0 + 0.2 * bonus("melee_dmg")) * (1.0 + 0.03 * skill_level())
+				var dmg = stats["damage"] * (1.0 + 0.2 * bonus("melee_dmg")) * (1.0 + 0.03 * skill_level()) * perk_damage()
 				# Удар зі спини: ніж убиває одразу й тихо, решта б'є втричі сильніше
 				if en.is_unaware(global_position):
 					if current_weapon == "knife" and not en.is_boss(): dmg = en.hp
@@ -469,6 +483,7 @@ func take_damage(amount: int, heavy_hit: bool = false, from: Vector2 = Vector2.I
 		
 	# Бронежилет зменшує вхідний урон на 35%
 	var final_dmg = int(amount * 0.65) if has_armor else amount
+	final_dmg = int(final_dmg * pow(0.85, perks.get("armor", 0)))
 	hp = max(0, hp - max(5, final_dmg))
 	get_tree().call_group("sfx", "play", "hurt")
 	get_tree().call_group("fx", "burst", global_position, Color(0.85, 0.1, 0.15), 8)

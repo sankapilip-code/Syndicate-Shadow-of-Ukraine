@@ -9,7 +9,7 @@ const PORT = 24565
 const MAX_PLAYERS = 4
 const VERSION = 4 # різні версії гри не з'єднуються
 const NICK_LENGTH = 14
-const LOOK_LIMITS = {"skin_idx": 3, "hair_idx": 4, "pants_idx": 4, "hoodie_idx": 5, "hat_idx": 3, "glasses_idx": 3, "chain_idx": 3, "mustache_idx": 3}
+const LOOK_LIMITS = {"skin_idx": 3, "hair_idx": 4, "pants_idx": 4, "hoodie_idx": 5, "hat_idx": 3, "glasses_idx": 3, "chain_idx": 3, "mustache_idx": 3, "pet": 3}
 const WEAPONS = ["knuckles", "bat", "knife", "pistol", "uzi", "shotgun", "ak47", "sniper", "mg", "launcher", "molotov"]
 
 var active = false      # кімната відкрита або ми в чужій
