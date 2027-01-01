@@ -69,7 +69,7 @@ var step_timer = 0.0
 var empty_click = 0.0
 # Ривок на пробіл: коротка мить, коли не влучити. Забирає витривалість
 const DASH_COST = 30.0
-const DASH_COOLDOWN = 2.0 # секунд між ривками
+const DASH_COOLDOWN = 5.0 # секунд між ривками
 var dash_cd = 0.0
 var dash_timer = -1.0
 var dash_dir = Vector2.ZERO
