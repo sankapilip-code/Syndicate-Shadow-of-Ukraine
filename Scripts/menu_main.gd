@@ -68,6 +68,8 @@ var play_btn: Button = null
 var endings_lbl: Label = null
 var money_lbl: Label = null
 var tab_btns = {}
+const Updater = preload("res://Scripts/updater.gd")
+const Version = preload("res://Scripts/version.gd")
 const GROUPS = {"tasks": ["contracts", "goals"], "gear": ["weapons", "upgrades", "garage"], "hero": ["locker", "partner", "decor"]}
 var last_in = {} # група -> яку її вкладку відкривали востаннє
 var has_online = false # вкладка є, але без кнопки зліва: у неї заходять через «Режими гри»
@@ -300,6 +302,7 @@ func _ready():
 
 	if net: net.changed.connect(_on_net_changed)
 	if net: net.leave_level()
+	add_updater.call_deferred()
 	switch_tab("online" if has_online and (net.active or net.error != "") else "lobby")
 	fit_screen()
 	get_viewport().size_changed.connect(fit_screen)
@@ -1104,6 +1107,22 @@ func _on_ui_draw():
 
 func panel_rect() -> Rect2:
 	return Rect2(616, PANEL_Y, 508, 402) if current_tab == "settings" else Rect2(PANEL_X, PANEL_Y, 408, 402)
+
+# Версія внизу ліворуч, а в зібраній грі ще й кнопка оновлення
+func add_updater():
+	var boot = get_node_or_null("/root/Boot")
+	if not boot: return
+	boot.started()
+	var label = Label.new()
+	label.text = "v" + Version.V
+	label.position = Vector2(34, 612)
+	label.add_theme_font_size_override("font_size", 13)
+	label.modulate.a = 0.6
+	quit_btn.get_parent().add_child(label)
+	if not OS.has_feature("template") or OS.has_feature("web"): return
+	var updater = Updater.new()
+	updater.button = nav_button(564, func(): pass)
+	add_child(updater)
 
 func group_of(tab_name: String) -> String:
 	for group in GROUPS:
