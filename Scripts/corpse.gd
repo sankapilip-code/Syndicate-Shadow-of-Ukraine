@@ -11,7 +11,7 @@ var drawn = -1.0
 
 static func add(world: Node, look: Node2D, parts: Dictionary, pos: Vector2, away: float, is_dog: bool, size: float):
 	var old = world.get_tree().get_nodes_in_group("corpses").filter(func(c): return not c.is_queued_for_deletion())
-	if old.size() >= MAX: old[0].queue_free()
+	for c in old.slice(0, maxi(0, old.size() - MAX + 1)): c.queue_free()
 	var c = new()
 	c.add_to_group("corpses")
 	c.process_mode = Node.PROCESS_MODE_PAUSABLE

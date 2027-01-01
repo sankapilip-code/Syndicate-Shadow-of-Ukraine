@@ -82,7 +82,7 @@ var flashbang_ammo = 2
 var nades = [] # осколкові гранати гравців
 var frag_ammo = 1
 const NADE_RADIUS = 145.0
-const NADE_DAMAGE = 150
+const NADE_DAMAGE = 190 # росте з рівнем, щоб щитоносця вбивало завжди
 const THROW_RANGE = 430.0
 var looks = [] # у хвилях вороги беруть вигляд із цього списку: усе запечено ще на старті
 
@@ -242,9 +242,12 @@ func throw_nade():
 	frag_ammo -= 1
 	var from = $Player.global_position
 	var vel = throw_speed(from)
-	add_nade(from, vel, int(NADE_DAMAGE * (1.0 + 0.03 * $Player.skill_level())), true)
+	add_nade(from, vel, nade_damage(), true)
 	get_tree().call_group("sfx", "play", "swing_bat")
 	if crew: crew.send("nade", [from, vel])
+
+func nade_damage() -> int:
+	return int(NADE_DAMAGE * (1.0 + 0.05 * (enemy_level - 1)) * (1.0 + 0.03 * $Player.skill_level()))
 
 # mine = false: граната друга, урон ворогам рахує його гра
 func add_nade(pos: Vector2, vel: Vector2, dmg: int, mine: bool):
