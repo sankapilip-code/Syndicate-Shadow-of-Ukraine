@@ -8,6 +8,7 @@ const Gun = preload("res://Scripts/gun_draw.gd")
 const AUTO = ["money", "medkit", "ammo", "ammo_pistol", "ammo_ak", "frag", "flash"] # піднімає без клавіші
 
 var player_in_range = null
+var flying: Node2D = null # після хвилі здобич сама летить до гравця
 var bob_time = 0.0
 var visual_node: Node2D = null
 var label_node: Label = null
@@ -48,7 +49,16 @@ func update_label():
 		"ammo", "ammo_pistol", "ammo_ak": label_node.text = Loc.t("ammo")
 		"frag", "flash": label_node.text = Loc.t("loot_" + loot_type)
 		_: label_node.text = Loc.t("w_" + loot_type) + " [E]"
-	label_node.visible = (loot_type in AUTO or player_in_range != null)
+	label_node.visible = false
+
+# З купи зброї підписуємо й беремо лише найближчу
+func is_nearest() -> bool:
+	if not player_in_range or loot_type in AUTO: return false
+	var at: Vector2 = player_in_range.global_position
+	var mine = global_position.distance_squared_to(at)
+	for l in get_tree().get_nodes_in_group("loot"):
+		if l != self and not l.is_queued_for_deletion() and not l.loot_type in AUTO and l.player_in_range == player_in_range and l.global_position.distance_squared_to(at) < mine: return false
+	return true
 
 func _process(delta):
 	bob_time += delta * 4.5
@@ -58,23 +68,30 @@ func _process(delta):
 		for p in get_tree().get_nodes_in_group("player"):
 			if p.upgrade("magnet") > 0 and global_position.distance_to(p.global_position) < 160.0:
 				global_position = global_position.move_toward(p.global_position, 320.0 * delta)
+	label_node.visible = is_nearest() # підписи лише в зброї під ногами, решту видно з малюнка
+	if flying:
+		if not is_instance_valid(flying): flying = null
+		else:
+			global_position = global_position.move_toward(flying.global_position, 900.0 * delta)
+			if global_position.distance_to(flying.global_position) < 24.0: player_in_range = flying
 	if player_in_range and loot_type in AUTO:
 		collect()
 
 func _input(event):
 	if player_in_range and event is InputEventKey and event.pressed and not event.echo:
-		if event.physical_keycode == KEY_E or event.keycode == KEY_E:
+		if (event.physical_keycode == KEY_E or event.keycode == KEY_E) and is_nearest():
+			get_viewport().set_input_as_handled() # одне натискання - одна дія
 			collect()
 
 func collect():
 	if not player_in_range or player_in_range.hp <= 0: return
-	get_tree().call_group("sfx", "play", "coin")
+	if not flying or randf() < 0.15: get_tree().call_group("sfx", "play", "coin") # не торохтимо купою
 	if loot_type == "money":
 		player_in_range.money += int(round(amount * (1.0 + 0.1 * player_in_range.bonus("looting"))))
 		var g = get_node_or_null("/root/Global")
 		if g:
 			g.money = player_in_range.money
-			if g.has_method("save_game"): g.save_game()
+			if not flying and g.has_method("save_game"): g.save_game() # десятки записів за мить гальмували б гру
 	elif player_in_range.has_method("pickup_loot"):
 		player_in_range.pickup_loot(loot_type, amount)
 	queue_free()
@@ -96,8 +113,8 @@ static func draw_loot(v: CanvasItem, loot_type: String):
 	v.draw_set_transform(Vector2(2, 13), 0.0, Vector2(1.0, 0.42))
 	v.draw_circle(Vector2.ZERO, 25.0, Color(0, 0, 0, 0.38))
 	v.draw_set_transform(Vector2(0, 5))
-	for i in range(3): v.draw_circle(Vector2.ZERO, 30.0 - i * 7.0, Color(glow, 0.1))
-	v.draw_arc(Vector2.ZERO, 30.0, 0, TAU, 32, Color(glow, 0.45), 1.5)
+	for i in range(3): v.draw_circle(Vector2.ZERO, 27.0 - i * 7.0, Color(glow, 0.06))
+	v.draw_arc(Vector2.ZERO, 27.0, 0, TAU, 32, Color(glow, 0.22), 1.2)
 	v.draw_set_transform(Vector2.ZERO)
 
 	if Gun.CENTER.has(loot_type):

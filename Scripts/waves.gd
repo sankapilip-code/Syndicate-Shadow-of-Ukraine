@@ -7,8 +7,6 @@ const BREAK_TIME = 6.0
 const PERKS = preload("res://Scripts/perks.gd")
 const Goals = preload("res://Scripts/goals.gd")
 const MAX_ENEMIES = 32
-const MAX_LOOT = 120
-const MAX_GUNS = 24 # кинутої ворогами зброї: її ніхто не підбирає автоматично
 
 var world = null
 var wave = 0
@@ -227,6 +225,14 @@ func finish_wave():
 	if world.crew: world.crew.tell("wave_end", [wave])
 	reward(wave)
 
+# Хвилю відбито: гроші, патрони й аптечки летять до гравця самі, зайва зброя зникає
+func tidy_floor(p: Node2D):
+	var seen = {}
+	for l in get_tree().get_nodes_in_group("loot"):
+		if l.loot_type in l.AUTO: l.flying = p
+		elif p.owned_weapons.has(l.loot_type) or seen.has(l.loot_type): l.queue_free()
+		else: seen[l.loot_type] = true
+
 func reward(n: int):
 	wave = n
 	fighting = false
@@ -255,9 +261,5 @@ func reward(n: int):
 	if mode == "bosses": g.best_boss = maxi(g.best_boss, wave)
 	elif mode in ["night", "defend"]: Goals.top(g, "best_" + mode, wave)
 	else: g.best_wave = maxi(g.best_wave, wave)
-	# За десятки хвиль набираються сотні предметів. Найстаріші прибираємо, щоб гра не важчала
-	var old = get_tree().get_nodes_in_group("loot").filter(func(l): return l.loot_type in l.AUTO)
-	for l in old.slice(0, maxi(0, old.size() - MAX_LOOT)): l.queue_free()
-	var guns = get_tree().get_nodes_in_group("loot").filter(func(l): return not l.loot_type in l.AUTO)
-	for l in guns.slice(0, maxi(0, guns.size() - MAX_GUNS)): l.queue_free()
+	tidy_floor(p)
 	g.save_game()
