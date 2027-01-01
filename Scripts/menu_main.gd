@@ -1184,7 +1184,7 @@ func switch_tab(tab_name: String):
 			add_info(Rect2(PANEL_X + 8, 364, 392, 74), func(c):
 				var violet = Color(0.75, 0.55, 1.0)
 				say(c, Vector2(16, 24), "%s %d" % [Loc.t("skill"), sk[0]], 17, violet, 110)
-				say(c, Vector2(130, 24), Loc.t("skill_gain") % [sk[0] * 3, sk[0] * 3], 13, Color.WHITE, 246, HORIZONTAL_ALIGNMENT_RIGHT)
+				say(c, Vector2(130, 24), Loc.t("skill_gain") % (sk[0] * 3), 13, Color.WHITE, 246, HORIZONTAL_ALIGNMENT_RIGHT)
 				c.draw_rect(Rect2(16, 33, 360, 7), Color(0, 0, 0, 0.7))
 				c.draw_rect(Rect2(16, 33, 360.0 * clampf(float(sk[1]) / sk[2], 0.0, 1.0), 7), violet)
 				say(c, Vector2(16, 60), Loc.t("skill_vest" if worn else "skill_bare"), 12, AMBER if worn else Color(0.7, 0.74, 0.82), 362))

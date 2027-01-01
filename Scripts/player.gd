@@ -1,5 +1,6 @@
 extends CharacterBody2D
 
+const Burn = preload("res://Scripts/burn.gd")
 const Loc = preload("res://Scripts/loc.gd")
 const SPEED = 310.0
 const BLOCK_SPEED = 145.0
@@ -126,7 +127,7 @@ func _ready():
 			child.position = Vector2(0, 4)
 			
 	apply_saved_loadout()
-	max_hp += 3 * skill_level() + 10 * bonus("health")
+	max_hp += 10 * bonus("health") # скіл здоров'я не додає, тільки урон
 	hp = max_hp
 	var ammo_mult = 1.0 + 0.25 * bonus("max_ammo")
 	for key in AMMO_BOX: set(key + "_reserve", int(get(key + "_reserve") * ammo_mult))
@@ -164,7 +165,6 @@ func learn(role: String):
 	if role in ["boss", "brute", "hawk"]: Goals.add(g, "boss")
 	var xp = {"boss": 100, "brute": 60, "hawk": 60, "guard": 8, "tank": 8, "shield": 8}.get(role, 5) * (3 if has_armor else 1)
 	if not g.add_xp(xp): return
-	max_hp += 3
 	if hp > 0: hp = mini(max_hp, hp + 25)
 	get_tree().call_group("sfx", "play", "win")
 	get_tree().call_group("fx", "number", global_position + Vector2(0, -30), "%s %d!" % [Loc.t("skill"), g.skill()[0]], Color(0.75, 0.55, 1.0))
@@ -189,8 +189,28 @@ func add_perk(id: String):
 		max_hp += 25
 		if hp > 0: hp = mini(max_hp, hp + 25)
 	elif id == "nades":
-		get_parent().frag_ammo = mini(9, get_parent().frag_ammo + 3)
-		get_parent().flashbang_ammo = mini(9, get_parent().flashbang_ammo + 3)
+		get_parent().frag_ammo = mini(get_parent().MAX_NADES, get_parent().frag_ammo + 2)
+		get_parent().flashbang_ammo = mini(get_parent().MAX_NADES, get_parent().flashbang_ammo + 2)
+
+# --- Бонуси хвиль, що діють на влучання ---
+const BIG = ["boss", "brute", "hawk"]
+var wind_used = false
+
+func hit_bonus(en: Node, dmg: int) -> int:
+	if en.get("enemy_role") in BIG: dmg = int(dmg * (1.0 + 0.35 * perks.get("hunter", 0)))
+	return dmg
+
+func after_hit(en: Node):
+	if en.is_in_group("enemies") and not en.is_dead and randf() < 0.2 * perks.get("burn", 0): Burn.ignite(en)
+
+# Блок із цим бонусом відбиває завжди, без блоку - інколи
+func reflects() -> bool:
+	var n = perks.get("reflect", 0)
+	if n == 0 or hp <= 0: return false
+	if is_blocking and stamina > 10.0:
+		stamina -= 10.0
+		return true
+	return randf() < 0.15 * n
 
 func on_enemy_killed():
 	var g = get_node_or_null("/root/Global")
@@ -206,7 +226,7 @@ func on_enemy_killed():
 	Quests.add(g, "kill")
 	if streak == 3: Quests.add(g, "streak")
 	if streak >= 2:
-		var pay = 5 * mini(streak, 6)
+		var pay = 2 * mini(streak, 5) if w else 5 * mini(streak, 6) # у хвилях ворогів без кінця
 		money += pay
 		get_tree().call_group("fx", "number", global_position, "x%d  +$%d" % [streak, pay], Color(1.0, 0.65, 0.2))
 	if upgrade("vampire") > 0 and hp > 0:
@@ -472,7 +492,9 @@ func spawn_player_bullet(dir: Vector2, dmg: int, speed: float = 750.0, pierce: i
 	b.direction = dir
 	b.is_enemy_bullet = false
 	b.speed = speed
-	b.pierce = pierce
+	b.pierce = pierce + perks.get("pierce", 0)
+	b.bounces = perks.get("ricochet", 0)
+	b.walls = perks.get("wallbang", 0)
 	b.set("damage", dmg)
 	get_parent().add_child(b)
 	if get_parent().get("crew"): get_parent().crew.send("shot", [b.global_position, dir, speed], 0, false)
@@ -496,7 +518,7 @@ func try_melee():
 					en.alert(global_position)
 					continue
 				get_tree().call_group("sfx", "play", "hit_" + current_weapon)
-				var dmg = stats["damage"] * (1.0 + 0.2 * bonus("melee_dmg")) * (1.0 + 0.03 * skill_level()) * perk_damage()
+				var dmg = hit_bonus(en, int(stats["damage"] * (1.0 + 0.2 * bonus("melee_dmg")) * (1.0 + 0.03 * skill_level()) * perk_damage()))
 				# Удар зі спини: ніж убиває одразу й тихо, решта б'є втричі сильніше
 				if en.is_unaware(global_position):
 					if current_weapon == "knife" and not en.is_boss(): dmg = en.hp
@@ -523,6 +545,10 @@ func take_damage(amount: int, heavy_hit: bool = false, from: Vector2 = Vector2.I
 	var final_dmg = int(amount * 0.65) if has_armor else amount
 	final_dmg = int(final_dmg * pow(0.85, perks.get("armor", 0)))
 	hp = max(0, hp - max(5, final_dmg))
+	if hp <= 0 and perks.get("wind", 0) > 0 and not wind_used:
+		wind_used = true
+		hp = int(max_hp * 0.3)
+		get_tree().call_group("fx", "number", global_position, Loc.t("perk_wind"), Color(0.6, 1.0, 0.9))
 	get_tree().call_group("sfx", "play", "hurt")
 	get_tree().call_group("fx", "burst", global_position, Color(0.85, 0.1, 0.15), 8)
 	get_tree().call_group("fx", "shake", 7.0)
@@ -547,9 +573,9 @@ func pickup_loot(l_type: String, amt: int):
 	elif l_type in ["ammo", "ammo_pistol", "ammo_ak"]:
 		for key in AMMO_BOX: set(key + "_reserve", get(key + "_reserve") + AMMO_BOX[key])
 	elif l_type == "frag":
-		get_parent().frag_ammo = mini(9, get_parent().frag_ammo + 1)
+		get_parent().frag_ammo = mini(get_parent().MAX_NADES, get_parent().frag_ammo + 1)
 		get_parent().tip("frag")
-	elif l_type == "flash": get_parent().flashbang_ammo = mini(9, get_parent().flashbang_ammo + 1)
+	elif l_type == "flash": get_parent().flashbang_ammo = mini(get_parent().MAX_NADES, get_parent().flashbang_ammo + 1)
 	elif WEAPON_STATS.has(l_type) and not locked:
 		if not owned_weapons.has(l_type):
 			owned_weapons.append(l_type)

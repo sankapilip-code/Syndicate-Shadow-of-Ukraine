@@ -238,7 +238,7 @@ func reward(n: int):
 	fighting = false
 	pause = BREAK_TIME if not world.crew else BREAK_TIME + 4.0 # у кімнаті час на вибір, бо гра не стоїть
 	var p = world.get_node("Player")
-	var pay = 20 + wave * 10
+	var pay = 15 + wave * 7 if mode == "defend" else 10 + wave * 4
 	p.money += pay
 	if p.hp <= 0: p.get_up(0.4) # поранений встає сам, коли хвилю відбито
 	p.hp = mini(p.max_hp, p.hp + 30)
@@ -246,8 +246,9 @@ func reward(n: int):
 	if mode == "bosses": # після босів повне відновлення
 		p.hp = p.max_hp
 		p.pickup_loot("ammo", 1)
-	world.flashbang_ammo = maxi(world.flashbang_ammo, mini(5, world.flashbang_ammo + 1))
-	world.frag_ammo = maxi(world.frag_ammo, mini(5, world.frag_ammo + 1))
+	# Між хвилями поповнення лише до двох, решту треба здобути
+	world.flashbang_ammo = maxi(world.flashbang_ammo, mini(2, world.flashbang_ammo + 1))
+	world.frag_ammo = maxi(world.frag_ammo, mini(2, world.frag_ammo + 1))
 	var pick = PERKS.new()
 	pick.world = world
 	pick.solo = world.crew == null

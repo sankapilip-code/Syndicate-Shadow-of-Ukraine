@@ -1258,7 +1258,7 @@ func die(_heavy_hit: bool = false):
 	if enemy_role in ["brute", "hawk"]: # нагорода за боса
 		for i in range(6): spawn_drop("money", 50 if enemy_role == "brute" else 90)
 		spawn_drop("medkit", 25)
-		for i in range(2): spawn_drop("frag", 1)
+		spawn_drop("frag", 1)
 		spawn_drop("launcher" if enemy_role == "brute" else "sniper", 1)
 		fall()
 		return
@@ -1271,8 +1271,10 @@ func die(_heavy_hit: bool = false):
 	# Гранати: найчастіше в тих, хто їх сам кидає
 	if enemy_role != "dog":
 		var carries = enemy_role in ["shield", "guard", "tank"] or (weapon_type in GUNS and level >= 6 - diff)
-		if randf() < (0.34 if carries else 0.2): spawn_drop("frag", 1)
-		elif randf() < 0.12: spawn_drop("flash", 1)
+		# У кімнаті кожен підбирає свою копію, тож на гурт шанс менший
+		var share = 1.0 / get_parent().crowd()
+		if randf() < (0.12 if carries else 0.05) * share: spawn_drop("frag", 1)
+		elif randf() < 0.05 * share: spawn_drop("flash", 1)
 	# Зброя випадає окремо від аптечок і патронів
 	if enemy_role != "boss" and Gun.CENTER.has(weapon_type) and randf() < (0.15 if weapon_type == "mg" else WEAPON_DROP): spawn_drop(weapon_type, 1)
 	fall()
@@ -1280,6 +1282,8 @@ func die(_heavy_hit: bool = false):
 func spawn_drop(l_type: String, amt: int):
 	var w = get_parent().get("waves")
 	if w and w.mode == "guns" and Gun.CENTER.has(l_type): return # зброю в гонці видає сам режим
+	# У хвилях ворогів без кінця, тож гроші там скромніші. На захист хати ще треба будуватися
+	if w and l_type == "money": amt = maxi(1, int(amt * (0.7 if w.mode == "defend" else 0.4) / get_parent().crowd()))
 	var item = LOOT_SCENE.instantiate()
 	if ResourceLoader.exists("res://Scenes/loot.gd"): item.set_script(load("res://Scenes/loot.gd"))
 	item.set("loot_type", l_type)

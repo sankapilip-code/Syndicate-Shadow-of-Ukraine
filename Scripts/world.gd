@@ -93,7 +93,11 @@ var frag_ammo = 1
 var barrels = [] # червоні бочки, що вибухають
 const BARREL_RADIUS = 150.0
 const NADE_RADIUS = 145.0
-const NADE_DAMAGE = 190 # росте з рівнем, щоб щитоносця вбивало завжди
+const NADE_DAMAGE = 120 # в епіцентрі; до краю слабшає, тож гуртом усіх уже не виносить
+const NADE_EDGE = 0.35 # частка урону на самому краю
+const MAX_NADES = 4 # більше з собою не понесеш
+const NADE_PAUSE = 1.2 # секунди між кидками
+var nade_wait = 0.0
 const THROW_RANGE = 430.0
 var looks = [] # у хвилях вороги беруть вигляд із цього списку: усе запечено ще на старті
 
@@ -151,7 +155,7 @@ func _ready():
 			if $Player.get("money") != null: $Player.money = g.money
 			if $Player.has_method("apply_saved_loadout"): $Player.apply_saved_loadout()
 		start_money = $Player.money
-		frag_ammo = 1 + $Player.bonus("frags")
+		frag_ammo = mini(MAX_NADES, 1 + $Player.bonus("frags"))
 		var cam = $Player.get_node_or_null("Camera2D")
 		if cam: # камера не показує порожнечу за краєм карти
 			cam.limit_left = int(arena.position.x) - 70; cam.limit_right = int(arena.end.x) + 70
@@ -269,6 +273,8 @@ func throw_speed(from: Vector2) -> Vector2:
 
 # Осколкова граната: випадає з ворогів, кидають на Q
 func throw_nade():
+	if nade_wait > 0.0: return
+	nade_wait = NADE_PAUSE
 	frag_ammo -= 1
 	var from = $Player.global_position
 	var vel = throw_speed(from)
@@ -277,7 +283,7 @@ func throw_nade():
 	if crew: crew.send("nade", [from, vel])
 
 func nade_damage() -> int:
-	return int(NADE_DAMAGE * (1.0 + 0.05 * (enemy_level - 1)) * (1.0 + 0.03 * $Player.skill_level()))
+	return int(NADE_DAMAGE * (1.0 + 0.05 * (enemy_level - 1)))
 
 # mine = false: граната друга, урон ворогам рахує його гра
 func add_nade(pos: Vector2, vel: Vector2, dmg: int, mine: bool):
@@ -286,6 +292,7 @@ func add_nade(pos: Vector2, vel: Vector2, dmg: int, mine: bool):
 	nades.append(n)
 
 func update_nades(delta: float):
+	nade_wait = maxf(0.0, nade_wait - delta)
 	for i in range(nades.size() - 1, -1, -1):
 		var n = nades[i]
 		move_grenade(n, delta)
@@ -294,7 +301,7 @@ func update_nades(delta: float):
 		n["timer"] -= delta
 		if n["timer"] > 0.0: continue
 		nades.remove_at(i)
-		blast(n["pos"], NADE_RADIUS, n["damage"], 30 if n["mine"] else 0, n["mine"])
+		blast(n["pos"], NADE_RADIUS, n["damage"], 30 if n["mine"] else 0, n["mine"], NADE_EDGE)
 
 # Підказка з'являється один раз за всю гру
 func tip(key: String):
@@ -369,7 +376,7 @@ func explode_frag(f: Dictionary):
 
 # Вибух: усі поруч, кого не прикриває стіна, отримують урон. Гравець може мати окремий
 # mine = false: вибух друга чи господаря, по ворогах його рахує власник
-func blast(pos: Vector2, radius: float, dmg: int, hero_dmg: int, mine: bool = true):
+func blast(pos: Vector2, radius: float, dmg: int, hero_dmg: int, mine: bool = true, edge: float = 1.0):
 	get_tree().call_group("sfx", "play", "boom")
 	get_tree().call_group("fx", "shake", 11.0)
 	get_tree().call_group("fx", "burst", pos, Color(1.0, 0.6, 0.15), 40)
@@ -379,7 +386,8 @@ func blast(pos: Vector2, radius: float, dmg: int, hero_dmg: int, mine: bool = tr
 	for v in victims:
 		if not is_instance_valid(v) or v.global_position.distance_to(pos) > radius: continue
 		if wall_hit(pos, v.global_position).is_empty():
-			v.take_damage(hero_dmg if v.is_in_group("player") else dmg)
+			var near = lerpf(1.0, edge, v.global_position.distance_to(pos) / radius)
+			v.take_damage(hero_dmg if v.is_in_group("player") else int(dmg * near))
 			if v.is_in_group("enemies") and v.is_dead: Quests.add(get_node_or_null("/root/Global"), "blast")
 	if not mine: return
 	for i in range(barrels.size()): # сусідні бочки вибухають слідом
