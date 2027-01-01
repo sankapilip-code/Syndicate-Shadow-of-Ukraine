@@ -67,15 +67,21 @@ func announce(n: int):
 	world.show_story_msg("%s %d" % [Loc.t("wave"), wave] + ("\n" + Loc.t("boss_come") if boss else ""))
 	get_tree().call_group("sfx", "play", "bell")
 
-# Точка в будинку, але не поруч із гравцем
+# Точка в будинку, але не поруч із гравцями
 func far_pos() -> Vector2:
-	var hero: Vector2 = world.get_node("Player").global_position
-	var found = hero
+	var heroes = [world.get_node("Player").global_position]
+	for m in get_tree().get_nodes_in_group("mates"): heroes.append(m.global_position)
+	var found: Vector2 = heroes[0]
+	var best = 0.0
 	for i in range(30):
 		var r: Rect2 = world.rooms.pick_random()["rect"].grow(-70)
 		var pos: Vector2 = world.free_pos(Vector2(randf_range(r.position.x, r.end.x), randf_range(r.position.y, r.end.y)))
-		if pos.distance_to(hero) > found.distance_to(hero): found = pos
-		if pos.distance_to(hero) > 520.0 and randf() < 0.5: return pos
+		var gap = INF
+		for hero in heroes: gap = minf(gap, pos.distance_to(hero))
+		if gap > best:
+			best = gap
+			found = pos
+		if gap > 520.0 and randf() < 0.5: return pos
 	return found
 
 func finish_wave():

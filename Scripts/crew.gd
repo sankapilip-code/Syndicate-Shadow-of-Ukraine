@@ -377,5 +377,11 @@ func welcome(id: int):
 	var w = world.waves
 	send("sync", [w.wave if w else 0, w.fighting if w else false, float(w.pause) if w else 0.0, open], id)
 
+	# Рівень закінчився, поки друг вантажився
+	if is_over(): send("over", [world.level_finished, world.alarm], id)
+
+func is_over() -> bool:
+	return world.level_finished or world.is_dead
+
 func peer_left(id: int):
 	ready_peers.erase(id)

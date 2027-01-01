@@ -366,6 +366,7 @@ func label_play():
 	Loc.fit(play_btn, 380, 30)
 
 func refuse_guest():
+	if net.active: net.come_back()
 	deny()
 	switch_tab("online")
 
@@ -1072,7 +1073,8 @@ func fill_online(x: float, y: float):
 			add_info(Rect2(x, y + 238, 384, 36), func(c): say(c, Vector2(16, 24), why, 14, Color(1.0, 0.45, 0.42), 352))
 	add_info(Rect2(x, y + 294, 384, 50), func(c):
 		var tip = "on_beta"
-		if net.is_host(): tip = {"ok": "on_tip_host", "fail": "on_no_code", "silent": "on_silent"}.get(net.code_state, tip)
+		if net.is_host() and net.error != "": tip = net.error
+		elif net.is_host(): tip = {"ok": "on_tip_host", "fail": "on_no_code", "silent": "on_silent"}.get(net.code_state, tip)
 		elif net.connecting and net.my_code != "": tip = "on_tip_guest"
 		c.draw_multiline_string(ThemeDB.fallback_font, Vector2(16, 23), Loc.t(tip), HORIZONTAL_ALIGNMENT_LEFT, 356, 13, 2, Color(0.75, 0.8, 0.88)))
 

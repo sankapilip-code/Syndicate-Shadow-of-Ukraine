@@ -141,9 +141,12 @@ func save_data() -> Dictionary:
 
 # Рівень вантажиться довше за кадр. Напис замість завмерлої картинки
 var cover: CanvasLayer = null
+var opening = 0 # номер останнього запуску: у кімнаті господар може почати рівень знову, поки цей ще вантажиться
 
 func open_level():
-	if cover: return
+	opening += 1
+	var mine = opening
+	if cover: cover.free()
 	cover = CanvasLayer.new()
 	cover.layer = 110
 	var back = ColorRect.new()
@@ -159,12 +162,17 @@ func open_level():
 	back.add_child(label)
 	add_child(cover)
 	for i in range(2): await get_tree().process_frame
+	if mine != opening: return
 	get_tree().change_scene_to_file("res://Scenes/world.tscn")
 	for i in range(4): await get_tree().process_frame
-	var fade = create_tween()
+	if mine != opening: return
+	var fade = cover.create_tween()
 	fade.tween_property(back, "modulate:a", 0.0, 0.25)
-	await fade.finished
-	cover.queue_free()
+	fade.tween_callback(close_cover)
+
+func close_cover():
+	opening += 1
+	if cover: cover.queue_free()
 	cover = null
 
 func load_game():

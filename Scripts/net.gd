@@ -63,14 +63,21 @@ func crew():
 
 # Господар зник: гра без нього далі не піде
 func _on_host_lost():
-	var in_game = crew() != null
+	var in_game = on_level()
 	# Розрив зв'язку ENet помічає лише після кількох секунд тиші. Без тиші господар вийшов сам
 	var silence = Time.get_ticks_msec() - heard
 	printerr("host lost, in game: ", in_game, ", silence ms: ", silence)
-	stop("on_gone" if in_game and silence < 3000 else "on_lost")
+	# Господар розірвав зв'язок, ще не показавши список гравців: у нього інша версія гри
+	var stranger = active and players.is_empty()
+	stop("on_version" if stranger else "on_gone" if in_game and silence < 3000 else "on_lost")
 	if in_game: to_menu()
 
+# На рівні або саме вантажимо його
+func on_level() -> bool:
+	return crew() != null or get_node("/root/Global").cover != null
+
 func to_menu():
+	get_node("/root/Global").close_cover()
 	get_tree().paused = false
 	get_tree().change_scene_to_file("res://Scenes/menu.tscn")
 
@@ -165,12 +172,20 @@ func hello(version: int, profile: Dictionary):
 	if not is_host(): return
 	var id = multiplayer.get_remote_sender_id()
 	if version != VERSION:
+		error = "on_version" # господар теж має знати, чому друг не зайшов
+		changed.emit()
 		multiplayer.multiplayer_peer.disconnect_peer(id)
 		return
+	error = ""
 	players[id] = clean_profile(profile)
 	send_roster()
-	if playing: begin.rpc_id(id, level, endless)
+	# Поки в господаря екран результату, заходити нікуди: друг чекає наступного рівня в кімнаті
+	if playing and not (crew() and crew().is_over()): begin.rpc_id(id, level, endless)
 	changed.emit()
+
+# Гість вийшов у меню, а господар ще грає: вітаємось ще раз, і він пустить назад на рівень
+func come_back():
+	if active and not is_host(): hello.rpc_id(1, VERSION, my_profile())
 
 func send_roster():
 	roster.rpc(players)
@@ -196,7 +211,7 @@ func leave_level():
 
 @rpc("authority", "reliable")
 func back():
-	if crew(): to_menu()
+	if on_level(): to_menu()
 
 func send_event(kind: String, data: Array, to: int, sure: bool):
 	if not active or (to == 0 and players.size() < 2) or (to != 0 and not players.has(to)): return
