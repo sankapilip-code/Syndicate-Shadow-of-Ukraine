@@ -1,19 +1,45 @@
 extends CharacterBody2D
 
+const Loc = preload("res://Scripts/loc.gd")
 const SPEED = 310.0
 const BLOCK_SPEED = 145.0
 const Hero = preload("res://Scripts/hero_draw.gd")
+const Gun = preload("res://Scripts/gun_draw.gd")
+const Quests = preload("res://Scripts/quests.gd")
+const Goals = preload("res://Scripts/goals.gd")
+const ULT_PER_KILL = 8.0 # 13 вбивств заповнюють шкалу
+const ULT_TIME = 5.0
+var charge = 0.0 # шкала ультимейта
+var mods = {} # прокачка зброї з меню: {зброя: {mag, sil, laser, color}}
+const PAINTS = [Color.WHITE, Color(1.0, 0.45, 0.4), Color(0.5, 1.0, 0.55), Color(0.5, 0.75, 1.0), Color(1.0, 0.82, 0.3), Color(1.0, 0.55, 0.95)]
+
+func ulting() -> bool:
+	var t = get_parent().get("slow_time")
+	return t != null and t > 0.0
+
+func has_mod(id: String) -> bool:
+	return mods.get(current_weapon, {}).get(id, false) == true
+
+func mag_size(w: String) -> int:
+	var n: int = WEAPON_STATS[w].get("mag", 0)
+	return int(ceil(n * 1.5)) if mods.get(w, {}).get("mag", false) and not locked else n
+const STREAK_TIME = 4.0
+var streak = 0 # вбивства поспіль
+var streak_timer = 0.0
 const BULLET_SCENE = preload("res://Scenes/bullet.tscn")
 const LOOT_SCENE = preload("res://Scenes/loot.tscn")
 
 var hp: int = 100
+var next_hit_ms = 0
 var max_hp: int = 100
 var walk_time = 0.0
+var walk_power = 0.0 # 0 - стоїть, 1 - іде: хода плавно починається й зупиняється
 var money = 0
 var has_armor = false
 var is_blocking = false
 var in_safe_zone = false
 var stun_timer = 0.0
+var frozen = false # відкрито меню в спільній грі
 
 var stamina = 100.0
 var max_stamina = 100.0
@@ -35,6 +61,16 @@ var shotgun_mag = 6
 var shotgun_reserve = 24
 var ak_mag = 30
 var ak_reserve = 120
+var sniper_mag = 5
+var sniper_reserve = 20
+var mg_mag = 100
+var mg_reserve = 200
+var launcher_mag = 4
+var launcher_reserve = 8
+var molotov_mag = 1
+var molotov_reserve = 3
+# Скільки патронів дає одна коробка
+const AMMO_BOX = {"pistol": 15, "uzi": 35, "shotgun": 6, "ak": 60, "sniper": 5, "mg": 50, "launcher": 2, "molotov": 1}
 
 var reload_timer = 0.0
 var shoot_cooldown = 0.0
@@ -43,7 +79,20 @@ var swing_timer = 0.0
 var recoil_offset = 0.0
 var hero_visual: Node2D = null
 var shield_timer = 3.0 # захист на старті рівня
-var temp_weapons: Array = [] # підібрана зброя тільки на один рівень
+var temp_weapons: Array = [] # підібрана на рівні зброя: стає своєю після перемоги
+var locked = false # гонка зброї: зброю видає режим, свою не чіпаємо
+var best_streak = 0
+var step_timer = 0.0
+var empty_click = 0.0
+# Ривок на пробіл: коротка мить, коли не влучити. Забирає витривалість
+const DASH_COST = 30.0
+const DASH_COOLDOWN = 5.0 # секунд між ривками
+var dash_cd = 0.0
+var dash_timer = -1.0
+var dash_dir = Vector2.ZERO
+var dash_held = false
+var hurt_time = 0.0 # панель показує, звідки вдарили
+var hurt_from = Vector2.INF
 
 const WEAPON_STATS = {
 	"knuckles": {"type": "melee", "damage": 20, "rate": 0.5, "range": 52.0},
@@ -52,11 +101,16 @@ const WEAPON_STATS = {
 	"pistol":   {"type": "gun",   "damage": 25, "rate": 0.3, "mag": 12, "reload": 1.5},
 	"uzi":      {"type": "gun",   "damage": 25, "rate": 0.1, "mag": 30, "reload": 1.8},
 	"shotgun":  {"type": "gun",   "damage": 100,"rate": 0.8, "mag": 6,  "reload": 2.5},
-	"ak47":     {"type": "gun",   "damage": 35, "rate": 0.15, "mag": 30, "reload": 2.2}
+	"ak47":     {"type": "gun",   "damage": 35, "rate": 0.15, "mag": 30, "reload": 2.2},
+	"sniper":   {"type": "gun",   "damage": 160, "rate": 1.0, "mag": 5, "reload": 2.4},
+	"mg":       {"type": "gun",   "damage": 28, "rate": 0.08, "mag": 100, "reload": 4.0},
+	"launcher": {"type": "gun",   "damage": 170, "rate": 0.9, "mag": 4, "reload": 3.0},
+	"molotov":  {"type": "gun",   "damage": 15, "rate": 0.5, "mag": 1, "reload": 0.9}
 }
 func _ready():
 	add_to_group("player")
 	process_mode = Node.PROCESS_MODE_PAUSABLE
+	apply_zoom()
 	collision_layer = 1
 	collision_mask = 1
 	if has_node("Sprite2D"): $Sprite2D.visible = false
@@ -71,16 +125,19 @@ func _ready():
 			child.position = Vector2(0, 4)
 			
 	apply_saved_loadout()
+	max_hp += 3 * skill_level() + 10 * bonus("health")
+	hp = max_hp
 	var ammo_mult = 1.0 + 0.25 * bonus("max_ammo")
-	pistol_reserve = int(pistol_reserve * ammo_mult)
-	uzi_reserve = int(uzi_reserve * ammo_mult)
-	shotgun_reserve = int(shotgun_reserve * ammo_mult)
-	ak_reserve = int(ak_reserve * ammo_mult)
+	for key in AMMO_BOX: set(key + "_reserve", int(get(key + "_reserve") * ammo_mult))
 	
 	hero_visual = Node2D.new()
 	hero_visual.z_index = 60
 	hero_visual.draw.connect(_on_hero_draw)
 	add_child(hero_visual)
+
+func apply_zoom():
+	var g = get_node_or_null("/root/Global")
+	if g and has_node("Camera2D"): $Camera2D.zoom = Vector2.ONE * g.settings["zoom"] / 100.0
 
 # Рівень прокачки з меню
 func upgrade(key: String) -> int:
@@ -93,18 +150,68 @@ func bonus(key: String) -> int:
 	return max(0, upgrade(key) - 1)
 
 func reload_time() -> float:
-	return WEAPON_STATS[current_weapon].get("reload", 2.0) * (1.0 - 0.1 * bonus("reload"))
+	return WEAPON_STATS[current_weapon].get("reload", 2.0) * (1.0 - 0.1 * bonus("reload")) * pow(0.8, perks.get("reload", 0))
+
+func skill_level() -> int:
+	var g = get_node_or_null("/root/Global")
+	return g.skill()[0] if g else 0
+
+# Досвід за вбитого: у броні вороги сильніші, тож і вчишся швидше
+func learn(role: String):
+	var g = get_node_or_null("/root/Global")
+	if not g: return
+	if role in ["boss", "brute", "hawk"]: Goals.add(g, "boss")
+	var xp = {"boss": 100, "brute": 60, "hawk": 60, "guard": 8, "tank": 8, "shield": 8}.get(role, 5) * (3 if has_armor else 1)
+	if not g.add_xp(xp): return
+	max_hp += 3
+	if hp > 0: hp = mini(max_hp, hp + 25)
+	get_tree().call_group("sfx", "play", "win")
+	get_tree().call_group("fx", "number", global_position + Vector2(0, -30), "%s %d!" % [Loc.t("skill"), g.skill()[0]], Color(0.75, 0.55, 1.0))
+
+# Досвід не губиться, навіть якщо рівень не пройдено
+func _exit_tree():
+	var g = get_node_or_null("/root/Global")
+	if g: g.save_game()
 
 func with_crit(dmg: int) -> int:
+	dmg = int(round(dmg * (1.0 + 0.03 * skill_level()) * perk_damage()))
 	return dmg * 2 if randf() < 0.07 * bonus("crit") else dmg
 
+func perk_damage() -> float:
+	return 1.0 + 0.2 * perks.get("dmg", 0)
+
+func add_perk(id: String):
+	perks[id] = perks.get(id, 0) + 1
+	if id == "hp":
+		max_hp += 25
+		if hp > 0: hp = mini(max_hp, hp + 25)
+	elif id == "nades":
+		get_parent().frag_ammo = mini(9, get_parent().frag_ammo + 3)
+		get_parent().flashbang_ammo = mini(9, get_parent().flashbang_ammo + 3)
+
 func on_enemy_killed():
+	var g = get_node_or_null("/root/Global")
+	var w = get_parent().get("waves")
+	if w: w.gun_kill()
+	streak = streak + 1 if streak_timer > 0.0 else 1
+	streak_timer = STREAK_TIME
+	best_streak = maxi(best_streak, streak)
+	Goals.top(g, "combo", streak)
+	if charge < 100.0 and not ulting(): charge = minf(100.0, charge + ULT_PER_KILL)
+	Quests.add(g, "kill")
+	if streak == 3: Quests.add(g, "streak")
+	if streak >= 2:
+		var pay = 5 * mini(streak, 6)
+		money += pay
+		get_tree().call_group("fx", "number", global_position, "x%d  +$%d" % [streak, pay], Color(1.0, 0.65, 0.2))
 	if upgrade("vampire") > 0 and hp > 0:
 		hp = min(max_hp, hp + 8)
+	if perks.has("vamp") and hp > 0: hp = min(max_hp, hp + 6 * perks["vamp"])
 
 func apply_saved_loadout():
 	var g = get_node_or_null("/root/Global")
 	if not g: return
+	if typeof(g.menu_data.get("mods")) == TYPE_DICTIONARY: mods = g.menu_data["mods"]
 	if g.get("money") != null: money = g.money
 	if g.get("has_armor") != null: has_armor = g.has_armor
 	if g.get("owned_weapons") != null and g.owned_weapons.size() > 0:
@@ -118,10 +225,18 @@ func save_loadout_to_global():
 	var g = get_node_or_null("/root/Global")
 	if not g: return
 	g.money = money
+	if locked: return g.save_game()
 	if g.get("has_armor") != null: g.has_armor = has_armor
 	g.owned_weapons = owned_weapons.filter(func(w): return not temp_weapons.has(w))
 	if not temp_weapons.has(current_weapon): g.equipped_weapon = current_weapon
 	if g.has_method("save_game"): g.save_game()
+
+# Рівень пройдено: підібрана зброя лишається назавжди. Повертає, що додалося
+func keep_found_weapons() -> Array:
+	var found = temp_weapons.duplicate()
+	temp_weapons.clear()
+	save_loadout_to_global()
+	return found
 
 func equip_weapon(w_name: String):
 	if not WEAPON_STATS.has(w_name): return
@@ -136,17 +251,18 @@ func equip_weapon(w_name: String):
 func stun(sec: float):
 	stun_timer = max(stun_timer, sec)
 # Слоти: 1 - основна зброя, 2 - пістолет, 3 - ближній бій
-const SLOTS = [["ak47", "shotgun", "uzi"], ["pistol"], ["knife", "bat", "knuckles"]]
+const SLOTS = [["mg", "launcher", "sniper", "ak47", "shotgun", "uzi"], ["pistol", "molotov"], ["knife", "bat", "knuckles"]]
 
 func slot_weapon(i: int) -> String:
 	if SLOTS[i].has(current_weapon): return current_weapon
+	if locked: return ""
 	for w in SLOTS[i]:
 		if owned_weapons.has(w): return w
 	return ""
 
 # Повторне натискання тієї ж цифри перемикає зброю всередині слота
 func _unhandled_key_input(event):
-	if not event.pressed or event.echo or hp <= 0 or not visible or get_tree().paused: return
+	if not event.pressed or event.echo or hp <= 0 or not visible or get_tree().paused or locked: return
 	var i = [KEY_1, KEY_2, KEY_3].find(event.physical_keycode)
 	if i < 0: return
 	var mine = SLOTS[i].filter(func(w): return owned_weapons.has(w))
@@ -159,19 +275,27 @@ func _unhandled_key_input(event):
 		save_loadout_to_global()
 
 func _physics_process(delta):
-	if hp <= 0: return
+	streak_timer = maxf(0.0, streak_timer - delta)
+	if hp <= 0: # поранений лежить і чекає на друга
+		velocity = Vector2.ZERO
+		if hero_visual: hero_visual.rotation = move_toward(hero_visual.rotation, 1.45, delta * 7.0)
+		return
 	if shield_timer > 0: shield_timer -= delta
 	if shoot_cooldown > 0: shoot_cooldown -= delta
 	if punch_cooldown > 0: punch_cooldown -= delta
 	if swing_timer > 0: swing_timer -= delta
 	if block_broken_timer > 0: block_broken_timer -= delta
 	if block_hit_cooldown > 0: block_hit_cooldown -= delta
+	if empty_click > 0: empty_click -= delta
+	if hurt_time > 0: hurt_time -= delta
+	if dash_timer > -1.0: dash_timer -= delta
+	if dash_cd > 0: dash_cd = max(0.0, dash_cd - delta)
 	recoil_offset = lerp(recoil_offset, 0.0, delta * 18.0)
 	
-	if stun_timer > 0:
+	if stun_timer > 0 or frozen:
 		stun_timer -= delta
 		velocity = Vector2.ZERO
-		if hero_visual: hero_visual.queue_redraw()
+		pose()
 		return
 		
 	if reload_timer > 0:
@@ -179,11 +303,11 @@ func _physics_process(delta):
 		if reload_timer <= 0:
 			finish_reload()
 			
-	if Input.is_key_pressed(KEY_R) and reload_timer <= 0:
+	if Input.is_physical_key_pressed(KEY_R) and reload_timer <= 0:
 		start_reload()
 		
 	# Блок на праву кнопку миші
-	if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and block_broken_timer <= 0 and stamina > 5.0:
+	if (touch.block if touch else Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)) and block_broken_timer <= 0 and stamina > 5.0:
 		is_blocking = true
 		stamina = max(0.0, stamina - delta * 14.0 * (1.0 - 0.12 * bonus("stamina")))
 		if stamina <= 0.0:
@@ -195,66 +319,92 @@ func _physics_process(delta):
 		
 	var input_dir = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 	if input_dir == Vector2.ZERO:
-		var kx = int(Input.is_key_pressed(KEY_D)) - int(Input.is_key_pressed(KEY_A))
-		var ky = int(Input.is_key_pressed(KEY_S)) - int(Input.is_key_pressed(KEY_W))
+		# Фізичні клавіші: працює на будь-якій розкладці
+		var kx = int(Input.is_physical_key_pressed(KEY_D)) - int(Input.is_physical_key_pressed(KEY_A))
+		var ky = int(Input.is_physical_key_pressed(KEY_S)) - int(Input.is_physical_key_pressed(KEY_W))
 		input_dir = Vector2(kx, ky).normalized()
 		
-	var cur_speed = BLOCK_SPEED if is_blocking else SPEED * (1.0 + 0.05 * bonus("speed"))
-	velocity = input_dir * cur_speed
+	var cur_speed = BLOCK_SPEED if is_blocking else SPEED * (1.0 + 0.05 * bonus("speed")) * (1.0 + 0.1 * perks.get("speed", 0))
+	if current_weapon == "mg": cur_speed *= 0.82 # важкий
+	velocity = velocity.move_toward(input_dir * cur_speed, delta * 2800.0)
+	var dash_key = Input.is_physical_key_pressed(KEY_SPACE)
+	if dash_key and not dash_held: dash(input_dir)
+	dash_held = dash_key
+	if dash_timer > 0.0: velocity = dash_dir * (720.0 if current_weapon == "mg" else 880.0)
+	walk_power = move_toward(walk_power, minf(1.0, velocity.length() / 150.0), delta * 7.0)
 	if velocity.length() > 10.0:
-		walk_time += delta * 15.0
-	else:
-		walk_time = 0.0
+		walk_time += delta * velocity.length() * 0.055
+		step_timer -= delta
+		if step_timer <= 0:
+			step_timer = 0.42 if is_blocking else 0.25
+			get_tree().call_group("sfx", "play", "step")
 	move_and_slide()
 	
 	# Атака на ліву кнопку миші
-	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not is_blocking and reload_timer <= 0:
+	if trigger() and not is_blocking and reload_timer <= 0:
 		if WEAPON_STATS[current_weapon]["type"] == "gun":
 			try_shoot()
 		else:
 			try_melee()
 			
-	if hero_visual: hero_visual.queue_redraw()
+	pose()
+
+func dash(dir: Vector2):
+	if dash_cd > 0 or stamina < DASH_COST or block_broken_timer > 0: return
+	stamina -= DASH_COST * (1.0 - 0.12 * bonus("stamina"))
+	dash_dir = dir if dir != Vector2.ZERO else aim_dir()
+	dash_timer = 0.16
+	dash_cd = DASH_COOLDOWN
+	is_blocking = false
+	get_tree().call_group("sfx", "play", "swing_knuckles")
+	get_tree().call_group("fx", "burst", global_position + Vector2(0, 20), Color(0.8, 0.8, 0.85, 0.7), 10)
+
+var perks = {} # бонуси між хвилями (perks.gd), лише на цей забіг
+var touch = null # керування пальцями (touch.gd), на комп'ютері його немає
+
+# Куди цілиться гравець: мишка або правий джойстик
+func aim_point() -> Vector2:
+	return touch.aim_point() if touch else get_global_mouse_position()
+
+func trigger() -> bool:
+	return touch.firing if touch else Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+
+func aim_dir() -> Vector2:
+	return (aim_point() - global_position).normalized()
+
+# Друг підняв або хвилю відбито
+func get_up(part: float):
+	hp = maxi(1, int(max_hp * part))
+	shield_timer = 2.0
+	stun_timer = 0.0
+	if hero_visual: hero_visual.rotation = 0.0
+	get_tree().call_group("sfx", "play", "heal")
+
+func ammo_key() -> String:
+	return "ak" if current_weapon == "ak47" else current_weapon
+
 func get_current_mag() -> int:
-	match current_weapon:
-		"pistol": return pistol_mag
-		"uzi": return uzi_mag
-		"shotgun": return shotgun_mag
-		"ak47": return ak_mag
-	return 0
+	return get(ammo_key() + "_mag") if AMMO_BOX.has(ammo_key()) else 0
 
 func get_current_reserve() -> int:
-	match current_weapon:
-		"pistol": return pistol_reserve
-		"uzi": return uzi_reserve
-		"shotgun": return shotgun_reserve
-		"ak47": return ak_reserve
-	return 0
+	return get(ammo_key() + "_reserve") if AMMO_BOX.has(ammo_key()) else 0
 
 func set_current_mag(val: int):
-	match current_weapon:
-		"pistol": pistol_mag = val
-		"uzi": uzi_mag = val
-		"shotgun": shotgun_mag = val
-		"ak47": ak_mag = val
+	if AMMO_BOX.has(ammo_key()): set(ammo_key() + "_mag", val)
 
 func set_current_reserve(val: int):
-	match current_weapon:
-		"pistol": pistol_reserve = val
-		"uzi": uzi_reserve = val
-		"shotgun": shotgun_reserve = val
-		"ak47": ak_reserve = val
+	if AMMO_BOX.has(ammo_key()): set(ammo_key() + "_reserve", val)
 
 func start_reload():
 	if WEAPON_STATS[current_weapon]["type"] != "gun": return
-	var max_m = WEAPON_STATS[current_weapon]["mag"]
+	var max_m = mag_size(current_weapon)
 	if get_current_mag() >= max_m or get_current_reserve() <= 0: return
 	reload_timer = reload_time()
-	get_tree().call_group("sfx", "play", "reload")
+	get_tree().call_group("sfx", "play", "reload_" + current_weapon)
 
 func finish_reload():
 	if WEAPON_STATS[current_weapon]["type"] != "gun": return
-	var max_m = WEAPON_STATS[current_weapon]["mag"]
+	var max_m = mag_size(current_weapon)
 	var need = max_m - get_current_mag()
 	var take = min(need, get_current_reserve())
 	set_current_mag(get_current_mag() + take)
@@ -265,22 +415,34 @@ func try_shoot():
 	var mag = get_current_mag()
 	if mag <= 0:
 		start_reload()
+		if reload_timer <= 0 and empty_click <= 0:
+			empty_click = 0.3
+			get_tree().call_group("sfx", "play", "empty")
 		return
 	var stats = WEAPON_STATS[current_weapon]
 	shoot_cooldown = stats["rate"] * (1.0 - 0.07 * bonus("fire_rate"))
 	set_current_mag(mag - 1)
-	get_tree().call_group("sfx", "play", "shotgun" if current_weapon == "shotgun" else "shot")
-	get_tree().call_group("fx", "shake", 6.0 if current_weapon == "shotgun" else 2.0)
-	recoil_offset = 6.0 if current_weapon == "shotgun" else 3.5
+	get_tree().call_group("sfx", "play", "shot_" + current_weapon)
+	if has_mod("sil"): # з глушником чують лише ті, хто поруч
+		for e in get_tree().get_nodes_in_group("enemies"):
+			if e.global_position.distance_to(global_position) < 150.0: e.hear(global_position)
+	else: get_tree().call_group("enemies", "hear", global_position)
+	get_tree().call_group("crew", "player_shot")
+	var heavy = current_weapon in ["shotgun", "sniper", "launcher"]
+	get_tree().call_group("fx", "shake", 6.0 if heavy else 2.0)
+	recoil_offset = 6.0 if heavy else 3.5
 	
-	var dir = (get_global_mouse_position() - global_position).normalized()
+	var dir = (aim_point() - global_position).normalized()
 	if dir == Vector2.ZERO: dir = Vector2.RIGHT
 	
 	if current_weapon == "shotgun":
 		for ang in [-0.14, -0.05, 0.05, 0.14]:
 			spawn_player_bullet(dir.rotated(ang), with_crit(int(stats["damage"] / 2)))
+	elif current_weapon == "launcher": get_parent().hazards.fire_shell(global_position, dir, with_crit(stats["damage"]))
+	elif current_weapon == "molotov": get_parent().hazards.throw_bottle(global_position, aim_point())
+	elif current_weapon == "sniper": spawn_player_bullet(dir, with_crit(stats["damage"]), 1300.0, 3)
 	else:
-		var spread = 0.08 if current_weapon == "uzi" else 0.03
+		var spread = {"uzi": 0.08, "mg": 0.07}.get(current_weapon, 0.03) * (0.35 if has_mod("laser") else 1.0)
 		spawn_player_bullet(dir.rotated(randf_range(-spread, spread)), with_crit(stats["damage"]))
 		
 	if get_current_mag() <= 0 and get_current_reserve() > 0:
@@ -291,36 +453,57 @@ func wall_between(to: Vector2) -> bool:
 	var query = PhysicsRayQueryParameters2D.create(global_position, to)
 	query.exclude = [get_rid()]
 	var hit = get_world_2d().direct_space_state.intersect_ray(query)
-	return not hit.is_empty() and hit.collider is StaticBody2D and not hit.collider.is_in_group("enemies")
+	return not hit.is_empty() and hit.collider is StaticBody2D and not hit.collider.is_in_group("enemies") and not hit.collider.has_meta("barricade")
 
-func spawn_player_bullet(dir: Vector2, dmg: int):
+func spawn_player_bullet(dir: Vector2, dmg: int, speed: float = 750.0, pierce: int = 0):
 	if wall_between(global_position + dir * 36.0): return
 	var b = BULLET_SCENE.instantiate()
 	b.global_position = global_position + dir * 36.0
 	b.direction = dir
 	b.is_enemy_bullet = false
+	b.speed = speed
+	b.pierce = pierce
 	b.set("damage", dmg)
 	get_parent().add_child(b)
+	if get_parent().get("crew"): get_parent().crew.send("shot", [b.global_position, dir, speed], 0, false)
 
 func try_melee():
 	if punch_cooldown > 0: return
 	var stats = WEAPON_STATS[current_weapon]
 	punch_cooldown = stats["rate"]
 	swing_timer = 0.25
-	var dir = (get_global_mouse_position() - global_position).normalized()
+	get_tree().call_group("crew", "player_shot")
+	get_tree().call_group("sfx", "play", "swing_" + current_weapon)
+	var dir = (aim_point() - global_position).normalized()
 	for en in get_tree().get_nodes_in_group("enemies"):
 		if not is_instance_valid(en): continue
 		var to_en = en.global_position - global_position
 		if to_en.length() <= stats["range"] and dir.dot(to_en.normalized()) > 0.25 and not wall_between(en.global_position):
 			if en.has_method("take_damage"):
-				en.take_damage(int(stats["damage"] * (1.0 + 0.2 * bonus("melee_dmg"))))
-func take_damage(amount: int, heavy_hit: bool = false):
-	if hp <= 0 or in_safe_zone or shield_timer > 0: return
+				if en.blocks(dir):
+					# Бита трощить щит найкраще
+					en.hit_plate(int(stats["damage"] * (2.0 if current_weapon == "bat" else 1.0) * (1.0 + 0.2 * bonus("melee_dmg"))))
+					en.alert(global_position)
+					continue
+				get_tree().call_group("sfx", "play", "hit_" + current_weapon)
+				var dmg = stats["damage"] * (1.0 + 0.2 * bonus("melee_dmg")) * (1.0 + 0.03 * skill_level()) * perk_damage()
+				# Удар зі спини: ніж убиває одразу й тихо, решта б'є втричі сильніше
+				if en.is_unaware(global_position):
+					if current_weapon == "knife" and not en.is_boss(): dmg = en.hp
+					else: dmg *= 3.0
+					if dmg >= en.hp: get_parent().on_silent_kill(self)
+				en.take_damage(int(ceil(dmg)))
+func take_damage(amount: int, heavy_hit: bool = false, from: Vector2 = Vector2.INF):
+	if hp <= 0 or in_safe_zone or shield_timer > 0 or dash_timer > -0.05: return
+	# Після влучання є мить перепочинку, щоб кілька ворогів не вбивали миттєво
+	if Engine.get_physics_frames() * 1000 / Engine.physics_ticks_per_second < next_hit_ms: return
+	next_hit_ms = Engine.get_physics_frames() * 1000 / Engine.physics_ticks_per_second + [350, 170, 110, 70][get_node("/root/Global").settings["difficulty"]]
 	if upgrade("reflex") > 0 and randf() < 0.2: return # ухилення
 	
 	# Блок на ПКМ поглинає удар
 	if is_blocking and stamina > 10.0:
 		stamina = max(0.0, stamina - (35.0 if heavy_hit else 20.0))
+		get_tree().call_group("sfx", "play", "block")
 		if stamina <= 0.0:
 			is_blocking = false
 			block_broken_timer = 2.0
@@ -328,10 +511,21 @@ func take_damage(amount: int, heavy_hit: bool = false):
 		
 	# Бронежилет зменшує вхідний урон на 35%
 	var final_dmg = int(amount * 0.65) if has_armor else amount
+	final_dmg = int(final_dmg * pow(0.85, perks.get("armor", 0)))
 	hp = max(0, hp - max(5, final_dmg))
 	get_tree().call_group("sfx", "play", "hurt")
 	get_tree().call_group("fx", "burst", global_position, Color(0.85, 0.1, 0.15), 8)
 	get_tree().call_group("fx", "shake", 7.0)
+	hurt_time = 0.9
+	if get_parent().has_method("tip"): get_parent().tip("dash")
+	hurt_from = from if from.is_finite() else nearest_foe()
+
+# Хто б'є впритул. INF: невідомо звідки
+func nearest_foe() -> Vector2:
+	var best = Vector2.INF
+	for en in get_tree().get_nodes_in_group("enemies"):
+		if en.global_position.distance_to(global_position) < minf(130.0, best.distance_to(global_position) if best.is_finite() else 130.0): best = en.global_position
+	return best
 
 func die(_heavy: bool = false):
 	# Захист: якщо старий скрипт викличе die(), знімаємо 25 HP замість миттєвої смерті
@@ -341,42 +535,100 @@ func pickup_loot(l_type: String, amt: int):
 	if l_type == "medkit":
 		hp = min(max_hp, hp + 25)
 	elif l_type in ["ammo", "ammo_pistol", "ammo_ak"]:
-		pistol_reserve += 15
-		uzi_reserve += 35
-		shotgun_reserve += 6
-		ak_reserve += 60
-	elif WEAPON_STATS.has(l_type):
+		for key in AMMO_BOX: set(key + "_reserve", get(key + "_reserve") + AMMO_BOX[key])
+	elif l_type == "frag":
+		get_parent().frag_ammo = mini(9, get_parent().frag_ammo + 1)
+		get_parent().tip("frag")
+	elif l_type == "flash": get_parent().flashbang_ammo = mini(9, get_parent().flashbang_ammo + 1)
+	elif WEAPON_STATS.has(l_type) and not locked:
 		if not owned_weapons.has(l_type):
 			owned_weapons.append(l_type)
 			temp_weapons.append(l_type)
 		equip_weapon(l_type)
 		save_loadout_to_global()
 # Округла частина тіла з чорним контуром
-func _on_hero_draw():
-	var black = Color(0.05, 0.05, 0.07)
-	var skin = Color(0.95, 0.76, 0.62)
-	var hoodie = Color(0.11, 0.11, 0.14)
-	var hoodie_dark = Color(0.07, 0.07, 0.09)
-	var metal = Color(0.45, 0.5, 0.58)
-	var dark_metal = Color(0.18, 0.2, 0.24)
-	var wood = Color(0.72, 0.36, 0.12)
-	var light_wood = Color(0.9, 0.58, 0.24)
-	var steel = Color(0.88, 0.94, 1.0)
-	
-	# Скін з меню
+var parts = {} # запечені частини тіла (sprite_bank.gd)
+var hero_state = []
+
+# Вигляд героя: у блоці й під оглушенням одяг синіє, броня видна лише поза блоком
+func hero_look() -> Dictionary:
 	var g = get_node_or_null("/root/Global")
 	var look = Hero.make_look(g.menu_data if g else {})
-	look["armor"] = has_armor and not is_blocking
-	skin = look["skin"]
-	hoodie = look["body"]
-	hoodie_dark = hoodie.darkened(0.35)
-	
-	var mouse_dir = (get_global_mouse_position() - global_position).normalized()
+	look["armor"] = false
+	return look
+
+func bake_torso(bank, look: Dictionary, col: Color, flip: float) -> Dictionary:
+	return bank.bake("hero %s %s %s" % [look, col, flip], Vector2(76, 84), Vector2(38, 58), func(v): Hero.torso(v, look, col, 0.0, flip))
+
+func bake_gun(bank, look: Dictionary, id: String) -> Dictionary:
+	var sleeve: Color = look["body"] if look["bare"] else look["body"].lightened(0.07)
+	return bank.bake("hero gun %s %s %s" % [id, sleeve, look["skin"]], Vector2(110, 60), Vector2(12, 30), func(v):
+		Gun.weapon(v, id)
+		Gun.hands(v, id, sleeve, look["skin"]))
+
+func build_parts(bank):
+	var look = hero_look()
+	parts["look"] = look
+	parts["shadow"] = bank.sprite("hero shadow", Vector2(30, 8), Vector2(15, 4), func(v): v.draw_rect(Rect2(-13, -2.5, 26, 5), Color(0, 0, 0, 0.35)))
+	parts["shadow"].position = Vector2(0, 26.5)
+	for i in range(2):
+		parts["shin%d" % i] = bank.sprite("hero shin %s" % look["pants"], Vector2(22, 26), Vector2(10, 7), func(v): Hero.shin(v, look["pants"]))
+		parts["thigh%d" % i] = bank.sprite("hero thigh %s" % look["pants"], Vector2(16, 20), Vector2(8, 7), func(v): Hero.thigh(v, look["pants"]))
+	# Усі варіанти запікаємо на старті, щоб у бою не було ривків
+	for flip in [1.0, -1.0]:
+		for col in [look["body"], BLOCK_COLOR, STUN_COLOR]:
+			for vest in [false, true]:
+				look["armor"] = vest
+				bake_torso(bank, look.duplicate(), col, flip)
+	look["armor"] = false
+	for id in WEAPON_STATS: bake_gun(bank, look, id)
+	parts["body"] = bank.sprite("hero shadow", Vector2.ZERO, Vector2.ZERO, Callable())
+	parts["gun"] = bank.sprite("hero shadow", Vector2.ZERO, Vector2.ZERO, Callable())
+	for id in ["shadow", "shin0", "thigh0", "shin1", "thigh1", "body", "gun"]: hero_visual.add_child(parts[id])
+
+const BLOCK_COLOR = Color(0.3, 0.7, 1.0)
+const STUN_COLOR = Color(0.45, 0.75, 1.0)
+
+# Розставляє запечені частини героя для цієї миті
+func pose():
+	if not hero_visual: return
+	var bank = get_parent().get("bank")
+	if bank == null: return
+	if parts.is_empty(): build_parts(bank)
+	var mouse_dir = (aim_point() - global_position).normalized()
 	var flip = -1.0 if mouse_dir.x < 0 else 1.0
-	var is_moving = velocity.length() > 10.0
-	var step = sin(walk_time) * 5.0 if is_moving else 0.0
-	var bounce = -abs(sin(walk_time)) * 3.0 if is_moving else 0.0
-	
+	var heading = velocity.normalized() * walk_power
+	var walk = Vector3(walk_time, heading.x, heading.y)
+	var bounce = Hero.bob(walk)
+	for i in range(2): Hero.pose_leg(parts["thigh%d" % i], parts["shin%d" % i], walk, -1.0 if i == 0 else 1.0, bounce, 1.0, flip)
+	var look: Dictionary = parts["look"]
+	var col: Color = BLOCK_COLOR if is_blocking else (STUN_COLOR if stun_timer > 0 else look["body"])
+	look["armor"] = has_armor and not is_blocking
+	var state = [col, look["armor"], flip, current_weapon]
+	if state != parts.get("state"):
+		parts["state"] = state
+		parts["body"].show_cell(bake_torso(bank, look.duplicate(), col, flip))
+		parts["gun"].show_cell(bake_gun(bank, look, current_weapon))
+	hero_visual.modulate.a = 0.55 if dash_timer > 0.0 else 1.0
+	var paint = int(mods.get(current_weapon, {}).get("color", 0))
+	parts["gun"].modulate = PAINTS[clampi(paint, 0, PAINTS.size() - 1)]
+	parts["body"].transform = Transform2D(Hero.lean(walk), Vector2(0, bounce))
+	var swing = sin(swing_timer * 25.0) * 1.2 if swing_timer > 0 else 0.0
+	var turn = mouse_dir.angle() + swing
+	parts["gun"].transform = Transform2D(turn, Vector2(1.0, flip), 0.0, Vector2(sin(walk_time) * 0.9 * walk_power, bounce * 1.3) + Vector2.from_angle(turn) * gun_push())
+	# Смужки, щит і спалах перемальовуємо, лише коли вони є або щойно зникли
+	var busy = [reload_timer > 0, stamina if stamina < max_stamina or block_broken_timer > 0 else -1.0, shield_timer > 0, recoil_offset > 1.6, dash_cd]
+	if busy != hero_state or busy[0] or busy[3]:
+		hero_state = busy
+		hero_visual.queue_redraw()
+
+func gun_push() -> float:
+	if WEAPON_STATS[current_weapon]["type"] == "melee":
+		return sin(swing_timer * 15.0) * (18.0 if current_weapon == "knuckles" else 11.0) if swing_timer > 0 else 0.0
+	return -recoil_offset
+
+func _on_hero_draw():
+	var bounce = 0.0
 	if reload_timer > 0:
 		hero_visual.draw_rect(Rect2(-20, -48 + bounce, 40, 5), Color(0.1, 0.1, 0.14, 0.9))
 		var max_r = reload_time()
@@ -387,56 +639,13 @@ func _on_hero_draw():
 		var bar_col = Color(1.0, 0.2, 0.25) if block_broken_timer > 0 else Color(0.2, 0.85, 1.0)
 		hero_visual.draw_rect(Rect2(-17, -43 + bounce, 34.0 * (stamina / max_stamina), 3), bar_col)
 		
-	var body_col = Color(0.3, 0.7, 1.0) if is_blocking else (Color(0.45, 0.75, 1.0) if stun_timer > 0 else hoodie)
-	Hero.body(hero_visual, look, body_col, step, bounce, flip)
+
+	if dash_cd > 0: # біла смужка заповнюється, поки ривок перезаряджається
+		hero_visual.draw_rect(Rect2(-17, -38, 34.0 * (1.0 - dash_cd / DASH_COOLDOWN), 2), Color(1, 1, 1, 0.85))
+	
 	if shield_timer > 0:
 		hero_visual.draw_arc(Vector2(0, -3), 34.0, 0, TAU, 32, Color(0.3, 0.85, 1.0, 0.8), 2.5)
 	
-	var swing_offset = sin(swing_timer * 25.0) * 1.2 if swing_timer > 0 else 0.0
-	hero_visual.draw_set_transform(Vector2(0, bounce), mouse_dir.angle() + swing_offset, Vector2(1.0, flip))
-	var r = -recoil_offset
-	
-	if current_weapon == "ak47":
-		hero_visual.draw_rect(Rect2(8 + r, -2, 16, 6), hoodie_dark)
-		var stock = PackedVector2Array([Vector2(14 + r, -4), Vector2(28 + r, -5), Vector2(28 + r, 2), Vector2(14 + r, 5)])
-		hero_visual.draw_colored_polygon(stock, wood)
-		hero_visual.draw_rect(Rect2(28 + r, -6, 18, 8), dark_metal)
-		var mag_pts = PackedVector2Array([Vector2(38 + r, 2), Vector2(44 + r, 2), Vector2(48 + r, 15), Vector2(42 + r, 16)])
-		hero_visual.draw_colored_polygon(mag_pts, Color(0.86, 0.42, 0.12))
-		hero_visual.draw_rect(Rect2(46 + r, -5, 13, 6), light_wood)
-		hero_visual.draw_rect(Rect2(59 + r, -4, 16, 3), metal)
-	elif current_weapon == "shotgun":
-		hero_visual.draw_rect(Rect2(8 + r, -2, 16, 6), hoodie_dark)
-		hero_visual.draw_rect(Rect2(14 + r, -4, 16, 7), wood)
-		hero_visual.draw_rect(Rect2(30 + r, -6, 36, 6), dark_metal)
-		hero_visual.draw_rect(Rect2(42 + r, -1, 14, 5), light_wood)
-	elif current_weapon == "uzi":
-		hero_visual.draw_rect(Rect2(8 + r, -2, 16, 6), hoodie_dark)
-		hero_visual.draw_rect(Rect2(22 + r, -7, 20, 8), dark_metal)
-		hero_visual.draw_rect(Rect2(29 + r, 1, 6, 14), metal)
-		hero_visual.draw_rect(Rect2(42 + r, -5, 6, 3), steel)
-	elif current_weapon == "pistol":
-		hero_visual.draw_rect(Rect2(8 + r, -2, 16, 6), hoodie_dark)
-		var grip = PackedVector2Array([Vector2(22 + r, 0), Vector2(30 + r, 0), Vector2(28 + r, 11), Vector2(20 + r, 11)])
-		hero_visual.draw_colored_polygon(grip, dark_metal)
-		hero_visual.draw_rect(Rect2(21 + r, -6, 23, 6), metal)
-		hero_visual.draw_rect(Rect2(21 + r, -6, 23, 6), black, false, 1.5)
-	elif current_weapon == "bat":
-		var ext = sin(swing_timer * 15.0) * 10.0 if swing_timer > 0 else 0.0
-		hero_visual.draw_rect(Rect2(8 + ext, -2, 14, 6), hoodie_dark)
-		var bat_pts = PackedVector2Array([Vector2(20 + ext, -2), Vector2(62 + ext, -6), Vector2(64 + ext, 6), Vector2(20 + ext, 2)])
-		hero_visual.draw_colored_polygon(bat_pts, light_wood)
-		hero_visual.draw_polyline(bat_pts + PackedVector2Array([Vector2(20 + ext, -2)]), black, 1.8)
-	elif current_weapon == "knife":
-		var ext = sin(swing_timer * 15.0) * 12.0 if swing_timer > 0 else 0.0
-		hero_visual.draw_rect(Rect2(8 + ext, -2, 14, 6), hoodie_dark)
-		hero_visual.draw_rect(Rect2(21 + ext, -3, 9, 6), Color(0.75, 0.15, 0.15))
-		var blade = PackedVector2Array([Vector2(32 + ext, -3), Vector2(50 + ext, 0), Vector2(32 + ext, 3)])
-		hero_visual.draw_colored_polygon(blade, steel)
-	else:
-		var ext = sin(swing_timer * 15.0) * 22.0 if swing_timer > 0 else 0.0
-		hero_visual.draw_rect(Rect2(10, -7, 10 + ext, 6), hoodie_dark)
-		hero_visual.draw_rect(Rect2(18 + ext, -7, 8, 8), skin)
-		hero_visual.draw_rect(Rect2(25 + ext, -8, 4, 10), Color(0.85, 0.72, 0.15))
-		
+	if parts.has("gun"): hero_visual.draw_set_transform_matrix(parts["gun"].transform)
+	if recoil_offset > 1.6: Gun.flash(hero_visual, current_weapon)
 	hero_visual.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

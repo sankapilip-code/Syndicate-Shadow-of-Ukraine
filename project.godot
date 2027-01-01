@@ -10,8 +10,9 @@ config_version=5
 
 [application]
 
+config/quit_on_go_back=false
 config/name="Syndicate Shadow of Ukraine"
-config/version="0.1.0"
+config/version="0.14.0"
 run/main_scene="uid://c571rjwl11ajw"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 config/icon="res://icon.svg"
@@ -19,18 +20,21 @@ config/icon="res://icon.svg"
 [autoload]
 
 Global="*uid://c8kl3xyu2wksf"
+Net="*res://Scripts/net.gd"
 
 [display]
 
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
+window/handheld/orientation=4
 
 [physics]
 
-3d/physics_engine="Jolt Physics"
+3d/physics_engine="Dummy"
 
 [rendering]
 
+textures/vram_compression/import_etc2_astc=true
 rendering_device/driver.windows="d3d12"
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
