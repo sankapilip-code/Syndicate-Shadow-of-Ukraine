@@ -128,6 +128,13 @@ var rain_node: Node2D = null
 var face_tex: Texture2D = null
 var live_node: Node2D = null # усе, що рухається; решту сцени малюємо лише після змін
 var scene_key = ""
+# Сцена з сейфом і золотом складається з сотень фігур. Малюємо її один раз у картинку,
+# а щокадру показуємо лише картинку: на телефоні меню інакше гальмувало й гріло його
+const ART = Rect2(-300, -345, 750, 470)
+var art_vp: SubViewport = null
+var art: Node2D = null
+var art_sprite: Sprite2D = null
+var art_k = 0.0
 var coin_tex: Texture2D = null
 var ui_node: Control = null
 var name_lbl: Label = null
@@ -195,6 +202,20 @@ func _ready():
 	sky_node = layer(_on_sky_draw)
 	for i in range(3): skyline.append(layer(draw_skyline.bind(i)))
 	bg_node = layer(_on_bg_draw)
+	art_vp = SubViewport.new()
+	art_vp.transparent_bg = true
+	art_vp.disable_3d = true
+	add_child(art_vp)
+	art = Node2D.new()
+	art.draw.connect(_on_art_draw)
+	art_vp.add_child(art)
+	art_sprite = Sprite2D.new()
+	art_sprite.centered = false
+	art_sprite.position = ART.position
+	art_sprite.texture = art_vp.get_texture()
+	art_sprite.material = CanvasItemMaterial.new()
+	art_sprite.material.blend_mode = CanvasItemMaterial.BLEND_MODE_PREMULT_ALPHA
+	bg_node.add_child(art_sprite) # першим: рухомі речі й Давід лишаються поверх
 	live_node = Node2D.new()
 	live_node.draw.connect(_on_live_draw)
 	bg_node.add_child(live_node)
@@ -486,6 +507,32 @@ func _process(delta):
 	if key != scene_key:
 		scene_key = key
 		bg_node.queue_redraw()
+		art_k = 0.0
+	sharpen()
+
+# Картинка має бути такою ж чіткою, як екран: перемальовуємо, коли камера наблизилась чи вікно змінилось
+func sharpen():
+	var k = clampf(ceilf(get_viewport().get_final_transform().get_scale().x * zoom * 4.0) / 4.0, 1.0, 3.0)
+	if k == art_k: return
+	art_k = k
+	art_vp.size = Vector2i(ART.size * k)
+	art_sprite.scale = Vector2.ONE / k
+	art.scale = Vector2.ONE * k
+	art.position = -ART.position * k
+	art.queue_redraw()
+	art_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+func _on_art_draw():
+	var real = bg_node # усі функції малюють у bg_node, тож на час малювання підставляємо картинку
+	bg_node = art
+	var gold = Color(1.0, 0.82, 0.24)
+	draw_building(gold)
+	draw_lamp()
+	draw_gold(gold)
+	draw_decor(gold)
+	var shown = Cars.LIST[view_car]["id"]
+	if Cars.ON: Cars.side(bg_node, Vector2(395, -2), shown, cars.get(shown, {}))
+	bg_node = real
 
 # --- Сцена ---
 func _on_sky_draw():
@@ -543,13 +590,7 @@ func _on_bg_draw():
 	bg_node.draw_rect(Rect2(-1500, 34, 4000, 9), Color(0.27, 0.27, 0.32))
 	bg_node.draw_rect(Rect2(-1500, 43, 4000, 700), Color(0.075, 0.077, 0.1))
 	for x in range(-1500, 2500, 170): bg_node.draw_rect(Rect2(x, 126, 92, 8), Color(0.72, 0.66, 0.42, 0.5))
-	draw_building(gold)
-	draw_lamp()
 	draw_puddles(gold)
-	draw_gold(gold)
-	draw_decor(gold)
-	var shown = Cars.LIST[view_car]["id"]
-	if Cars.ON: Cars.side(bg_node, Vector2(395, -2), shown, cars.get(shown, {}))
 
 func _on_live_draw():
 	var gold = Color(1.0, 0.82, 0.24)
