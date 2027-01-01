@@ -37,6 +37,8 @@ var friend_ips = {}     # id -> адреса, з якої зайшов друг
 var knock_ports = [1024, 65535]
 var horde = []          # гість із непередбачуваним портом: багато сокетів, кожен зі своїм портом назовні
 var horde_size = 256
+var horde_next = 0      # чия черга слати
+var horde_look = 0      # чию пошту дивимось
 var tries = 0
 var typed = ""          # код друга, який уже вводили: до закриття гри, без запису на диск
 var heard = 0           # коли востаннє щось прийшло від господаря на рівні
@@ -455,18 +457,27 @@ func raise_horde():
 	horde = []
 	tries = 0
 	retry_timer = 0.0
-	for i in horde_size:
-		var udp = PacketPeerUDP.new()
-		if udp.bind(0) != OK: break
-		udp.set_dest_address(goal["ip"], goal["port"])
-		horde.append(udp)
+	horde_next = 0
+	add_to_horde()
+
+func add_to_horde():
+	var udp = PacketPeerUDP.new()
+	if udp.bind(0) != OK: return
+	udp.set_dest_address(goal["ip"], goal["port"])
+	udp.put_packet(PackedByteArray([255, 255, 0, 0]))
+	horde.append(udp)
 
 func watch_horde(delta: float):
-	retry_timer -= delta
-	if retry_timer <= 0.0:
-		retry_timer = 2.5
-		for udp in horde: udp.put_packet(PackedByteArray([255, 255, 0, 0]))
-	for udp in horde:
+	# Усі 256 за один кадр забирали половину fps, тому працюємо частинами
+	for i in 4: if horde.size() < horde_size: add_to_horde()
+	retry_timer += horde.size() * delta / 2.5 # кожен сокет нагадує про себе раз на 2,5 секунди
+	while retry_timer >= 1.0:
+		retry_timer -= 1.0
+		horde_next = (horde_next + 1) % horde.size()
+		horde[horde_next].put_packet(PackedByteArray([255, 255, 0, 0]))
+	for i in mini(24, horde.size()):
+		horde_look = (horde_look + 1) % horde.size()
+		var udp = horde[horde_look]
 		while udp.get_available_packet_count() > 0:
 			udp.get_packet()
 			if udp.get_packet_ip() != goal["ip"] or udp.get_packet_port() != goal["port"]: continue
