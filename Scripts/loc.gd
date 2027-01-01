@@ -159,6 +159,8 @@ const T = {
 	"mod_laser": ["Лазер", "Laser", "Laser", "Laser", "Laser", "Láser", "Laser", "Laser", "Lazer", "激光", "レーザー", "레이저"],
 	"mod_paint": ["Фарба", "Paint", "Farba", "Lack", "Peinture", "Pintura", "Pintura", "Vernice", "Boya", "涂装", "塗装", "도색"],
 	"mod_next": ["Інший колір", "Next color", "Inny kolor", "Farbe wechseln", "Autre couleur", "Otro color", "Outra cor", "Altro colore", "Renk değiştir", "换颜色", "色を変更", "색 변경"],
+	"room_mode": ["РЕЖИМ ГРИ", "GAME MODE", "TRYB GRY", "SPIELMODUS", "MODE DE JEU", "MODO DE JUEGO", "MODO DE JOGO", "MODALITÀ", "OYUN MODU", "游戏模式", "ゲームモード", "게임 모드"],
+	"room_pick": ["Натисни, щоб змінити. Почати: «В бій»", "Tap to change. Start with the Fight button", "Kliknij, by zmienić. Start przyciskiem walki", "Antippen zum Ändern. Start mit dem Kampfknopf", "Touche pour changer. Lance avec Combat", "Toca para cambiar. Empieza con el botón", "Toca para mudar. Começa com o botão", "Tocca per cambiare. Avvia con il tasto", "Değiştirmek için dokun. Savaş ile başlat", "点击更换，按开战开始", "タップで変更。戦闘ボタンで開始", "눌러서 변경. 전투 버튼으로 시작"],
 	"perk_title": ["ОБЕРИ БОНУС", "PICK A BONUS", "WYBIERZ BONUS", "WÄHLE EINEN BONUS", "CHOISIS UN BONUS", "ELIGE UN BONUS", "ESCOLHA UM BÔNUS", "SCEGLI UN BONUS", "BONUS SEÇ", "选择奖励", "ボーナスを選べ", "보너스를 골라"],
 	"perk_dmg": ["СИЛА", "POWER", "SIŁA", "KRAFT", "PUISSANCE", "POTENCIA", "FORÇA", "POTENZA", "GÜÇ", "火力", "パワー", "화력"],
 	"perkd_dmg": ["Урон +20%", "Damage +20%", "Obrażenia +20%", "Schaden +20%", "Dégâts +20%", "Daño +20%", "Dano +20%", "Danni +20%", "Hasar +20%", "伤害 +20%", "ダメージ +20%", "피해 +20%"],

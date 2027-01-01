@@ -7,7 +7,7 @@ signal changed # склад кімнати або стан з'єднання з�
 
 const PORT = 24565
 const MAX_PLAYERS = 4
-const VERSION = 6 # різні версії гри не з'єднуються
+const VERSION = 7 # різні версії гри не з'єднуються
 const NICK_LENGTH = 14
 const LOOK_LIMITS = {"skin_idx": 3, "hair_idx": 6, "pants_idx": 6, "hoodie_idx": 11, "hat_idx": 8, "glasses_idx": 6, "chain_idx": 5, "mustache_idx": 3, "pet": 5}
 const WEAPONS = ["knuckles", "bat", "knife", "pistol", "uzi", "shotgun", "ak47", "sniper", "mg", "launcher", "molotov"]
@@ -20,6 +20,8 @@ var states = {}         # id -> останній стан героя на рів
 var level = 1
 var endless = false
 var mode = "" # "", "bosses" або "guns" у нескінченному
+var room_mode = "story" # що господар вибрав у кімнаті: це бачать усі
+const ROOM_MODES = ["story", "waves", "bosses", "guns", "night", "defend"]
 var playing = false     # господар уже на рівні: хто зайде пізніше, одразу потрапить туди ж
 
 
@@ -135,6 +137,7 @@ func join(ip: String) -> bool:
 	return true
 
 func stop(why: String = ""):
+	room_mode = "story"
 	attempt += 1
 	if relay: relay.stop()
 	relay = null
@@ -204,6 +207,7 @@ func hello(version: int, profile: Dictionary):
 	error = ""
 	players[id] = clean_profile(profile)
 	send_roster()
+	room_mode_is.rpc_id(id, room_mode)
 	# Поки в господаря екран результату, заходити нікуди: друг чекає наступного рівня в кімнаті
 	if playing and not (crew() and crew().is_over()): begin.rpc_id(id, level, endless, mode)
 	changed.emit()
@@ -223,6 +227,18 @@ func roster(list: Dictionary):
 	changed.emit()
 
 # --- Гра ---
+func choose_mode(id: String):
+	if not is_host() or not id in ROOM_MODES: return
+	room_mode = id
+	if players.size() > 1: room_mode_is.rpc(id)
+	changed.emit()
+
+@rpc("authority", "reliable")
+func room_mode_is(id: String):
+	if not id in ROOM_MODES: return
+	room_mode = id
+	changed.emit()
+
 func start_level(lvl: int, waves: bool, arena: String = ""):
 	if not is_host(): return
 	playing = true

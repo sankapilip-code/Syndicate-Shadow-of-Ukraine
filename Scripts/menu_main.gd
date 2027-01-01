@@ -364,6 +364,11 @@ func pick_mode(id: String):
 	if modes.blocked.has(id): return deny()
 	click_sound(1.0)
 	close_modes()
+	if id != "online" and in_room(): # у кімнаті режим спершу вибирають, а починає кнопка «В бій»
+		if is_guest(): return refuse_guest()
+		net.choose_mode(id)
+		if current_tab != "online": switch_tab("online")
+		return
 	match id:
 		"story": _on_play()
 		"waves": start_endless()
@@ -483,7 +488,10 @@ func _on_play():
 	save_menu()
 	var g = get_node("/root/Global")
 	if is_guest(): return refuse_guest()
-	if in_room(): return net.start_level(g.current_level, false) # одразу для всіх
+	if in_room(): # одразу для всіх, у вибраному режимі
+		if net.room_mode == "story": return net.start_level(g.current_level, false)
+		if net.room_mode == "waves": return start_endless()
+		return start_arena(net.room_mode)
 	g.endless = false
 	g.mode = ""
 	g.race_mode = false
@@ -1224,6 +1232,45 @@ func switch_tab(tab_name: String):
 			add_reset_btn()
 
 # Кімната: ім'я, адреса друга, список гравців
+static func mode_title(id: String) -> String:
+	return Loc.t("endless" if id == "waves" else "m_" + id)
+
+# Гравці кімнати картками з їхніми героями
+func add_player_card(r: Rect2, profile: Dictionary, boss: bool):
+	add_info(r, func(c):
+		var w = r.size.x
+		if profile.is_empty():
+			c.draw_arc(Vector2(w * 0.5, 36), 18.0, 0, TAU, 24, Color(0.3, 0.32, 0.42), 2.0)
+			say(c, Vector2(0, 43), "+", 22, Color(0.45, 0.47, 0.55), w, HORIZONTAL_ALIGNMENT_CENTER)
+			return
+		c.draw_circle(Vector2(w * 0.5, 34), 27.0, Color(0.42, 0.82, 0.95, 0.14))
+		var look = Hero.make_look(profile["look"])
+		c.draw_set_transform(Vector2(w * 0.5, 31), 0.0, Vector2(1.15, 1.15))
+		Hero.body(c, look, look["body"], Vector3.ZERO, 0.0, 1.0)
+		c.draw_set_transform(Vector2.ZERO)
+		if boss: # корона господаря
+			c.draw_colored_polygon(PackedVector2Array([Vector2(6, 22), Vector2(6, 8), Vector2(11, 14), Vector2(16, 6), Vector2(21, 14), Vector2(26, 8), Vector2(26, 22)]), AMBER)
+		say(c, Vector2(2, r.size.y - 7), profile["nick"], 12, Color.WHITE, w - 4, HORIZONTAL_ALIGNMENT_CENTER))
+
+func add_mode_card(r: Rect2):
+	var id: String = net.room_mode
+	var tint: Color = Color.WHITE
+	for m in Modes.LIST:
+		if m[0] == id: tint = m[1]
+	var b = add_btn("", r.position.x, r.position.y, r.size.x, func():
+		if is_guest(): deny()
+		else: open_modes(), false)
+	b.size = r.size
+	b.add_theme_stylebox_override("normal", slab(tint.darkened(0.72), tint))
+	b.add_theme_stylebox_override("hover", slab(tint.darkened(0.6), Color.WHITE))
+	b.draw.connect(func():
+		say(b, Vector2(18, 20), Loc.t("room_mode"), 11, tint.lightened(0.3), 340)
+		var name_ = mode_title(id)
+		if id == "story": name_ += "  •  %s %d" % [Loc.t("level"), get_node("/root/Global").current_level]
+		say(b, Vector2(18, 41), name_.to_upper(), 18, Color.WHITE, 344)
+		say(b, Vector2(18, 57), Loc.t("m_host" if is_guest() else "room_pick"), 11, Color(0.75, 0.78, 0.86), 344)
+		if not is_guest(): b.draw_colored_polygon(PackedVector2Array([Vector2(r.size.x - 26, 22), Vector2(r.size.x - 14, 32), Vector2(r.size.x - 26, 42)]), tint))
+
 func fill_online(x: float, y: float):
 	var g = get_node("/root/Global")
 	var nick = add_field(Loc.t("on_nick"), g.settings["nick"], x, y, 384, net.NICK_LENGTH)
@@ -1245,22 +1292,20 @@ func fill_online(x: float, y: float):
 			else: add_info(Rect2(x, y + 62, 384, 44), func(c): say(c, Vector2(16, 28), Loc.t("on_connect") if net.connecting else Loc.t("on_wait"), 15, AMBER, 352))
 		var ids = net.players.keys()
 		for i in range(net.MAX_PLAYERS):
-			var nick_ = net.players[ids[i]]["nick"] if i < ids.size() else ""
-			add_info(Rect2(x + (i % 2) * 195, y + 112 + int(i / 2.0) * 50, 189, 44), func(c):
-				var here = nick_ != ""
-				c.draw_circle(Vector2(20, 22), 5, CASH if here else Color(0.25, 0.26, 0.33))
-				say(c, Vector2(34, 28), nick_ if here else "...", 15, Color.WHITE if here else Color(0.45, 0.47, 0.55), 146))
-		add_btn(Loc.t("on_leave"), x, y + 214, 384, func(): net.stop(), false).size.y = 34
+			add_player_card(Rect2(x + i * 97, y + 112, 93, 92), net.players[ids[i]] if i < ids.size() else {}, i < ids.size() and ids[i] == 1)
+		add_mode_card(Rect2(x, y + 210, 384, 64))
+		var leave = add_btn(Loc.t("on_leave"), x, y + 318, 384, func(): net.stop(), false)
+		leave.add_theme_color_override("font_color", Color(1.0, 0.55, 0.5))
 		if net.is_host() and net.room_code != "": pass # сервер уже дав короткий код, більше нічого не треба
 		elif net.is_host() and net.code_state == "ok":
 			var fc = LineEdit.new()
-			fc.position = Vector2(x, y + 254)
+			fc.position = Vector2(x, y + 280)
 			fc.size = Vector2(234, 34)
 			fc.max_length = 120
 			fc.placeholder_text = Loc.t("on_friend_code")
 			fc.add_theme_stylebox_override("normal", slab(Color(0.07, 0.075, 0.11, 0.97), ICE))
 			tab_container.add_child(fc)
-			var lb = add_btn(Loc.t("on_link"), x + 240, y + 254, 144, func(): pass, false)
+			var lb = add_btn(Loc.t("on_link"), x + 240, y + 280, 144, func(): pass, false)
 			lb.size.y = 34
 			Loc.fit(lb, 134, 15)
 			lb.pressed.connect(func():
@@ -1270,7 +1315,7 @@ func fill_online(x: float, y: float):
 				Loc.fit(lb, 134, 15)
 				lb.add_theme_color_override("font_color", CASH if ok else Color(1.0, 0.45, 0.42)))
 		elif net.is_host() and net.players.size() == 1 and net.code_state != "fail":
-			var ib = add_btn(Loc.t("on_code_wait" if net.code_state == "wait" else "on_get_code"), x, y + 254, 384, func(): net.open_code(), false)
+			var ib = add_btn(Loc.t("on_code_wait" if net.code_state == "wait" else "on_get_code"), x, y + 280, 384, func(): net.open_code(), false)
 			ib.size.y = 34
 			Loc.fit(ib, 370, 15)
 			ib.add_theme_color_override("font_color", CASH)
@@ -1289,16 +1334,23 @@ func fill_online(x: float, y: float):
 			g.save_game()
 			net.join(ip.text), false)
 		jb.size.y = 46
+		jb.add_theme_stylebox_override("normal", slab(Color(0.06, 0.2, 0.32, 0.96), ICE))
 		if net.error != "":
 			var why = Loc.t(net.error)
 			add_info(Rect2(x, y + 238, 384, 36), func(c): say(c, Vector2(16, 24), why, 14, Color(1.0, 0.45, 0.42), 352))
-	add_info(Rect2(x, y + 294, 384, 50), func(c):
+	# У кімнаті підказка замінює поле коду, коли воно не потрібне
+	var tip_y = 294
+	if in_room() or net.connecting:
+		var field = net.is_host() and net.room_code == "" and (net.code_state == "ok" or (net.players.size() == 1 and net.code_state != "fail"))
+		if field: return
+		tip_y = 280
+	add_info(Rect2(x, y + tip_y, 384, 34 if tip_y == 280 else 50), func(c):
 		var tip = "on_beta"
 		if net.is_host() and net.error != "": tip = net.error
 		elif net.is_host() and net.room_code != "": tip = "on_tip_room"
 		elif net.is_host(): tip = {"ok": "on_tip_host", "fail": "on_no_code", "silent": "on_silent"}.get(net.code_state, tip)
 		elif net.connecting and net.my_code != "": tip = "on_tip_guest"
-		c.draw_multiline_string(ThemeDB.fallback_font, Vector2(16, 23), Loc.t(tip), HORIZONTAL_ALIGNMENT_LEFT, 356, 13, 2, Color(0.75, 0.8, 0.88)))
+		c.draw_multiline_string(ThemeDB.fallback_font, Vector2(16, 14 if tip_y == 280 else 23), Loc.t(tip), HORIZONTAL_ALIGNMENT_LEFT, 356, 11 if tip_y == 280 else 13, 2, Color(0.75, 0.8, 0.88)))
 
 func add_field(caption: String, value: String, x: float, y: float, w: float, limit: int) -> LineEdit:
 	var l = Label.new()
