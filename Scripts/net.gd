@@ -43,6 +43,7 @@ var heard = 0           # коли востаннє щось прийшло ві
 var goal = {}           # гість: куди заходимо
 var stun_addr = []      # кому нагадуємо про себе, щоб роутер не закрив шлях
 var knock_timer = 0.0
+var quota = 0.0         # скільки портів можна перебрати зараз: до 300 на секунду
 var keep_timer = 0.0
 var retry_timer = 0.0
 var attempt = 0         # скасовує застарілі запити
@@ -496,17 +497,23 @@ func _process(delta):
 	var socket = multiplayer.multiplayer_peer.host
 	if socket == null: return
 	knock_timer -= delta
-	if knock_timer <= 0.0:
-		knock_timer = 0.1
-		for t in targets:
-			if Time.get_ticks_msec() > t[2] or t[4]: continue
-			var blind = t[1] == ANY_PORT
-			if t[3] <= 0: # 10 секунд відпочинку й новий захід
-				t[3] = t[3] - 30 if t[3] > -3000 else KNOCKS
-				continue
-			for i in 30 if blind else 1:
-				socket.socket_send(t[0], randi_range(knock_ports[0], knock_ports[1]) if blind else t[1], PackedByteArray([255, 255, 0, 0]))
-			if blind: t[3] -= 30
+	var tick = knock_timer <= 0.0
+	if tick: knock_timer = 0.1
+	quota = minf(quota + 300.0 * delta, 30.0)
+	# Антивірус може перевіряти кожен пакет на нову адресу по кілька мілісекунд.
+	# Тому за кадр шлемо лише стільки, скільки вкладається в 2 мс, але хоча б один
+	var t0 = Time.get_ticks_usec()
+	for t in targets:
+		if Time.get_ticks_msec() > t[2] or t[4]: continue
+		if t[1] != ANY_PORT:
+			if tick: socket.socket_send(t[0], t[1], PackedByteArray([255, 255, 0, 0]))
+		elif t[3] > 0:
+			while quota >= 1.0 and t[3] > 0:
+				socket.socket_send(t[0], randi_range(knock_ports[0], knock_ports[1]), PackedByteArray([255, 255, 0, 0]))
+				quota -= 1.0
+				t[3] -= 1
+				if Time.get_ticks_usec() - t0 > 2000: break
+		elif tick: t[3] = t[3] - 30 if t[3] > -3000 else KNOCKS # 10 секунд відпочинку й новий захід
 	keep_timer -= delta
 	if keep_timer <= 0.0:
 		keep_timer = 12.0
