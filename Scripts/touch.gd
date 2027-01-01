@@ -229,5 +229,15 @@ func icon(id: String, c: Vector2, k: float):
 			pad.draw_colored_polygon(PackedVector2Array([Vector2(-12, -13), Vector2(12, -13), Vector2(12, 2), Vector2(0, 15), Vector2(-12, 2)]), Color(0.5, 0.8, 1.0))
 	pad.draw_set_transform(Vector2.ZERO)
 
+# Подзвонили чи згорнули гру: наодинці ставимо паузу, а «затиснуті» пальці відпускаємо
+func _notification(what):
+	if what != NOTIFICATION_APPLICATION_PAUSED and what != NOTIFICATION_APPLICATION_FOCUS_OUT: return
+	if pad == null or not is_inside_tree(): return
+	var pause_now = usable() and not world.crew
+	release_all()
+	if pause_now:
+		key(KEY_ESCAPE, true)
+		key(KEY_ESCAPE, false)
+
 func _exit_tree():
 	walk(Vector2.ZERO)

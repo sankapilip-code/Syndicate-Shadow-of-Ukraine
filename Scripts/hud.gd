@@ -152,7 +152,7 @@ func _draw():
 	var x = 120.0
 	for kit in [["G", "flash", world.flashbang_ammo, Color(0.4, 0.85, 1.0)], ["Q", "frag", world.frag_ammo, Color(0.65, 0.95, 0.4)]]:
 		var tone: Color = kit[3] if kit[2] > 0 else Color(0.5, 0.5, 0.55)
-		text(Vector2(x, 90), "[%s]" % kit[0], 13, tone)
+		if not Loc.touch: text(Vector2(x, 90), "[%s]" % kit[0], 13, tone) # на телефоні клавіш немає
 		draw_set_transform(Vector2(x + 34, 86), 0.0, Vector2(0.9, 0.9))
 		Gun.grenade(self, kit[1])
 		draw_set_transform(Vector2.ZERO)
