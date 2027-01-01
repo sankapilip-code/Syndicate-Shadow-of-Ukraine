@@ -301,7 +301,7 @@ func tip(key: String):
 	if not g: return
 	var seen = g.menu_data.get("tips")
 	if typeof(seen) != TYPE_ARRAY: seen = []
-	if seen.has(key): return
+	if seen.has(key) or get_tree().get_first_node_in_group("tutorial"): return # поки йде навчання, зайвих підказок нема
 	seen.append(key)
 	g.menu_data["tips"] = seen
 	show_story_msg(Loc.t("tip_" + key))

@@ -9,6 +9,16 @@ const PANTS = [Color.WHITE, Color(0.15, 0.16, 0.21), Color(0.15, 0.28, 0.48), Co
 const HOODIES = [Color.TRANSPARENT, Color(0.11, 0.11, 0.14), Color(0.9, 0.9, 0.95), Color(0.55, 0.15, 0.8), Color(0.85, 0.15, 0.22),
 	Color(0.27, 0.16, 0.1), Color(0.94, 0.92, 0.86), Color(0.34, 0.39, 0.23), Color(0.08, 0.34, 0.74), Color(0.14, 0.15, 0.22), Color(0.93, 0.7, 0.18)]
 
+# Праве крило вуса (ліве — дзеркальне) та борода по щелепі
+const WING: PackedVector2Array = [Vector2(0, -0.5), Vector2(1.0, -1.1), Vector2(2.2, -1.2), Vector2(3.4, -0.7), Vector2(4.4, -0.4), Vector2(5.2, -0.9), Vector2(5.7, -1.6), Vector2(5.6, -0.2), Vector2(4.8, 0.9), Vector2(3.4, 1.4), Vector2(2.0, 1.4), Vector2(0, 0.6)]
+static var BEARD: PackedVector2Array = beard_shape()
+
+static func beard_shape() -> PackedVector2Array:
+	var jaw = PackedVector2Array()
+	for i in range(13): jaw.append(Vector2.from_angle(lerpf(PI * 0.06, PI * 0.94, i / 12.0)) * 11.0)
+	jaw.append_array([Vector2(-9.0, 2.6), Vector2(-7.0, 5.8), Vector2(-4.5, 7.8), Vector2(0, 8.4), Vector2(4.5, 7.8), Vector2(7.0, 5.8), Vector2(9.0, 2.6)])
+	return jaw
+
 static func make_look(data: Dictionary) -> Dictionary:
 	var skin = SKINS[int(data.get("skin_idx", 0))]
 	var hoodie_idx = int(data.get("hoodie_idx", 1))
@@ -46,6 +56,10 @@ static func face(v: CanvasItem, pos: Vector2, skin: Color, brow: Color, flip: fl
 	v.draw_arc(pos + Vector2(-flip * 10.5, 1.5), 1.5, 0, TAU, 8, skin.darkened(0.35), 0.8) # вухо всередині
 	v.draw_arc(pos, 9.4, PI * 0.15, PI * 0.85, 12, skin.darkened(0.16), 2.6)
 	for ex in [-6.0, 7.0]: v.draw_circle(pos + Vector2(ex + flip * 1.2, 3.4), 1.8, Color(0.9, 0.3, 0.25, 0.2)) # рум'янець
+	eyes(v, pos, skin, brow, flip, angry)
+	v.draw_line(pos + Vector2(flip * 2.6, 1.6), pos + Vector2(flip * 4.4, 3.6), skin.darkened(0.3), 1.3)
+
+static func eyes(v: CanvasItem, pos: Vector2, skin: Color, brow: Color, flip: float, angry: bool = false):
 	for ex in [-3.2, 4.2]:
 		var eye = pos + Vector2(ex + flip * 2.0, -0.4)
 		v.draw_circle(eye, 2.7, Color.WHITE)
@@ -54,7 +68,6 @@ static func face(v: CanvasItem, pos: Vector2, skin: Color, brow: Color, flip: fl
 		v.draw_arc(eye, 2.8, PI * 1.05, PI * 1.95, 8, skin.darkened(0.5), 0.9) # повіка
 		var tilt = (1.6 if ex < 0 else -1.6) if angry else 0.0
 		v.draw_line(eye + Vector2(-2.8, -3.6 - tilt), eye + Vector2(2.8, -3.6 + tilt), brow, 1.7)
-	v.draw_line(pos + Vector2(flip * 2.6, 1.6), pos + Vector2(flip * 4.4, 3.6), skin.darkened(0.3), 1.3)
 
 static func head(v: CanvasItem, pos: Vector2, look: Dictionary, flip: float):
 	var skin: Color = look["skin"]
@@ -63,23 +76,25 @@ static func head(v: CanvasItem, pos: Vector2, look: Dictionary, flip: float):
 	face(v, pos, skin, hair.darkened(0.35), flip)
 	if look["hat"] == 2: # балаклава
 		var knit = Color(0.1, 0.1, 0.13)
-		v.draw_arc(pos, 8.3, 0, TAU, 28, knit, 5.4)
-		v.draw_rect(Rect2(pos.x - 9, pos.y + 3.4, 18, 5), knit)
-		v.draw_rect(Rect2(pos.x - 9, pos.y - 9, 18, 5), knit)
-		for i in range(4): v.draw_line(pos + Vector2(-6 + i * 4, 5), pos + Vector2(-6 + i * 4, 9), knit.lightened(0.14), 1.0)
+		v.draw_circle(pos, 11.0, knit)
+		var slit = pos + Vector2(flip * 2.5, -1.4)
+		v.draw_line(slit + Vector2(-5.2, 0), slit + Vector2(5.2, 0), skin, 7.0)
+		for s in [-1.0, 1.0]: v.draw_circle(slit + Vector2(s * 5.2, 0), 3.5, skin)
+		eyes(v, pos, skin, hair.darkened(0.35), flip)
+		for i in range(4): v.draw_line(pos + Vector2(-6 + i * 4, 4.6), pos + Vector2(-6 + i * 4, 8.6), knit.lightened(0.14), 1.0)
 	elif look["hat"] == 3: # тактичний шолом
 		var shell = Color(0.28, 0.33, 0.22)
-		capsule(v, pos + Vector2(-5.5, -8), pos + Vector2(5.5, -8), 6.4, shell)
-		v.draw_line(pos + Vector2(-11.5, -6), pos + Vector2(11.5, -6), shell.darkened(0.35), 2.4)
-		v.draw_line(pos + Vector2(-9, -11), pos + Vector2(9, -11), shell.darkened(0.25), 1.2)
-		v.draw_rect(Rect2(pos.x - 3 + flip * 3.0, pos.y - 15, 6, 4), Color(0.08, 0.09, 0.1)) # кріплення
+		capsule(v, pos + Vector2(-6, -10), pos + Vector2(6, -10), 4.8, shell)
+		v.draw_line(pos + Vector2(-11.5, -6.4), pos + Vector2(11.5, -6.4), shell.darkened(0.35), 2.2)
+		v.draw_line(pos + Vector2(-9, -11.6), pos + Vector2(9, -11.6), shell.darkened(0.25), 1.2)
+		v.draw_rect(Rect2(pos.x - 3 + flip * 3.0, pos.y - 15.6, 6, 3.6), Color(0.08, 0.09, 0.1)) # кріплення
 		v.draw_circle(pos + Vector2(-flip * 6.0, -10), 1.4, Color(1.0, 0.8, 0.2))
 		v.draw_polyline(PackedVector2Array([pos + Vector2(-10.5, -4), pos + Vector2(0, 10), pos + Vector2(10.5, -4)]), Color(0.1, 0.12, 0.09), 1.0) # ремінець
 	elif look["hat"] == 4: # шапка-біні
 		var wool = Color(0.16, 0.5, 0.55)
-		capsule(v, pos + Vector2(-5, -10), pos + Vector2(5, -10), 5.6, wool)
-		v.draw_rect(Rect2(pos.x - 11, pos.y - 8.6, 22, 4.4), wool.darkened(0.25))
-		for i in range(7): v.draw_line(pos + Vector2(-9 + i * 3, -8.2), pos + Vector2(-9 + i * 3, -4.6), wool.darkened(0.45), 0.8)
+		capsule(v, pos + Vector2(-5.6, -10.6), pos + Vector2(5.6, -10.6), 4.6, wool)
+		v.draw_rect(Rect2(pos.x - 11, pos.y - 9.4, 22, 3.8), wool.darkened(0.25))
+		for i in range(7): v.draw_line(pos + Vector2(-9 + i * 3, -9.0), pos + Vector2(-9 + i * 3, -6.0), wool.darkened(0.45), 0.8)
 		v.draw_circle(pos + Vector2(0, -16.5), 3.4, BLACK)
 		v.draw_circle(pos + Vector2(0, -16.5), 2.4, Color(0.92, 0.94, 0.96))
 	elif look["hat"] == 5: # козацький чуб
@@ -89,7 +104,7 @@ static func head(v: CanvasItem, pos: Vector2, look: Dictionary, flip: float):
 		v.draw_polyline(PackedVector2Array([pos + Vector2(-flip * 2.0, -11), pos + Vector2(flip * 4.0, -15), pos + Vector2(flip * 11.0, -11), tip, tip + Vector2(flip * 1.0, 7)]), hair, 3.2)
 		v.draw_circle(pos + Vector2(-flip * 10.8, 5), 1.7, Color(1.0, 0.84, 0.15)) # сережка
 	elif look["hat"] == 6: # корона
-		capsule(v, pos + Vector2(-6, -8), pos + Vector2(6, -8), 4.2, hair)
+		capsule(v, pos + Vector2(-6, -9.2), pos + Vector2(6, -9.2), 3.2, hair)
 		var gold = Color(1.0, 0.8, 0.2)
 		var crown = PackedVector2Array([pos + Vector2(-9, -9), pos + Vector2(-10, -20), pos + Vector2(-4.5, -15), pos + Vector2(0, -22), pos + Vector2(4.5, -15), pos + Vector2(10, -20), pos + Vector2(9, -9)])
 		v.draw_colored_polygon(crown, gold)
@@ -97,18 +112,18 @@ static func head(v: CanvasItem, pos: Vector2, look: Dictionary, flip: float):
 		v.draw_line(pos + Vector2(-9, -10.5), pos + Vector2(9, -10.5), gold.darkened(0.3), 2.0)
 		for i in range(3): v.draw_circle(pos + Vector2(-5.5 + i * 5.5, -12.6), 1.5, [Color(0.9, 0.1, 0.2), Color(0.2, 0.7, 1.0), Color(0.9, 0.1, 0.2)][i])
 	elif look["hat"] == 7: # бандана
-		capsule(v, pos + Vector2(-6, -8), pos + Vector2(6, -8), 4.6, hair)
-		v.draw_line(pos + Vector2(-11, -6.5), pos + Vector2(11, -6.5), BLACK, 6.4)
-		v.draw_line(pos + Vector2(-10.4, -6.5), pos + Vector2(10.4, -6.5), red, 4.6)
-		for i in range(5): v.draw_circle(pos + Vector2(-8 + i * 4, -6.5 + (i % 2) * 1.4 - 0.7), 0.7, Color.WHITE)
+		capsule(v, pos + Vector2(-6, -9.4), pos + Vector2(6, -9.4), 3.4, hair)
+		v.draw_line(pos + Vector2(-11, -7.6), pos + Vector2(11, -7.6), BLACK, 5.4)
+		v.draw_line(pos + Vector2(-10.4, -7.6), pos + Vector2(10.4, -7.6), red, 3.8)
+		for i in range(5): v.draw_circle(pos + Vector2(-8 + i * 4, -7.6 + (i % 2) * 1.2 - 0.6), 0.65, Color.WHITE)
 		v.draw_colored_polygon(PackedVector2Array([pos + Vector2(-flip * 10.0, -7), pos + Vector2(-flip * 18.0, -10), pos + Vector2(-flip * 15.0, -5)]), red)
 		v.draw_colored_polygon(PackedVector2Array([pos + Vector2(-flip * 10.0, -5), pos + Vector2(-flip * 17.0, -1), pos + Vector2(-flip * 13.0, -2)]), red.darkened(0.2))
 	elif look["hat"] == 1: # кепка
-		capsule(v, pos + Vector2(-5, -8.5), pos + Vector2(5, -8.5), 4.6, red)
-		capsule(v, pos + Vector2(flip * 6.0, -6), pos + Vector2(flip * 16.0, -5.4), 1.5, red.darkened(0.2))
-		v.draw_line(pos + Vector2(0, -13), pos + Vector2(0, -6), red.darkened(0.3), 1.1)
+		capsule(v, pos + Vector2(-5.5, -10), pos + Vector2(5.5, -10), 3.6, red)
+		capsule(v, pos + Vector2(flip * 6.0, -7.4), pos + Vector2(flip * 15.0, -6.8), 1.3, red.darkened(0.2))
+		v.draw_line(pos + Vector2(0, -13), pos + Vector2(0, -7.4), red.darkened(0.3), 1.1)
 		v.draw_circle(pos + Vector2(0, -13), 1.2, Color.WHITE)
-		v.draw_circle(pos + Vector2(flip * 4.0, -9), 2.0, Color.WHITE)
+		v.draw_circle(pos + Vector2(flip * 4.0, -10), 1.8, Color.WHITE)
 	else:
 		v.draw_circle(pos + Vector2(-flip * 8.4, -4.2), 3.0, hair)
 		capsule(v, pos + Vector2(-5.8, -9.2), pos + Vector2(5.8, -9.2), 3.2, hair)
@@ -122,18 +137,13 @@ static func head(v: CanvasItem, pos: Vector2, look: Dictionary, flip: float):
 	if look["mustache"] > 0 and look["hat"] != 2: # під балаклавою ні вусів, ні бороди не видно
 		# чорне волосся трохи світліше, щоб борода не зливалась з контуром голови
 		var beard = hair.darkened(0.2) if hair.get_luminance() > 0.2 else hair.lightened(0.14)
-		if look["mustache"] > 1: # акуратна борода по щелепі, рот лишається видно
-			var jaw = PackedVector2Array()
-			for i in range(13): jaw.append(pos + Vector2.from_angle(lerpf(PI * 0.06, PI * 0.94, i / 12.0)) * 11.0)
-			for p in [Vector2(-9.0, 2.6), Vector2(-7.0, 5.8), Vector2(-4.5, 7.8), Vector2(0, 8.4), Vector2(4.5, 7.8), Vector2(7.0, 5.8), Vector2(9.0, 2.6)]: jaw.append(pos + p)
-			v.draw_colored_polygon(jaw, beard)
+		# Форми пораховані заздалегідь, тут їх лише зсуваємо на місце
+		if look["mustache"] > 1: v.draw_colored_polygon(Transform2D(0.0, pos) * BEARD, beard)
 		var lip = pos + Vector2(flip * 2.0, 5.0)
 		for s in [-1.0, 1.0]: # два вуса з загнутими кінчиками
-			var wing = PackedVector2Array()
-			for p in [Vector2(0, -0.5), Vector2(1.0, -1.1), Vector2(2.2, -1.2), Vector2(3.4, -0.7), Vector2(4.4, -0.4), Vector2(5.2, -0.9), Vector2(5.7, -1.6), Vector2(5.6, -0.2), Vector2(4.8, 0.9), Vector2(3.4, 1.4), Vector2(2.0, 1.4), Vector2(0, 0.6)]:
-				wing.append(lip + Vector2(p.x * s, p.y))
+			var wing = Transform2D(Vector2(s, 0), Vector2(0, 1), lip) * WING
 			v.draw_colored_polygon(wing, beard)
-			v.draw_polyline(wing, Color(BLACK, 0.55), 0.35, true)
+			v.draw_polyline(wing, Color(BLACK, 0.55), 0.35)
 	if look["glasses"] == 3: # тактичні окуляри на ремені
 		v.draw_line(pos + Vector2(-11, -1), pos + Vector2(11, -1), Color(0.12, 0.13, 0.1), 3.6)
 		var visor = Rect2(pos.x - 8.5 + flip * 2.0, pos.y - 4.4, 17, 7.4)

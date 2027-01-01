@@ -82,7 +82,8 @@ func _input(event):
 
 func _process(delta):
 	var p = hero()
-	panel.visible = p != null and p.hp > 0 and not get_tree().paused and not world.is_dead and not world.level_finished
+	panel.visible = p != null and p.hp > 0 and not get_tree().paused and not world.is_dead and not world.level_finished \
+		and not (world.story_panel and world.story_panel.visible) # одне повідомлення за раз
 	if not panel.visible: return
 	panel.queue_redraw()
 	if done_for > 0.0:
