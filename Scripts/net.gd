@@ -7,9 +7,9 @@ signal changed # склад кімнати або стан з'єднання з�
 
 const PORT = 24565
 const MAX_PLAYERS = 4
-const VERSION = 9 # різні версії гри не з'єднуються
+const VERSION = 10 # різні версії гри не з'єднуються
 const NICK_LENGTH = 14
-const LOOK_LIMITS = {"skin_idx": 3, "hair_idx": 6, "pants_idx": 6, "hoodie_idx": 11, "hat_idx": 8, "glasses_idx": 6, "chain_idx": 5, "mustache_idx": 3, "pet": 5}
+const LOOK_LIMITS = {"skin_idx": 3, "hair_idx": 6, "pants_idx": 6, "hoodie_idx": 15, "legs_idx": 3, "hat_idx": 8, "glasses_idx": 6, "chain_idx": 5, "mustache_idx": 3, "pet": 5}
 const WEAPONS = ["knuckles", "bat", "knife", "pistol", "uzi", "shotgun", "ak47", "sniper", "mg", "launcher", "molotov"]
 
 var active = false      # кімната відкрита або ми в чужій

@@ -101,7 +101,7 @@ func draw_art(art: Control):
 	look["armor"] = p.has_armor
 	art.draw_set_transform(Vector2(mid - 30, 252), 0.0, Vector2(4.4, 4.4))
 	Hero.body(art, look, look["body"], Vector3.ZERO, 0.0, 1.0)
-	var sleeve: Color = look["body"] if look["bare"] else look["body"].lightened(0.07)
+	var sleeve: Color = Hero.sleeve(look)
 	art.draw_set_transform(Vector2(mid - 46, 262), 0.22, Vector2(4.1, 4.1))
 	Gun.weapon(art, p.current_weapon)
 	Gun.hands(art, p.current_weapon, sleeve, look["skin"])

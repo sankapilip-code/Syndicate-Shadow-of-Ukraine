@@ -596,7 +596,7 @@ func bake_torso(bank, look: Dictionary, col: Color, flip: float) -> Dictionary:
 	return bank.bake("hero %s %s %s" % [look, col, flip], Vector2(76, 84), Vector2(38, 58), func(v): Hero.torso(v, look, col, 0.0, flip))
 
 func bake_gun(bank, look: Dictionary, id: String) -> Dictionary:
-	var sleeve: Color = look["body"] if look["bare"] else look["body"].lightened(0.07)
+	var sleeve: Color = Hero.sleeve(look)
 	return bank.bake("hero gun %s %s %s" % [id, sleeve, look["skin"]], Vector2(110, 60), Vector2(12, 30), func(v):
 		Gun.weapon(v, id)
 		Gun.hands(v, id, sleeve, look["skin"]))
@@ -607,8 +607,10 @@ func build_parts(bank):
 	parts["shadow"] = bank.sprite("hero shadow", Vector2(30, 8), Vector2(15, 4), func(v): v.draw_rect(Rect2(-13, -2.5, 26, 5), Color(0, 0, 0, 0.35)))
 	parts["shadow"].position = Vector2(0, 26.5)
 	for i in range(2):
-		parts["shin%d" % i] = bank.sprite("hero shin %s" % look["pants"], Vector2(22, 26), Vector2(10, 7), func(v): Hero.shin(v, look["pants"]))
-		parts["thigh%d" % i] = bank.sprite("hero thigh %s" % look["pants"], Vector2(16, 20), Vector2(8, 7), func(v): Hero.thigh(v, look["pants"]))
+		var low = Hero.shin_col(look)
+		var up = Hero.thigh_col(look)
+		parts["shin%d" % i] = bank.sprite("hero shin %s" % low, Vector2(22, 26), Vector2(10, 7), func(v): Hero.shin(v, low))
+		parts["thigh%d" % i] = bank.sprite("hero thigh %s" % up, Vector2(16, 20), Vector2(8, 7), func(v): Hero.thigh(v, up))
 	# Усі варіанти запікаємо на старті, щоб у бою не було ривків
 	for flip in [1.0, -1.0]:
 		for col in [look["body"], BLOCK_COLOR, STUN_COLOR]:

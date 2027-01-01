@@ -7,7 +7,9 @@ const HAIRS = [Color(0.36, 0.21, 0.12), Color(0.92, 0.8, 0.35), Color(0.08, 0.08
 const PANTS = [Color.WHITE, Color(0.15, 0.16, 0.21), Color(0.15, 0.28, 0.48), Color(0.08, 0.08, 0.1), Color(0.5, 0.45, 0.3), Color(0.62, 0.1, 0.14)]
 # 0 - торс, 1-3 - худі, 4 - бомбер, 5 - шкірянка, 6 - вишиванка, 7 - камуфляж, 8 - синьо-жовта форма, 9 - костюм, 10 - золота куртка
 const HOODIES = [Color.TRANSPARENT, Color(0.11, 0.11, 0.14), Color(0.9, 0.9, 0.95), Color(0.55, 0.15, 0.8), Color(0.85, 0.15, 0.22),
-	Color(0.27, 0.16, 0.1), Color(0.94, 0.92, 0.86), Color(0.34, 0.39, 0.23), Color(0.08, 0.34, 0.74), Color(0.14, 0.15, 0.22), Color(0.93, 0.7, 0.18)]
+	Color(0.27, 0.16, 0.1), Color(0.94, 0.92, 0.86), Color(0.34, 0.39, 0.23), Color(0.08, 0.34, 0.74), Color(0.14, 0.15, 0.22), Color(0.93, 0.7, 0.18),
+	Color(0.95, 0.96, 0.98), Color(0.14, 0.14, 0.17), Color(0.9, 0.92, 0.96), Color(1.0, 0.82, 0.1)] # 11-14 футболки
+const TEE_FROM = 11
 
 # Праве крило вуса (ліве — дзеркальне) та борода по щелепі
 const WING: PackedVector2Array = [Vector2(0, -0.5), Vector2(1.0, -1.1), Vector2(2.2, -1.2), Vector2(3.4, -0.7), Vector2(4.4, -0.4), Vector2(5.2, -0.9), Vector2(5.7, -1.6), Vector2(5.6, -0.2), Vector2(4.8, 0.9), Vector2(3.4, 1.4), Vector2(2.0, 1.4), Vector2(0, 0.6)]
@@ -31,12 +33,25 @@ static func make_look(data: Dictionary) -> Dictionary:
 		"bare": hoodie_idx == 0,
 		"bomber": hoodie_idx == 4,
 		"top": hoodie_idx,
+		"tee": hoodie_idx >= TEE_FROM,
+		"legs": int(data.get("legs_idx", 0)), # 0 штани, 1 шорти, 2 у трусах
 		"hat": int(data.get("hat_idx", 0)),
 		"glasses": int(data.get("glasses_idx", 0)),
 		"chain": int(data.get("chain_idx", 0)),
 		"mustache": int(data.get("mustache_idx", 0)),
 		"armor": armor
 	}
+
+# Колір рукавів: у футболці й без верху руки голі
+static func sleeve(look: Dictionary) -> Color:
+	if look["bare"] or look.get("tee", false): return look["skin"]
+	return look["body"].lightened(0.07)
+
+static func thigh_col(look: Dictionary) -> Color:
+	return look["skin"] if look.get("legs", 0) == 2 else look["pants"]
+
+static func shin_col(look: Dictionary) -> Color:
+	return look["skin"] if look.get("legs", 0) > 0 else look["pants"]
 
 # Округла частина тіла з чорним контуром
 static func capsule(v: CanvasItem, a: Vector2, b: Vector2, r: float, col: Color):
@@ -231,20 +246,32 @@ static func body(v: CanvasItem, look: Dictionary, body_col: Color, walk: Vector3
 		var hip = Vector2(s * (6.0 - absf(walk.y) * 1.5), 10 + y)
 		var bend = leg(walk, s, hip)
 		var foot: Vector2 = bend[1]
-		capsule(v, hip, bend[0], 3.5, pants)
-		capsule(v, bend[0], foot, 3.4, pants)
-		v.draw_line(hip, bend[0], pants, 6.0) # без контуру на коліні
-		v.draw_line(bend[0] + Vector2(s * 1.8, 0), foot + Vector2(s * 1.8, -1), pants.darkened(0.3), 1.2)
+		var up_col = thigh_col(look)
+		var low_col = shin_col(look)
+		capsule(v, hip, bend[0], 3.5, up_col)
+		capsule(v, bend[0], foot, 3.4, low_col)
+		v.draw_line(hip, bend[0], up_col, 6.0) # без контуру на коліні
+		v.draw_line(bend[0] + Vector2(s * 1.8, 0), foot + Vector2(s * 1.8, -1), low_col.darkened(0.3), 1.2)
 		v.draw_line(bend[0] + Vector2(-2.4, 0), bend[0] + Vector2(2.0, 0.8), pants.lightened(0.15), 1.0)
 		v.draw_line(hip + Vector2(-s * 1.6, 0.5), hip + Vector2(s * 1.4, 3.4), pants.darkened(0.35), 0.9) # кишеня
-		v.draw_line(foot + Vector2(-3.2, -1.2), foot + Vector2(3.2, -1.2), pants.lightened(0.2), 1.0) # підгин
+		v.draw_line(foot + Vector2(-3.2, -1.2), foot + Vector2(3.2, -1.2), low_col.lightened(0.2), 1.0) # підгин чи шкарпетка
 		shoe(v, foot.x, flip, Color.WHITE, foot.y - 21.0)
 	torso(v, look, body_col, y, flip)
 
 static func jacket(v: CanvasItem, top: int, body_col: Color, y: float):
 	var shade = body_col.darkened(0.35)
 	var light = body_col.lightened(0.2)
+	if top >= TEE_FROM: # футболки: короткі рукави й круглий комір
+		for s in [-1.0, 1.0]:
+			capsule(v, Vector2(s * 9.0, -7 + y), Vector2(s * 11.0, -3 + y), 2.8, body_col)
+		v.draw_arc(Vector2(0, -11 + y), 4.2, 0.2, PI - 0.2, 10, shade, 1.6)
 	match top:
+		13: # тільняшка
+			for i in range(5): v.draw_line(Vector2(-10, -6 + i * 2.8 + y), Vector2(10, -6 + i * 2.8 + y), Color(0.12, 0.25, 0.55), 1.4)
+		14: # футболка збірної: синій низ, номер і тризубчик
+			var blue = Color(0.08, 0.34, 0.74)
+			v.draw_rect(Rect2(-10, 1 + y, 20, 5), blue)
+			v.draw_string(ThemeDB.fallback_font, Vector2(-6, -0.5 + y), "10", HORIZONTAL_ALIGNMENT_CENTER, 12, 8, blue)
 		5: # шкірянка: вилоги, косий замок, заклепки
 			for s in [-1.0, 1.0]:
 				v.draw_colored_polygon(PackedVector2Array([Vector2(s * 1.0, -2 + y), Vector2(s * 7.0, -10.5 + y), Vector2(s * 2.0, -10.5 + y)]), light)

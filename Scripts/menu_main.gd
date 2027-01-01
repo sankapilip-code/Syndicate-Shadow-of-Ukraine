@@ -46,12 +46,12 @@ var decor_list = [["plant", 200], ["neon", 450], ["statue", 800], ["aquarium", 1
 	["carpet", 300], ["flag", 500], ["garland", 700], ["guns", 900], ["speakers", 1100], ["arcade", 2000]]
 
 var skin_idx = 0; var mustache_idx = 0; var glasses_idx = 0; var chain_idx = 0
-var hoodie_idx = 1; var pants_idx = 1; var hair_idx = 0; var hat_idx = 0
+var hoodie_idx = 1; var pants_idx = 1; var legs_idx = 0; var hair_idx = 0; var hat_idx = 0
 
 var owned_hoodies = {0: true, 1: true}; var owned_hats = {0: true}
 var owned_glasses = {0: true}; var owned_chains = {0: true}
 
-var hoodie_prices = {0: 0, 1: 0, 2: 350, 3: 650, 4: 950, 5: 1400, 6: 1800, 7: 2200, 8: 2600, 9: 3500, 10: 8000}
+var hoodie_prices = {0: 0, 1: 0, 2: 350, 3: 650, 4: 950, 5: 1400, 6: 1800, 7: 2200, 8: 2600, 9: 3500, 10: 8000, 11: 150, 12: 150, 13: 500, 14: 900}
 var hat_prices = {0: 0, 1: 400, 2: 850, 3: 1500, 4: 600, 5: 1000, 6: 10000, 7: 750}
 var glasses_prices = {0: 0, 1: 300, 2: 650, 3: 900, 4: 1200, 5: 500}
 var chain_prices = {0: 0, 1: 500, 2: 1200, 3: 900, 4: 3000}
@@ -77,7 +77,7 @@ var has_online = false # вкладка є, але без кнопки злів�
 
 var armor_off = false # куплений бронежилет можна зняти
 var tips = [] # підказки, які вже показували (world.gd)
-const MENU_KEYS = ["tips", "armor_off", "upgrades_lvl", "cars", "car_id", "quests", "race_best", "owned_decor", "skin_idx", "mustache_idx", "glasses_idx", "chain_idx", "hoodie_idx", "pants_idx", "hair_idx", "hat_idx", "owned_hoodies", "owned_hats", "owned_glasses", "owned_chains", "pet", "owned_pets", "pet_armor", "own_armor", "mods"]
+const MENU_KEYS = ["tips", "armor_off", "upgrades_lvl", "cars", "car_id", "quests", "race_best", "owned_decor", "skin_idx", "mustache_idx", "glasses_idx", "chain_idx", "hoodie_idx", "pants_idx", "legs_idx", "hair_idx", "hat_idx", "owned_hoodies", "owned_hats", "owned_glasses", "owned_chains", "pet", "owned_pets", "pet_armor", "own_armor", "mods"]
 
 func load_menu():
 	var g = get_node_or_null("/root/Global")
@@ -1060,14 +1060,14 @@ func draw_decor(gold: Color):
 
 func _on_preview_draw():
 	var look = Hero.make_look({
-		"skin_idx": skin_idx, "hair_idx": hair_idx, "pants_idx": pants_idx, "hoodie_idx": hoodie_idx,
+		"skin_idx": skin_idx, "hair_idx": hair_idx, "pants_idx": pants_idx, "legs_idx": legs_idx, "hoodie_idx": hoodie_idx,
 		"hat_idx": hat_idx, "glasses_idx": glasses_idx, "chain_idx": chain_idx, "mustache_idx": mustache_idx,
 		"upgrades_lvl": upgrades_lvl,
 		"armor_off": armor_off
 	})
 	var y = sin(clock * 2.2) * 0.45 # дихає
 	Hero.body(preview_node, look, look["body"], Vector3.ZERO, y, 1.0)
-	var sleeve = look["body"] if look["bare"] else look["body"].lightened(0.07)
+	var sleeve = Hero.sleeve(look)
 	if dive_timer > 0 or current_tab == "locker":
 		for side in [-1.0, 1.0]:
 			var hand = Vector2(side * 17, 9 + y) if dive_timer <= 0 else Vector2(side * 22, -20)
@@ -1641,7 +1641,7 @@ const LOCKER_CATS = ["cat_top", "cat_head", "cat_face", "cat_neck", "cat_body"]
 var locker_cat = "cat_top"
 
 func look_now(extra: Dictionary) -> Dictionary:
-	var data = {"skin_idx": skin_idx, "hair_idx": hair_idx, "pants_idx": pants_idx, "hoodie_idx": hoodie_idx,
+	var data = {"skin_idx": skin_idx, "hair_idx": hair_idx, "pants_idx": pants_idx, "legs_idx": legs_idx, "hoodie_idx": hoodie_idx,
 		"hat_idx": hat_idx, "glasses_idx": glasses_idx, "chain_idx": chain_idx, "mustache_idx": mustache_idx}
 	data.merge(extra, true)
 	return Hero.make_look(data)
@@ -1662,33 +1662,37 @@ func fill_locker(x: float, y: float):
 			var rows = [["skin", skin_colors[skin_idx], func(): skin_idx = (skin_idx + 1) % 3],
 				["hair", Hero.HAIRS[hair_idx], func(): hair_idx = (hair_idx + 1) % Hero.HAIRS.size()],
 				["pants", Hero.PANTS[pants_idx], func(): pants_idx = (pants_idx + 1) % Hero.PANTS.size()],
+				["legs", Color.TRANSPARENT, func(): legs_idx = (legs_idx + 1) % 3],
 				["beard", Color.TRANSPARENT, func(): mustache_idx = (mustache_idx + 1) % 3]]
 			for i in range(rows.size()):
 				var key: String = rows[i][0]
 				var col: Color = rows[i][1]
-				add_card(Rect2(x, y + i * 56, 384, 50), rows[i][2], false, func(c):
-					say(c, Vector2(16, 31), Loc.t(key), 15, Color.WHITE, 300)
+				add_card(Rect2(x, y + i * 46, 384, 42), rows[i][2], false, func(c):
+					say(c, Vector2(16, 27), Loc.t(key), 15, Color.WHITE, 240)
 					if col.a > 0.0:
-						c.draw_circle(Vector2(354, 25), 13, INK)
-						c.draw_circle(Vector2(354, 25), 11, col)
-					else: say(c, Vector2(330, 31), "%d/3" % (mustache_idx + 1), 15, ICE, 44))
+						c.draw_circle(Vector2(354, 21), 13, INK)
+						c.draw_circle(Vector2(354, 21), 11, col)
+					elif key == "legs": say(c, Vector2(262, 27), Loc.t("legs%d" % legs_idx), 15, ICE, 110, HORIZONTAL_ALIGNMENT_RIGHT)
+					else: say(c, Vector2(330, 27), "%d/3" % (mustache_idx + 1), 15, ICE, 44))
 
 func add_wear(x: float, y: float, kind: String, prices: Dictionary, owned: Dictionary, cur: int, setter: Callable):
+	var cols = 5 if prices.size() > 12 else 4
+	var cw = 388.0 / cols - 4.0
 	for i in range(prices.size()):
 		var cost: int = prices[i]
 		var own = owned.has(i)
 		var look = look_now({kind + "_idx": i})
-		add_card(Rect2(x + (i % 4) * 97, y + int(i / 4.0) * 89, 93, 84), func():
+		add_card(Rect2(x + (i % cols) * (cw + 4.0), y + int(i / float(cols)) * 89, cw, 84), func():
 			if own: setter.call(i)
 			elif money >= cost: money -= cost; owned[i] = true; setter.call(i)
 			else: deny()
 			, cur == i, func(c):
 				var head_only = kind in ["hat", "glasses"]
-				c.draw_set_transform(Vector2(46, 31 if head_only else 35), 0.0, Vector2.ONE * (1.45 if head_only else 1.05))
+				c.draw_set_transform(Vector2(cw * 0.5, 31 if head_only else 35), 0.0, Vector2.ONE * (1.45 if head_only else 1.05))
 				if head_only: Hero.head(c, Vector2(0, 0), look, 1.0)
 				else: Hero.torso(c, look, look["body"], 0.0, 1.0)
 				c.draw_set_transform(Vector2.ZERO)
-				c.draw_rect(Rect2(4, 55, 85, 27), Color(0.03, 0.03, 0.06, 0.88))
-				say(c, Vector2(4, 66), Loc.t("%s%d" % [kind, i]), 11, Color.WHITE, 85, HORIZONTAL_ALIGNMENT_CENTER)
+				c.draw_rect(Rect2(4, 55, cw - 8, 27), Color(0.03, 0.03, 0.06, 0.88))
+				say(c, Vector2(4, 66), Loc.t("%s%d" % [kind, i]), 11, Color.WHITE, cw - 8, HORIZONTAL_ALIGNMENT_CENTER)
 				var state = Loc.t("pet_on") if cur == i else (Loc.t("owned").strip_edges() if own else "$%d" % cost)
-				say(c, Vector2(4, 79), state, 11, AMBER if cur == i else (ICE if own else price_color(cost)), 85, HORIZONTAL_ALIGNMENT_CENTER))
+				say(c, Vector2(4, 79), state, 11, AMBER if cur == i else (ICE if own else price_color(cost)), cw - 8, HORIZONTAL_ALIGNMENT_CENTER))
