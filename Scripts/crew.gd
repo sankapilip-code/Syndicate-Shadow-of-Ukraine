@@ -220,7 +220,7 @@ func help_mates(delta: float):
 	var p = hero()
 	for id in mates:
 		var m = mates[id]
-		if p and p.hp > 0 and m.hp <= 0 and p.global_position.distance_to(m.global_position) < HELP_RANGE:
+		if p and p.hp > 0 and m.hp <= 0 and p.global_position.distance_to(m.global_position) < HELP_RANGE and world.wall_hit(p.global_position, m.global_position).is_empty():
 			m.help += delta
 			if m.help >= HELP_TIME:
 				m.help = 0.0

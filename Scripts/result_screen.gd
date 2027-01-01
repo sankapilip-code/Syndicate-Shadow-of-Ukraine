@@ -69,7 +69,7 @@ func leave(scene: String):
 		if crew.is_host():
 			var w = crew.world.waves
 			# В аренах номер рівня це лише карта, тож на наступний не переходимо
-			var lvl = crew.world.current_level if w else mini(15, crew.world.current_level + int(win))
+			var lvl = crew.world.current_level if w else mini(20, crew.world.current_level + int(win))
 			crew.net.start_level(lvl, w != null, w.mode if w else "")
 		return
 	get_tree().paused = false

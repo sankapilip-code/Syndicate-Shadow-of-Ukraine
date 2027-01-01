@@ -195,8 +195,8 @@ func load_game():
 	if data == null: data = read_save(BACKUP_PATH)
 	if data == null: return
 
-	current_level = clamp(int(data.get("current_level", 1)), 1, 15)
-	max_level = clamp(int(data.get("max_level", current_level)), current_level, 15)
+	current_level = clamp(int(data.get("current_level", 1)), 1, 20)
+	max_level = clamp(int(data.get("max_level", current_level)), current_level, 20)
 	money = max(0, int(data.get("money", 0)))
 	has_armor = bool(data.get("has_armor", false))
 	best_wave = maxi(0, int(data.get("best_wave", 0)))
@@ -207,6 +207,8 @@ func load_game():
 	var saved_endings = data.get("endings", [])
 	if typeof(saved_endings) == TYPE_ARRAY:
 		endings = saved_endings
+	# Хто вже пройшов Главу, тому друга частина відкрита одразу
+	if max_level == 15 and not endings.is_empty(): max_level = 16
 	hoodie_color = Color(
 		float(data.get("hoodie_r", 0.11)),
 		float(data.get("hoodie_g", 0.11)),

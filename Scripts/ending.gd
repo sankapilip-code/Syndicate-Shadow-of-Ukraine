@@ -162,6 +162,10 @@ func show_end_card(id: String):
 	var g = get_node("/root/Global")
 	var guards_left = get_tree().get_nodes_in_group("enemies").size() - 1
 	add_text(vbox, Loc.t("e_stats") % [world.total_enemies - guards_left, g.money, g.endings.size()], 16, Color(0.75, 0.75, 0.85))
+	add_button(vbox, Loc.t("next_level"), Color(1.0, 0.8, 0.15), func():
+		g.current_level = 16
+		g.save_game()
+		get_tree().reload_current_scene())
 	add_button(vbox, Loc.t("to_menu"), col, func(): get_tree().change_scene_to_file("res://Scenes/menu.tscn"))
 	add_button(vbox, Loc.t("e_replay"), Color(0.25, 0.85, 1.0), func(): get_tree().reload_current_scene())
 	add_button(vbox, Loc.t("e_change"), Color(1.0, 0.8, 0.15), func():

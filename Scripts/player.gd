@@ -102,7 +102,7 @@ const WEAPON_STATS = {
 	"knife":    {"type": "melee", "damage": 50, "rate": 1.5, "range": 62.0},
 	"pistol":   {"type": "gun",   "damage": 25, "rate": 0.3, "mag": 12, "reload": 1.5},
 	"uzi":      {"type": "gun",   "damage": 25, "rate": 0.1, "mag": 30, "reload": 1.8},
-	"shotgun":  {"type": "gun",   "damage": 100,"rate": 0.8, "mag": 6,  "reload": 2.5},
+	"shotgun":  {"type": "gun",   "damage": 60, "rate": 0.8, "mag": 6,  "reload": 2.5},
 	"ak47":     {"type": "gun",   "damage": 35, "rate": 0.15, "mag": 30, "reload": 2.2},
 	"sniper":   {"type": "gun",   "damage": 160, "rate": 1.0, "mag": 5, "reload": 2.4},
 	"mg":       {"type": "gun",   "damage": 28, "rate": 0.08, "mag": 100, "reload": 4.0},
@@ -494,7 +494,6 @@ func spawn_player_bullet(dir: Vector2, dmg: int, speed: float = 750.0, pierce: i
 	b.speed = speed
 	b.pierce = pierce + perks.get("pierce", 0)
 	b.bounces = perks.get("ricochet", 0)
-	b.walls = perks.get("wallbang", 0)
 	b.set("damage", dmg)
 	get_parent().add_child(b)
 	if get_parent().get("crew"): get_parent().crew.send("shot", [b.global_position, dir, speed], 0, false)

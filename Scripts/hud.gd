@@ -135,9 +135,25 @@ func draw_last_foes(p):
 		var side = dir.orthogonal() * 9.0
 		draw_colored_polygon(PackedVector2Array([tip, tip - dir * 20.0 + side, tip - dir * 20.0 - side]), Color(1.0, 0.3, 0.3, 0.8))
 
+# Хто скільки вбив: видно весь час, коли граєте разом
+func draw_kills():
+	var crew = world.crew
+	var ids = crew.net.players.keys()
+	var kills = func(id): return crew.scores.get(id, [0, 0, 0])[0]
+	ids.sort_custom(func(a, b): return kills.call(a) > kills.call(b))
+	var r = Rect2(size.x - 214, 160, 200, 24 + ids.size() * 18)
+	draw_rect(r, Color(0.03, 0.03, 0.07, 0.62))
+	text(r.position + Vector2(8, 16), Loc.t("sum_kills"), 12, Color(0.68, 0.68, 0.78), 184)
+	for row in range(ids.size()):
+		var at = r.position + Vector2(8, 34 + row * 18)
+		var col = Color(1.0, 0.82, 0.2) if row == 0 else Color.WHITE
+		text(at, str(crew.net.players[ids[row]]["nick"]), 13, col, 140)
+		text(at + Vector2(140, 0), str(kills.call(ids[row])), 13, col, 44, HORIZONTAL_ALIGNMENT_RIGHT)
+
 func _draw():
 	if not world or not world.has_node("Player"): return
 	var p = world.get_node("Player")
+	if world.crew: draw_kills()
 	draw_danger(p)
 	draw_last_foes(p)
 	var pink = Color(1.0, 0.2, 0.5)

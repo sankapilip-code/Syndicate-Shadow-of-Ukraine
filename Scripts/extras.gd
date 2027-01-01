@@ -68,7 +68,7 @@ func defending() -> bool:
 	return world.waves != null and world.waves.mode == "defend"
 
 func can_build() -> bool:
-	return defending() and not world.waves.fighting
+	return defending() # будувати можна й під час хвилі
 
 func playing() -> bool:
 	var p = hero()

@@ -345,7 +345,7 @@ func open_modes():
 	var g = get_node("/root/Global")
 	modes = Modes.new()
 	modes.look = Hero.make_look(g.menu_data)
-	var lvl = Loc.t("level") + " %d/15" % g.current_level
+	var lvl = Loc.t("level") + " %d/20" % g.current_level
 	modes.records = {"story": lvl, "waves": Loc.t("wave_best") % g.best_wave,
 		"bosses": Loc.t("wave_best") % g.best_boss,
 		"night": Loc.t("wave_best") % int(Goals.stats(g).get("best_night", 0)),
@@ -408,7 +408,7 @@ func _on_title_tap(event):
 func update_level_label():
 	var g = get_node_or_null("/root/Global")
 	var lvl = g.current_level if g else 1
-	level_lbl.text = Loc.t("level") + " %d/15: %s" % [lvl, Loc.t("l%d" % lvl)]
+	level_lbl.text = Loc.t("level") + " %d/20: %s" % [lvl, Loc.t("l%d" % lvl)]
 	var px = 17
 	while px > 11 and ThemeDB.fallback_font.get_string_size(level_lbl.text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > 310: px -= 1
 	level_lbl.add_theme_font_size_override("font_size", px)
@@ -1094,8 +1094,8 @@ func _on_ui_draw():
 	# Рівні: пройдені, поточний, закриті
 	var g = get_node_or_null("/root/Global")
 	if g:
-		for i in range(15):
-			var pip = Rect2(PANEL_X + i * 27.4, 554, 23, 6)
+		for i in range(20):
+			var pip = Rect2(PANEL_X + i * 20.55, 554, 17, 6)
 			ui_node.draw_rect(pip, AMBER if i + 1 == g.current_level else (Color(0.62, 0.65, 0.73) if i < g.max_level else Color(0.2, 0.21, 0.27)))
 	if current_tab == "lobby": return
 	var r = panel_rect()

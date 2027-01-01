@@ -51,9 +51,13 @@ func update_label():
 		_: label_node.text = Loc.t("w_" + loot_type) + " [E]"
 	label_node.visible = false
 
+# Крізь стіну чи зачинені двері нічого не підняти. Після хвилі припаси летять самі
+func reachable() -> bool:
+	return flying != null or not get_parent().has_method("wall_hit") or get_parent().wall_hit(global_position, player_in_range.global_position).is_empty()
+
 # З купи зброї підписуємо й беремо лише найближчу
 func is_nearest() -> bool:
-	if not player_in_range or loot_type in AUTO: return false
+	if not player_in_range or loot_type in AUTO or not reachable(): return false
 	var at: Vector2 = player_in_range.global_position
 	var mine = global_position.distance_squared_to(at)
 	for l in get_tree().get_nodes_in_group("loot"):
@@ -66,7 +70,7 @@ func _process(delta):
 	# Магніт баксів тягне гроші до гравця
 	if loot_type == "money":
 		for p in get_tree().get_nodes_in_group("player"):
-			if p.upgrade("magnet") > 0 and global_position.distance_to(p.global_position) < 160.0:
+			if p.upgrade("magnet") > 0 and global_position.distance_to(p.global_position) < 160.0 and get_parent().wall_hit(global_position, p.global_position).is_empty():
 				global_position = global_position.move_toward(p.global_position, 320.0 * delta)
 	label_node.visible = is_nearest() # підписи лише в зброї під ногами, решту видно з малюнка
 	if flying:
@@ -74,7 +78,7 @@ func _process(delta):
 		else:
 			global_position = global_position.move_toward(flying.global_position, 900.0 * delta)
 			if global_position.distance_to(flying.global_position) < 24.0: player_in_range = flying
-	if player_in_range and loot_type in AUTO:
+	if player_in_range and loot_type in AUTO and reachable():
 		collect()
 
 func _input(event):

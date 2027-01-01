@@ -33,7 +33,7 @@ var house = Rect2()
 const HAZARDS_SCRIPT = preload("res://Scripts/hazards.gd")
 const WAVES_SCRIPT = preload("res://Scripts/waves.gd")
 const CREW_SCRIPT = preload("res://Scripts/crew.gd")
-const BOSS_ROLES = {5: "brute", 10: "hawk"} # боси посеред гри, Глава чекає на 15 рівні
+const BOSS_ROLES = {5: "brute", 10: "hawk", 18: "brute", 20: "hawk"} # боси посеред гри, Глава чекає на 15 рівні
 var hazards: Node2D = null
 const TOUCH_SCRIPT = preload("res://Scripts/touch.gd")
 const PET_SCRIPT = preload("res://Scripts/pet.gd")
@@ -87,16 +87,16 @@ var flashbangs = []
 var frags = [] # гранати ворогів
 const FRAG_RADIUS = 115.0
 var flash_screen_alpha = 0.0
-var flashbang_ammo = 2
+var flashbang_ammo = 1
 var nades = [] # осколкові гранати гравців
 var frag_ammo = 1
 var barrels = [] # червоні бочки, що вибухають
 const BARREL_RADIUS = 150.0
 const NADE_RADIUS = 145.0
-const NADE_DAMAGE = 120 # в епіцентрі; до краю слабшає, тож гуртом усіх уже не виносить
+const NADE_DAMAGE = 100 # в епіцентрі; до краю слабшає, тож гуртом усіх уже не виносить
 const NADE_EDGE = 0.35 # частка урону на самому краю
-const MAX_NADES = 4 # більше з собою не понесеш
-const NADE_PAUSE = 1.2 # секунди між кидками
+const MAX_NADES = 3 # більше з собою не понесеш
+const NADE_PAUSE = 2.0 # секунди між кидками
 var nade_wait = 0.0
 const THROW_RANGE = 430.0
 var looks = [] # у хвилях вороги беруть вигляд із цього списку: усе запечено ще на старті
@@ -143,7 +143,6 @@ func _ready():
 		crew.world = self
 		crew.net = get_node("/root/Net")
 		add_child(crew)
-		max_event_done = true # історія Макса лише для гри наодинці
 	# Усі предмети запікаємо одразу, щоб не було ривка, коли випаде перший
 	for kind in ["money", "medkit", "ammo", "frag", "flash"] + Gun.CENTER.keys(): LOOT_SCRIPT.make_sprite(bank, kind).free()
 	prepare_looks()
@@ -161,12 +160,13 @@ func _ready():
 			cam.limit_left = int(arena.position.x) - 70; cam.limit_right = int(arena.end.x) + 70
 			cam.limit_top = int(arena.position.y) - 70; cam.limit_bottom = int(arena.end.y) + 70
 
-	if g and g.max_saved_with_us and current_level >= 13 and not waves and not online:
+	# У команді Макс завжди з вами після 5 рівня, наодинці - якщо ти його забрав
+	if g and (g.max_saved_with_us or online) and current_level >= (6 if online else 13) and not waves:
 		max_companion = MAX_SCRIPT.new()
 		max_companion.world = self
 		add_child(max_companion)
 		max_companion.start_at(Vector2(-440, 90))
-	if current_level == 5 and not online:
+	if current_level == 5 and not waves:
 		crying_max = MAX_SCRIPT.new()
 		crying_max.world = self
 		crying_max.crying = true
@@ -201,7 +201,7 @@ func level_title() -> String:
 		var top = int(WAVES_SCRIPT.Goals.stats(get_node("/root/Global")).get("best_" + waves.mode, 0))
 		return "%s: %d   •   %s" % [Loc.t("m_" + waves.mode), maxi(1, waves.wave), Loc.t("wave_best") % top]
 	if waves: return "%s %d   •   %s" % [Loc.t("wave"), maxi(1, waves.wave), Loc.t("wave_best") % WAVES_SCRIPT.best(get_node_or_null("/root/Global"))]
-	return "%s %d/15: %s" % [Loc.t("level"), current_level, Loc.t("l%d" % current_level)]
+	return "%s %d/20: %s" % [Loc.t("level"), current_level, Loc.t("l%d" % current_level)]
 
 # Після зміни мови на паузі вікна треба створити заново
 func relocalize():
@@ -790,9 +790,9 @@ func spawn_map_pickups():
 		var pos = Vector2(randf_range(r.position.x + 70, r.end.x - 70), randf_range(r.position.y + 70, r.end.y - 70))
 		var item = LOOT_SCENE.instantiate()
 		if ResourceLoader.exists("res://Scenes/loot.gd"): item.set_script(load("res://Scenes/loot.gd"))
-		if i % 3 == 0:
+		if i == 3:
 			item.set("loot_type", "medkit"); item.set("amount", 25)
-		elif i % 3 == 1:
+		elif i % 3 != 2:
 			item.set("loot_type", "ammo")
 		else:
 			item.set("loot_type", "money"); item.set("amount", randi_range(25, 60))
@@ -834,7 +834,7 @@ func prepare_looks():
 
 # Скільки разів більше ворогів, коли грають кілька людей
 func crowd() -> float:
-	return 1.0 + 0.4 * (crew.net.players.size() - 1) if crew else 1.0
+	return float(crew.net.players.size()) if crew else 1.0 # удвох - удвічі більше ворогів, утрьох - утричі
 
 # Хто трапляється на цьому рівні: [роль, зброя]
 func pick_enemy(lvl: int) -> Array:
@@ -891,6 +891,7 @@ func spawn_level_enemies():
 
 	var diff = get_node("/root/Global").settings["difficulty"]
 	var cnt = int(round((5.0 + 1.25 * current_level) * [0.75, 1.15, 1.35, 1.55][diff] * crowd())) + int(COUNT_FIX.get(current_level, 0))
+	cnt = mini(cnt, 72) # більше не вмістить ні карта, ні телефон
 	var has_boss = BOSS_ROLES.has(current_level)
 	if has_boss:
 		cnt -= 3
@@ -1002,7 +1003,17 @@ func check_story_triggers():
 		if p_pos.distance_to(clue_pos) < 65.0:
 			clue_collected = true
 			show_story_msg(Loc.t("clue%d" % current_level))
-	if current_level == 5 and not max_event_done:
+	if current_level == 5 and not max_event_done and crew and not waves:
+		# У команді паузи й вибору нема: досить, щоб хтось із вас підійшов
+		var near = p_pos.distance_to(max_toilet_pos) < 85.0
+		for m in crew.mates.values(): near = near or m.global_position.distance_to(max_toilet_pos) < 85.0
+		if near:
+			max_event_done = true
+			if crying_max:
+				crying_max.crying = false
+				crying_max.start_at(max_toilet_pos)
+			show_story_msg(Loc.t("team_max"))
+	elif current_level == 5 and not max_event_done:
 		if p_pos.distance_to(max_toilet_pos) < 85.0:
 			max_event_done = true
 			get_tree().paused = true
@@ -1010,7 +1021,10 @@ func check_story_triggers():
 			if choice_panel: choice_panel.visible = true
 
 func get_level_story(lvl: int) -> String:
-	if lvl in [1, 3, 10]: return Loc.t("story%d" % lvl)
+	if crew and lvl <= 15: # у команди свій сюжет
+		if lvl in [1, 5, 10, 13, 15]: return Loc.t("team%d" % lvl)
+		return Loc.t("team_n") % lvl
+	if lvl in [1, 3, 10, 16, 20]: return Loc.t("story%d" % lvl)
 	if lvl == 13:
 		var g = get_node_or_null("/root/Global")
 		return Loc.t("story13_max" if g and g.max_saved_with_us else "story13_alone")
@@ -1031,6 +1045,7 @@ func trigger_boss_finale(boss_node):
 	Quests.add(g, "level")
 	$Player.keep_found_weapons()
 	g.add_ending("good" if with_max else "sad")
+	g.max_level = maxi(g.max_level, 16) # відкрилась друга частина
 	var ending = ENDING_SCRIPT.new()
 	add_child(ending)
 	ending.play(self, boss_node, with_max)
@@ -1050,7 +1065,7 @@ func trigger_level_win():
 		Quests.add(g, "level")
 		# У кімнаті друга можна пройти далекий рівень, але свої рівні він не відкриває
 		if current_level <= g.max_level:
-			g.current_level = min(15, current_level + 1)
+			g.current_level = min(20, current_level + 1)
 			g.max_level = max(g.max_level, g.current_level)
 		if g.has_method("save_game"): g.save_game()
 	show_result(true, found)

@@ -6,7 +6,7 @@ const MAPS = [4, 6, 11, 14] # просторі будинки, де зручно
 const BREAK_TIME = 6.0
 const PERKS = preload("res://Scripts/perks.gd")
 const Goals = preload("res://Scripts/goals.gd")
-const MAX_ENEMIES = 32
+const MAX_ENEMIES = 32 # на одного; кожен друг додає ще 12
 
 var world = null
 var wave = 0
@@ -171,9 +171,12 @@ func boss_round():
 	var count = mini(1 + (wave - 1) / 3, 3)
 	for i in range(count):
 		world.spawn_enemy("brute" if (wave + i) % 2 == 1 else "hawk", "", far_pos()).notice_player()
-	var helpers = mini(int(mini(wave - 1, 8) * world.crowd()), MAX_ENEMIES - count)
+	var helpers = mini(int(mini(wave - 1, 8) * world.crowd()), max_enemies() - count)
 	world.total_enemies += count + helpers
 	for i in range(helpers): coming.append(world.pick_enemy(mini(wave + 1, 15)))
+
+func max_enemies() -> int:
+	return MAX_ENEMIES + 12 * (int(world.crowd()) - 1)
 
 func start_wave():
 	fighting = true
@@ -188,7 +191,7 @@ func start_wave():
 	var boss = wave % 5 == 0
 	if boss: world.spawn_enemy("brute" if wave % 10 == 5 else "hawk", "", far_pos())
 	var more = [0.8, 1.0, 1.2, 1.4][get_node("/root/Global").settings["difficulty"]]
-	var count = maxi(2, mini(int((4 + wave * 2) * more * world.crowd()), MAX_ENEMIES) - (4 if boss else 0))
+	var count = maxi(2, mini(int((4 + wave * 2) * more * world.crowd()), max_enemies()) - (4 if boss else 0))
 	world.total_enemies += count + int(boss)
 	if world.crew: world.crew.tell("wave", [wave, world.total_enemies])
 	for i in range(count):
@@ -210,8 +213,10 @@ func far_pos() -> Vector2:
 	for m in get_tree().get_nodes_in_group("mates"): heroes.append(m.global_position)
 	var found: Vector2 = heroes[0]
 	var best = 0.0
+	# На захист хати нападають лише з вулиці, тож вхід можна барикадувати
+	var street = Rect2(world.house.position.x - 900.0, -420.0, 600.0, 840.0)
 	for i in range(30):
-		var r: Rect2 = world.rooms.pick_random()["rect"].grow(-70)
+		var r: Rect2 = street if mode == "defend" else world.rooms.pick_random()["rect"].grow(-70)
 		var pos: Vector2 = world.free_pos(Vector2(randf_range(r.position.x, r.end.x), randf_range(r.position.y, r.end.y)))
 		var gap = INF
 		for hero in heroes: gap = minf(gap, pos.distance_to(hero))

@@ -5,7 +5,7 @@ extends CharacterBody2D
 
 const BULLET_SCENE = preload("res://Scenes/bullet.tscn")
 const LOOT_SCENE = preload("res://Scenes/loot.tscn")
-const WEAPON_DROP = 0.45 # шанс, що ворог впустить свою зброю
+const WEAPON_DROP = 0.18 # шанс, що ворог впустить свою зброю
 const ALERT_TIME = 9.0 # скільки секунд шукає гравця, коли не бачить його
 const Hero = preload("res://Scripts/hero_draw.gd")
 const Gun = preload("res://Scripts/gun_draw.gd")
@@ -124,13 +124,13 @@ func _ready():
 	if enemy_role == "guard":
 		max_hp = 100; speed = 215.0
 	elif enemy_role == "boss":
-		max_hp = [900, 1400, 1800, 2300][diff]; speed = 240.0
+		max_hp = [1800, 3000, 4200, 5500][diff]; speed = 240.0
 	elif enemy_role == "brute":
-		max_hp = [550, 850, 1100, 1400][diff]; speed = 175.0
+		max_hp = [1200, 2000, 2800, 3600][diff]; speed = 175.0
 		slam_cooldown = 2.0
-		plate_max = [300, 450, 600, 750][diff]
+		plate_max = [450, 700, 950, 1200][diff]
 	elif enemy_role == "hawk":
-		max_hp = [480, 750, 1000, 1300][diff]; speed = 215.0
+		max_hp = [1100, 1800, 2600, 3300][diff]; speed = 215.0
 	elif enemy_role == "dog":
 		max_hp = 35; speed = 330.0
 	elif enemy_role == "shield":
@@ -152,6 +152,10 @@ func _ready():
 	if not is_boss():
 		max_hp = int(max_hp * (1.0 + 0.05 * (level - 1)) * DIFF_HP[diff])
 		speed *= (0.88 + 0.015 * (level - 1)) * DIFF_SPEED[diff]
+	else:
+		max_hp = int(max_hp * (1.0 + 0.04 * (level - 1))) # пізні боси ще живучіші
+	# У команді вороги міцніші
+	max_hp = int(max_hp * (1.0 + 0.25 * (get_parent().crowd() - 1.0)))
 	reset_ambush()
 	# Проти гравця в бронежилеті виходять краще озброєні люди
 	var tough = g != null and g.has_armor
@@ -163,6 +167,8 @@ func _ready():
 	if tough:
 		damage_mult *= 1.12
 		reaction *= 0.85
+	damage_mult *= 1.0 + 0.12 * (get_parent().crowd() - 1.0)
+	if is_boss(): damage_mult *= 1.3
 	idle_dir = facing
 	hp = max_hp
 	plate = plate_max
@@ -1264,30 +1270,33 @@ func die(_heavy_hit: bool = false):
 		return
 	spawn_drop("money", cash)
 	var roll = randf()
-	if roll < 0.35:
+	if roll < 0.08: # аптечка - рідкість
 		spawn_drop("medkit", 25)
-	elif roll < 0.70:
+	elif roll < 0.43:
 		spawn_drop("ammo", 20)
 	# Гранати: найчастіше в тих, хто їх сам кидає
 	if enemy_role != "dog":
 		var carries = enemy_role in ["shield", "guard", "tank"] or (weapon_type in GUNS and level >= 6 - diff)
 		# У кімнаті кожен підбирає свою копію, тож на гурт шанс менший
 		var share = 1.0 / get_parent().crowd()
-		if randf() < (0.12 if carries else 0.05) * share: spawn_drop("frag", 1)
-		elif randf() < 0.05 * share: spawn_drop("flash", 1)
+		if randf() < (0.07 if carries else 0.02) * share: spawn_drop("frag", 1)
+		elif randf() < 0.03 * share: spawn_drop("flash", 1)
 	# Зброя випадає окремо від аптечок і патронів
-	if enemy_role != "boss" and Gun.CENTER.has(weapon_type) and randf() < (0.15 if weapon_type == "mg" else WEAPON_DROP): spawn_drop(weapon_type, 1)
+	if enemy_role != "boss" and Gun.CENTER.has(weapon_type) and randf() < (0.06 if weapon_type == "mg" else WEAPON_DROP): spawn_drop(weapon_type, 1)
 	fall()
 
 func spawn_drop(l_type: String, amt: int):
 	var w = get_parent().get("waves")
 	if w and w.mode == "guns" and Gun.CENTER.has(l_type): return # зброю в гонці видає сам режим
 	# У хвилях ворогів без кінця, тож гроші там скромніші. На захист хати ще треба будуватися
-	if w and l_type == "money": amt = maxi(1, int(amt * (0.7 if w.mode == "defend" else 0.4) / get_parent().crowd()))
+	# У команді ворогів більше, а здобич копіюється кожному, тож ділимо на гурт
+	if l_type == "money": amt = maxi(1, int(amt * (0.6 if not w else (0.7 if w.mode == "defend" else 0.4)) / get_parent().crowd()))
 	var item = LOOT_SCENE.instantiate()
 	if ResourceLoader.exists("res://Scenes/loot.gd"): item.set_script(load("res://Scenes/loot.gd"))
 	item.set("loot_type", l_type)
 	item.set("amount", amt)
-	item.global_position = global_position + Vector2(randf_range(-32, 32), randf_range(-26, 26))
+	var at = global_position + Vector2(randf_range(-32, 32), randf_range(-26, 26))
+	if not get_parent().wall_hit(global_position, at).is_empty(): at = global_position # не за стіну
+	item.global_position = at
 	if crew(): crew().tell("drop", [l_type, amt, item.global_position])
 	get_parent().add_child.call_deferred(item) # куля влучає посеред розрахунку фізики

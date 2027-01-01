@@ -2,9 +2,9 @@ extends CanvasLayer
 # Між хвилями гравець обирає один із трьох бонусів. Діють до кінця забігу
 
 const Loc = preload("res://Scripts/loc.gd")
-const LIST = ["dmg", "hp", "speed", "reload", "vamp", "armor", "nades", "reflect", "ricochet", "pierce", "burn", "wind", "hunter", "wallbang"]
-const MAX = {"reflect": 3, "ricochet": 1, "pierce": 2, "burn": 3, "wind": 1, "hunter": 3, "wallbang": 1, "hp": 2} # решта без межі
-const COLORS = {"dmg": Color(1.0, 0.4, 0.35), "hp": Color(0.4, 0.95, 0.5), "speed": Color(0.4, 0.85, 1.0), "reload": Color(1.0, 0.8, 0.3), "vamp": Color(0.9, 0.35, 0.6), "armor": Color(0.65, 0.7, 0.85), "nades": Color(0.7, 0.9, 0.35), "reflect": Color(0.45, 0.9, 1.0), "ricochet": Color(0.95, 0.65, 1.0), "pierce": Color(0.85, 0.9, 0.95), "burn": Color(1.0, 0.55, 0.1), "wind": Color(0.6, 1.0, 0.9), "hunter": Color(1.0, 0.25, 0.25), "wallbang": Color(0.8, 0.75, 0.6)}
+const LIST = ["dmg", "hp", "speed", "reload", "vamp", "armor", "nades", "reflect", "ricochet", "pierce", "burn", "wind", "hunter"]
+const MAX = {"reflect": 3, "ricochet": 1, "pierce": 2, "burn": 3, "wind": 1, "hunter": 3, "hp": 2} # решта без межі
+const COLORS = {"dmg": Color(1.0, 0.4, 0.35), "hp": Color(0.4, 0.95, 0.5), "speed": Color(0.4, 0.85, 1.0), "reload": Color(1.0, 0.8, 0.3), "vamp": Color(0.9, 0.35, 0.6), "armor": Color(0.65, 0.7, 0.85), "nades": Color(0.7, 0.9, 0.35), "reflect": Color(0.45, 0.9, 1.0), "ricochet": Color(0.95, 0.65, 1.0), "pierce": Color(0.85, 0.9, 0.95), "burn": Color(1.0, 0.55, 0.1), "wind": Color(0.6, 1.0, 0.9), "hunter": Color(1.0, 0.25, 0.25)}
 const GUARD = 0.7 # щоб не обрати випадково пальцем, яким щойно стріляв
 
 var world = null
