@@ -1,0 +1,12 @@
+# Запуск на сервері: docker compose up -d --build
+services:
+  relay:
+    build: .
+    ports:
+      - "24566:24566/udp"
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
