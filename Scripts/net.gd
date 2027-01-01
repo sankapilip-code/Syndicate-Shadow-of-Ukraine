@@ -7,7 +7,7 @@ signal changed # склад кімнати або стан з'єднання з�
 
 const PORT = 24565
 const MAX_PLAYERS = 4
-const VERSION = 2 # різні версії гри не з'єднуються
+const VERSION = 3 # різні версії гри не з'єднуються
 const NICK_LENGTH = 14
 const LOOK_LIMITS = {"skin_idx": 3, "hair_idx": 4, "pants_idx": 4, "hoodie_idx": 5, "hat_idx": 3, "glasses_idx": 3, "chain_idx": 3, "mustache_idx": 3}
 const WEAPONS = ["knuckles", "bat", "knife", "pistol", "uzi", "shotgun", "ak47", "sniper", "mg", "launcher", "molotov"]
@@ -37,6 +37,8 @@ var friend_ips = {}     # id -> адреса, з якої зайшов друг
 var knock_ports = [1024, 65535]
 var horde = []          # гість із непередбачуваним портом: багато сокетів, кожен зі своїм портом назовні
 var horde_size = 256
+var horde_left = 0      # скільки сокетів ще відкрити
+var horde_next = 0      # хто наступний нагадає про себе
 var tries = 0
 var typed = ""          # код друга, який уже вводили: до закриття гри, без запису на диск
 var heard = 0           # коли востаннє щось прийшло від господаря на рівні
@@ -231,7 +233,7 @@ func begin(lvl: int, waves: bool):
 	g.endless = waves
 	g.endless_map = level
 	get_tree().paused = false
-	get_tree().change_scene_to_file("res://Scenes/world.tscn")
+	g.open_level()
 
 func send_state(pos: Vector2, aim: float, vel: Vector2, gun: String, hp: int, shot: bool):
 	if active and players.size() > 1: state.rpc([pos, aim, vel, gun, hp, shot])
@@ -455,17 +457,32 @@ func raise_horde():
 	horde = []
 	tries = 0
 	retry_timer = 0.0
-	for i in horde_size:
+	horde_left = horde_size
+	horde_next = 0
+	grow_horde()
+
+# Антивірус перевіряє кожен новий сокет і пакет. Усе за один кадр давало ривок, тому на кадр маємо 2 мс
+func grow_horde():
+	var t0 = Time.get_ticks_usec()
+	while horde_left > 0 and Time.get_ticks_usec() - t0 < 2000:
 		var udp = PacketPeerUDP.new()
-		if udp.bind(0) != OK: break
+		if udp.bind(0) != OK:
+			horde_left = 0
+			break
 		udp.set_dest_address(goal["ip"], goal["port"])
 		horde.append(udp)
+		horde_left -= 1
 
 func watch_horde(delta: float):
 	retry_timer -= delta
 	if retry_timer <= 0.0:
 		retry_timer = 2.5
-		for udp in horde: udp.put_packet(PackedByteArray([255, 255, 0, 0]))
+		horde_next = 0
+	grow_horde()
+	var t0 = Time.get_ticks_usec()
+	while horde_next < horde.size() and Time.get_ticks_usec() - t0 < 2000:
+		horde[horde_next].put_packet(PackedByteArray([255, 255, 0, 0]))
+		horde_next += 1
 	for udp in horde:
 		while udp.get_available_packet_count() > 0:
 			udp.get_packet()

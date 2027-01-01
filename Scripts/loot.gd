@@ -5,6 +5,8 @@ const Gun = preload("res://Scripts/gun_draw.gd")
 @export var loot_type: String = "money"
 @export var amount: int = 25
 
+const AUTO = ["money", "medkit", "ammo", "ammo_pistol", "ammo_ak", "frag", "flash"] # піднімає без клавіші
+
 var player_in_range = null
 var bob_time = 0.0
 var visual_node: Node2D = null
@@ -44,8 +46,9 @@ func update_label():
 		"money": label_node.text = "$" + str(amount)
 		"medkit": label_node.text = Loc.t("medkit") + " +25 HP"
 		"ammo", "ammo_pistol", "ammo_ak": label_node.text = Loc.t("ammo")
+		"frag", "flash": label_node.text = Loc.t("loot_" + loot_type)
 		_: label_node.text = Loc.t("w_" + loot_type) + " [E]"
-	label_node.visible = (loot_type in ["money", "medkit", "ammo"] or player_in_range != null)
+	label_node.visible = (loot_type in AUTO or player_in_range != null)
 
 func _process(delta):
 	bob_time += delta * 4.5
@@ -55,7 +58,7 @@ func _process(delta):
 		for p in get_tree().get_nodes_in_group("player"):
 			if p.upgrade("magnet") > 0 and global_position.distance_to(p.global_position) < 160.0:
 				global_position = global_position.move_toward(p.global_position, 320.0 * delta)
-	if player_in_range and loot_type in ["money", "medkit", "ammo", "ammo_pistol", "ammo_ak"]:
+	if player_in_range and loot_type in AUTO:
 		collect()
 
 func _input(event):
@@ -107,6 +110,11 @@ static func draw_loot(v: CanvasItem, loot_type: String):
 		v.draw_set_transform(Vector2.ZERO)
 		return
 	match loot_type:
+		"frag", "flash":
+			for p in ([Vector2(-9, 2), Vector2(10, 4)] if loot_type == "frag" else [Vector2.ZERO]):
+				v.draw_set_transform(p, 0.25 if p.x > 0 else -0.15, Vector2(1.7, 1.7) if loot_type == "flash" else Vector2(1.4, 1.4))
+				Gun.grenade(v, loot_type)
+			v.draw_set_transform(Vector2.ZERO)
 		"money": # три пачки доларів із банківською стрічкою
 			for i in range(3):
 				var o = Vector2([-3.0, 4.0, 0.0][i], 6.0 - i * 7.0)

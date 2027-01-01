@@ -100,9 +100,44 @@ func draw_find_max(p):
 	var side = dir.orthogonal() * 15.0
 	draw_colored_polygon(PackedVector2Array([tip, tip - dir * 30.0 + side, tip - dir * 30.0 - side]), blue)
 
+# Червоні краї, коли здоров'я мало або щойно влучили, і дуга з того боку, звідки вдарили
+func draw_danger(p):
+	var low = clampf(1.0 - float(p.hp) / (p.max_hp * 0.35), 0.0, 1.0) * (0.75 + 0.25 * sin(Time.get_ticks_msec() * 0.006))
+	var power = clampf(maxf(low * 0.5, p.hurt_time * 0.45), 0.0, 0.5)
+	if power > 0.01:
+		var on = Color(0.85, 0.0, 0.05, power)
+		var off = Color(0.85, 0.0, 0.05, 0.0)
+		var d = minf(size.x, size.y) * 0.16
+		var out = [Vector2.ZERO, Vector2(size.x, 0), size, Vector2(0, size.y)]
+		var inner = [Vector2(d, d), Vector2(size.x - d, d), size - Vector2(d, d), Vector2(d, size.y - d)]
+		for i in range(4):
+			var k = (i + 1) % 4
+			draw_polygon(PackedVector2Array([out[i], out[k], inner[k], inner[i]]), PackedColorArray([on, on, off, off]))
+	if p.hurt_time > 0.0 and p.hurt_from.is_finite():
+		var me = world.get_viewport().get_canvas_transform() * p.global_position
+		var ang = p.global_position.angle_to_point(p.hurt_from)
+		draw_arc(me, 84.0, ang - 0.42, ang + 0.42, 16, Color(1.0, 0.15, 0.15, minf(1.0, p.hurt_time * 1.6)), 7.0)
+
+# Останніх трьох ворогів не треба шукати по всьому будинку
+func draw_last_foes(p):
+	if world.waves and not world.waves.coming.is_empty(): return
+	var foes = get_tree().get_nodes_in_group("enemies")
+	if foes.is_empty() or foes.size() > 3: return
+	var canvas = world.get_viewport().get_canvas_transform()
+	var from = canvas * p.global_position
+	for en in foes:
+		var at = canvas * en.global_position
+		if Rect2(Vector2(40, 40), size - Vector2(80, 80)).has_point(at): continue
+		var dir = (at - from).normalized()
+		var tip = from + dir * 118.0
+		var side = dir.orthogonal() * 9.0
+		draw_colored_polygon(PackedVector2Array([tip, tip - dir * 20.0 + side, tip - dir * 20.0 - side]), Color(1.0, 0.3, 0.3, 0.8))
+
 func _draw():
 	if not world or not world.has_node("Player"): return
 	var p = world.get_node("Player")
+	draw_danger(p)
+	draw_last_foes(p)
 	var pink = Color(1.0, 0.2, 0.5)
 
 	# Зверху зліва: рівень, здоров'я, гроші
@@ -114,8 +149,16 @@ func _draw():
 	draw_rect(Rect2(30, 50, 266 * hp_part, 18), hp_col)
 	text(Vector2(28, 65), "%d HP" % p.hp, 15, Color.WHITE, 270, HORIZONTAL_ALIGNMENT_CENTER)
 	text(Vector2(28, 100), "$%d" % p.money, 20, Color(0.3, 1.0, 0.5))
-	text(Vector2(120, 90), "[G] %s: %d" % [Loc.t("grenades"), world.flashbang_ammo], 13, Color(0.4, 0.85, 1.0))
-	text(Vector2(120, 108), "%s: %d" % [Loc.t("enemies"), get_tree().get_nodes_in_group("enemies").size()], 13, Color(1.0, 0.5, 0.5))
+	var x = 120.0
+	for kit in [["G", "flash", world.flashbang_ammo, Color(0.4, 0.85, 1.0)], ["Q", "frag", world.frag_ammo, Color(0.65, 0.95, 0.4)]]:
+		var tone: Color = kit[3] if kit[2] > 0 else Color(0.5, 0.5, 0.55)
+		text(Vector2(x, 90), "[%s]" % kit[0], 13, tone)
+		draw_set_transform(Vector2(x + 34, 86), 0.0, Vector2(0.9, 0.9))
+		Gun.grenade(self, kit[1])
+		draw_set_transform(Vector2.ZERO)
+		text(Vector2(x + 48, 90), "x%d" % kit[2], 14, tone)
+		x += 92.0
+	text(Vector2(120, 111), "%s: %d" % [Loc.t("enemies"), get_tree().get_nodes_in_group("enemies").size()], 13, Color(1.0, 0.5, 0.5))
 	if world.waves:
 		if not world.waves.fighting: text(Vector2(size.x * 0.5 - 250, 190), Loc.t("next_wave") % ceili(maxf(0.0, world.waves.pause)), 26, Color(1.0, 0.8, 0.3), 500, HORIZONTAL_ALIGNMENT_CENTER)
 	else:

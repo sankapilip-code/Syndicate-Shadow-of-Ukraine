@@ -46,7 +46,7 @@ func show_page(is_settings: bool):
 			crew.net.start_level(get_parent().current_level, get_parent().waves != null)
 			return
 		get_tree().paused = false
-		get_tree().reload_current_scene())
+		get_node("/root/Global").open_level())
 	add_item(vbox, Loc.t("tab_settings"), func(): show_page(true))
 	add_item(vbox, Loc.t("to_menu"), func():
 		get_tree().paused = false

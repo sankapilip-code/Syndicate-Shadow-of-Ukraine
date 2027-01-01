@@ -16,7 +16,7 @@ var money = 300
 var upgrades_lvl = {
 	"speed": 1, "reload": 1, "fire_rate": 1, "melee_dmg": 1,
 	"max_ammo": 1, "looting": 1, "stamina": 1, "crit": 1,
-	"armor": 0, "reflex": 0, "magnet": 0, "vampire": 0
+	"health": 1, "frags": 1, "armor": 0, "reflex": 0, "magnet": 0, "vampire": 0
 }
 
 var owned_weapons = {"pistol": true}
@@ -65,14 +65,17 @@ var money_lbl: Label = null
 var tab_btns = {}
 
 var armor_off = false # куплений бронежилет можна зняти
-const MENU_KEYS = ["armor_off", "upgrades_lvl", "cars", "car_id", "quests", "race_best", "owned_decor", "skin_idx", "mustache_idx", "glasses_idx", "chain_idx", "hoodie_idx", "pants_idx", "hair_idx", "hat_idx", "owned_hoodies", "owned_hats", "owned_glasses", "owned_chains"]
+var tips = [] # підказки, які вже показували (world.gd)
+const MENU_KEYS = ["tips", "armor_off", "upgrades_lvl", "cars", "car_id", "quests", "race_best", "owned_decor", "skin_idx", "mustache_idx", "glasses_idx", "chain_idx", "hoodie_idx", "pants_idx", "hair_idx", "hat_idx", "owned_hoodies", "owned_hats", "owned_glasses", "owned_chains"]
 
 func load_menu():
 	var g = get_node_or_null("/root/Global")
 	if not g: return
 	g.load_game()
+	var fresh = upgrades_lvl.duplicate()
 	for key in MENU_KEYS:
 		if g.menu_data.has(key): set(key, g.menu_data[key])
+	upgrades_lvl.merge(fresh) # прокачка, якої ще не було в старому збереженні
 	if cars.is_empty(): cars = Cars.from_old_level(int(g.menu_data.get("car_level", 0)))
 	if not cars.has(car_id): car_id = "zhuk"
 	if not cars.has("zhuk"): cars["zhuk"] = Cars.new_conf()
@@ -351,7 +354,7 @@ func start_endless():
 	g.endless = true
 	g.endless_map = map
 	g.on_foot = false
-	get_tree().change_scene_to_file("res://Scenes/world.tscn")
+	g.open_level()
 
 # Ми в гостях або ще з'єднуємось: гру запускає господар
 func is_guest() -> bool:
@@ -377,7 +380,8 @@ func _on_play():
 	g.endless = false
 	g.race_mode = false
 	g.on_foot = false
-	get_tree().change_scene_to_file("res://Scenes/drive.tscn" if Cars.ON and g.settings["bike"] else "res://Scenes/world.tscn")
+	if Cars.ON and g.settings["bike"]: get_tree().change_scene_to_file("res://Scenes/drive.tscn")
+	else: g.open_level()
 
 func start_race():
 	save_menu()
@@ -972,6 +976,7 @@ func switch_tab(tab_name: String):
 			var list = [
 				["speed", 5, 300], ["reload", 5, 300], ["fire_rate", 5, 450], ["melee_dmg", 5, 380],
 				["max_ammo", 5, 400], ["looting", 5, 550], ["stamina", 5, 350], ["crit", 5, 650],
+				["health", 5, 450], ["frags", 4, 350],
 				["armor", 1, 800], ["reflex", 1, 1100], ["magnet", 1, 900], ["vampire", 1, 1500]
 			]
 			for i in range(list.size()):
@@ -980,16 +985,16 @@ func switch_tab(tab_name: String):
 				var cur = upgrades_lvl[key]
 				var cost = list[i][2] * maxi(cur, 1)
 				var full = cur >= top
-				add_card(Rect2(x + (i % 2) * 195, y + int(i / 2.0) * 58, 189, 53), func():
+				add_card(Rect2(x + (i % 2) * 195, y + int(i / 2.0) * 50, 189, 46), func():
 					if full:
 						if key == "armor": armor_off = not armor_off
 						return
 					if money >= cost: money -= cost; upgrades_lvl[key] += 1
 					else: deny()
 					, full, func(c):
-						say(c, Vector2(12, 21), Loc.t("u_" + key), 13, Color.WHITE, 168)
-						draw_pips(c, Vector2(12, 33), cur, top, 88.0)
-						say(c, Vector2(106, 43), Loc.t("vest_off" if armor_off else "vest_on") if full and key == "armor" else Loc.t("max").strip_edges() if full else "$%d" % cost, 13, AMBER if full else price_color(cost), 74, HORIZONTAL_ALIGNMENT_RIGHT))
+						say(c, Vector2(12, 19), Loc.t("u_" + key), 13, Color.WHITE, 168)
+						draw_pips(c, Vector2(12, 29), cur, top, 88.0)
+						say(c, Vector2(106, 39), Loc.t("vest_off" if armor_off else "vest_on") if full and key == "armor" else Loc.t("max").strip_edges() if full else "$%d" % cost, 13, AMBER if full else price_color(cost), 74, HORIZONTAL_ALIGNMENT_RIGHT))
 		"settings":
 			var panel = SettingsPanel.new()
 			panel.position = Vector2(628, PANEL_Y + 46)

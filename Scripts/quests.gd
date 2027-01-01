@@ -1,6 +1,7 @@
 extends RefCounted
 # Контракти: завжди три активні завдання. Виконане забирають у меню, на його місце приходить нове
 
+# blast - вбити вибухом, plate - зламати щит, quiet - вбити тихо
 # вид: [скільки треба, приріст за кожні виконані три, нагорода, приріст нагороди]
 const KINDS = {
 	"kill": [12, 5, 80, 30],
@@ -10,6 +11,9 @@ const KINDS = {
 	"level": [2, 1, 120, 40],
 	"jump": [4, 2, 70, 25],
 	"streak": [3, 1, 80, 30],
+	"blast": [4, 2, 90, 30],
+	"plate": [3, 1, 90, 30],
+	"quiet": [3, 1, 90, 35],
 	"km": [8, 3, 90, 30]
 }
 
@@ -47,8 +51,6 @@ static func claim(q: Dictionary, i: int) -> int:
 	var x = q["list"][i]
 	if x["have"] < x["goal"]: return 0
 	q["done"] += 1
-	var taken = []
-	for k in range(q["list"].size()):
-		if k != i: taken.append(q["list"][k]["kind"])
+	var taken = q["list"].map(func(a): return a["kind"]) # і щойно виконане теж не повторюємо
 	q["list"][i] = new_quest(q["done"], taken)
 	return x["pay"]

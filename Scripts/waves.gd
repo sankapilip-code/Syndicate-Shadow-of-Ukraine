@@ -12,6 +12,7 @@ var pause = 4.0 # скільки лишилося до наступної хви
 var fighting = false
 var remote = false # гість у кімнаті: хвилі веде господар
 var call_timer = 0.0
+var coming = [] # хто ще має вийти: по двоє за раз, щоб хвиля не починалася з ривка
 
 func _ready():
 	process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -29,7 +30,9 @@ func _physics_process(delta):
 		return
 	if world.get_node("Player").hp <= 0 and not (world.crew and world.crew.friends_up()): return
 	if fighting:
-		if alive().is_empty(): finish_wave()
+		for kit in coming.slice(0, 2): world.spawn_enemy(kit[0], kit[1], far_pos()).notice_player()
+		coming = coming.slice(2)
+		if coming.is_empty() and alive().is_empty(): finish_wave()
 		else: hunt(delta)
 		return
 	pause -= delta
@@ -54,8 +57,7 @@ func start_wave():
 	world.total_enemies += count + int(boss)
 	if world.crew: world.crew.tell("wave", [wave, world.total_enemies])
 	for i in range(count):
-		var kit = world.pick_enemy(mini(wave + 1, 15))
-		world.spawn_enemy(kit[0], kit[1], far_pos())
+		coming.append(world.pick_enemy(mini(wave + 1, 15)))
 	announce(wave)
 
 func announce(n: int):
@@ -90,7 +92,8 @@ func reward(n: int):
 	if p.hp <= 0: p.get_up(0.4) # поранений встає сам, коли хвилю відбито
 	p.hp = mini(p.max_hp, p.hp + 30)
 	p.pickup_loot("ammo", 1)
-	world.flashbang_ammo = mini(5, world.flashbang_ammo + 1)
+	world.flashbang_ammo = maxi(world.flashbang_ammo, mini(5, world.flashbang_ammo + 1))
+	world.frag_ammo = maxi(world.frag_ammo, mini(5, world.frag_ammo + 1))
 	get_tree().call_group("sfx", "play", "win")
 	get_tree().call_group("fx", "number", p.global_position, "+$%d" % pay, Color(0.4, 1.0, 0.5))
 	var g = get_node_or_null("/root/Global")

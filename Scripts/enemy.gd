@@ -9,6 +9,9 @@ const WEAPON_DROP = 0.45 # шанс, що ворог впустить свою �
 const ALERT_TIME = 9.0 # скільки секунд шукає гравця, коли не бачить його
 const Hero = preload("res://Scripts/hero_draw.gd")
 const Gun = preload("res://Scripts/gun_draw.gd")
+const Loc = preload("res://Scripts/loc.gd")
+const Quests = preload("res://Scripts/quests.gd")
+const Corpse = preload("res://Scripts/corpse.gd")
 const SKINS = [Color(0.95, 0.76, 0.6), Color(0.87, 0.66, 0.5), Color(0.7, 0.48, 0.34)]
 const JACKETS = [Color(0.93, 0.66, 0.1), Color(0.78, 0.4, 0.12), Color(0.45, 0.5, 0.24), Color(0.3, 0.42, 0.6)]
 var variant = randi() % 48 # щоб бандити були різні на вигляд. Межа не дає аркушу картинок рости без кінця
@@ -82,6 +85,9 @@ var snap_ang = 0.0
 var snap_age = 0.0
 var prey: Node2D = null # на кого полює
 var prey_timer = 0.0
+var plate = 0 # скільки ще витримає щит
+var plate_max = 0
+var plate_look = -1
 var tired = 0.0 # бос відсапується: щит опущено
 var charging = false
 var busy_timer = 0.0 # готує удар і стоїть на місці
@@ -122,12 +128,14 @@ func _ready():
 	elif enemy_role == "brute":
 		max_hp = [550, 850, 1100, 1400][diff]; speed = 175.0
 		slam_cooldown = 2.0
+		plate_max = [300, 450, 600, 750][diff]
 	elif enemy_role == "hawk":
 		max_hp = [480, 750, 1000, 1300][diff]; speed = 215.0
 	elif enemy_role == "dog":
 		max_hp = 35; speed = 330.0
 	elif enemy_role == "shield":
-		max_hp = 90; speed = 150.0
+		max_hp = 75; speed = 150.0
+		plate_max = [70, 100, 125, 150][diff]
 	elif enemy_role == "medic":
 		max_hp = 60; speed = 190.0
 	elif enemy_role == "tank":
@@ -157,6 +165,7 @@ func _ready():
 		reaction *= 0.85
 	idle_dir = facing
 	hp = max_hp
+	plate = plate_max
 	
 	for child in get_children():
 		if child is CollisionShape2D:
@@ -183,7 +192,34 @@ func is_boss() -> bool:
 
 # Щит спереду ловить кулі й удари. Збоку, ззаду, під час оглушення чи втоми він не рятує
 func blocks(dir: Vector2) -> bool:
-	return enemy_role in ["shield", "brute"] and stun_timer <= 0.0 and tired <= 0.0 and facing.dot(-dir) > 0.45
+	return plate > 0 and stun_timer <= 0.0 and tired <= 0.0 and facing.dot(-dir) > 0.45
+
+# Щит приймає удар на себе, тріскається і врешті ламається
+func hit_plate(amount: int):
+	if is_dead or plate <= 0: return
+	get_tree().call_group("sfx", "play", "block")
+	get_tree().call_group("fx", "burst", global_position + facing * 26.0, Color(1.0, 0.85, 0.4), 5)
+	get_tree().call_group("fx", "number", global_position, str(amount), Color(0.55, 0.85, 1.0))
+	get_parent().tip("shield")
+	if puppet: # зламався чи ні, вирішить господар
+		crew().send("plate", [net_id, amount], 1)
+		return
+	plate = maxi(0, plate - amount)
+	notice_player()
+	if plate > 0: return
+	show_broken_plate()
+	if enemy_role == "brute": # у здорованя щит міцний: він лише опускає його і відсапується
+		plate = plate_max
+		charging = false
+		charge_timer = minf(charge_timer, 3.9)
+		tired = 2.4
+	else: stun(1.3)
+
+func show_broken_plate():
+	Quests.add(get_node_or_null("/root/Global"), "plate")
+	get_tree().call_group("sfx", "play_at", "crash", global_position)
+	get_tree().call_group("fx", "burst", global_position + facing * 26.0, Color(0.55, 0.8, 1.0), 26)
+	get_tree().call_group("fx", "number", global_position + Vector2(-50, -14), Loc.t("plate_broken"), Color(0.55, 0.9, 1.0))
 
 # Нічого не підозрює і стоїть спиною або боком
 func is_unaware(from: Vector2) -> bool:
@@ -250,6 +286,10 @@ func apply_snap(d: PackedFloat32Array):
 	aim_time = d[7]
 	aim_dir = Vector2.from_angle(d[8])
 	punch_timer = d[9]
+	var was = plate
+	plate = clampi(int(d[10]), 0, 5000)
+	plate_max = maxi(plate_max, plate) # складність у господаря може бути інша
+	if was > 0 and plate == 0: show_broken_plate()
 	if alert_timer > 0.0: get_parent().alarm = true
 
 func follow_host(delta: float):
@@ -279,6 +319,18 @@ func puppet_die(by_me: bool):
 	get_tree().call_group("sfx", "play", "kill")
 	get_tree().call_group("fx", "burst", global_position, Color(0.6, 0.03, 0.08), 18)
 	reward(by_me)
+	fall()
+
+# Тіло падає й трохи лежить, а сам ворог зникає одразу
+func fall():
+	if not parts.is_empty():
+		var hero = nearest_player()
+		var away = signf(global_position.x - hero.global_position.x) if hero else 1.0
+		enemy_visual.visible = true
+		overlay.queue_free()
+		remove_child(enemy_visual)
+		Corpse.add(get_parent(), enemy_visual, parts, global_position, away, enemy_role == "dog", body_scale)
+		parts = {}
 	queue_free()
 
 # Серія й гроші тому, хто добив, а досвіду вчаться всі
@@ -755,7 +807,9 @@ func build_look():
 	add_part("gun", bank.sprite("gun %s %s %s" % [held, coat, glove], Vector2(110, 56), Vector2(10, 28), func(v):
 		Gun.weapon(v, held)
 		Gun.hands(v, held, coat.darkened(0.12), glove)))
-	if role in ["shield", "brute"]: add_part("shield", bank.sprite("riot shield " + role, Vector2(20, 60), Vector2(8, 30), func(v): draw_shield(v, role)))
+	if role in ["shield", "brute"]:
+		for i in range(3): plate_cells.append(bank.bake("riot shield %s %d" % [role, i], Vector2(20, 60), Vector2(8, 30), func(v): draw_shield(v, role, i)))
+		add_part("shield", bank.sprite("riot shield %s 0" % role, Vector2.ZERO, Vector2.ZERO, Callable()))
 	parts["shadow"].position = Vector2(0, 26.5 * body_scale)
 	parts["shadow"].scale = Vector2.ONE * body_scale
 	add_overlay()
@@ -910,7 +964,9 @@ func bend_dog_leg(i: int, mirror: Transform2D, hip: Vector2, foot: Vector2):
 	parts["thigh%d" % i].transform = mirror * Transform2D(up.angle() - PI * 0.5, Vector2(1.0, up.length() / 7.0), 0.0, hip)
 	parts["shin%d" % i].transform = mirror * Transform2D(down.angle() - PI * 0.5, Vector2(1.0, down.length() / 7.0), 0.0, knee)
 
-static func draw_shield(v: CanvasItem, role: String):
+var plate_cells = [] # цілий щит, тріснутий і майже зламаний
+
+static func draw_shield(v: CanvasItem, role: String, cracks: int = 0):
 	var col = Color(0.42, 0.45, 0.5) if role == "brute" else Color(0.13, 0.16, 0.22)
 	v.draw_line(Vector2(-5, 0), Vector2(0, 0), Hero.BLACK, 5.0)
 	var pts = PackedVector2Array([Vector2(0, -27), Vector2(5, -23), Vector2(8, -12), Vector2(9, 0), Vector2(8, 12), Vector2(5, 23), Vector2(0, 27), Vector2(-2, 24), Vector2(2, 0), Vector2(-2, -24)])
@@ -919,6 +975,14 @@ static func draw_shield(v: CanvasItem, role: String):
 	if role == "brute":
 		for y in [-18.0, -9.0, 0.0, 9.0, 18.0]: v.draw_circle(Vector2(4.4 - absf(y) * 0.09, y), 1.5, Color(0.9, 0.75, 0.3))
 	else: v.draw_line(Vector2(4.8, -8), Vector2(4.8, 8), Color(0.45, 0.8, 1.0, 0.9), 3.0) # скло
+	var crack = Color(0.95, 0.97, 1.0)
+	if cracks > 0:
+		v.draw_polyline(PackedVector2Array([Vector2(7, -15), Vector2(3, -11), Vector2(6, -7), Vector2(1, -3)]), crack, 1.3)
+		v.draw_line(Vector2(3, -11), Vector2(0, -16), crack, 1.1)
+	if cracks > 1:
+		v.draw_polyline(PackedVector2Array([Vector2(8, 4), Vector2(3, 8), Vector2(6, 13), Vector2(0, 18)]), crack, 1.4)
+		v.draw_line(Vector2(3, 8), Vector2(1, 3), crack, 1.2)
+		v.draw_colored_polygon(PackedVector2Array([Vector2(9, -5), Vector2(9.5, 4), Vector2(5, 0)]), Hero.BLACK)
 
 func add_part(id: String, node: Node2D):
 	parts[id] = node
@@ -945,7 +1009,7 @@ func pose():
 	for id in (["body", "gun"] if enemy_role != "dog" else parts):
 		if parts.has(id) and id != "shadow": parts[id].modulate = tint
 	# Смужку перемальовуємо, лише коли на ній щось змінилося
-	var state = [hp, max_hp, facing if muzzle_flash > 0 else null, [aim_time, global_position] if aim_time > 0.0 else null]
+	var state = [hp, max_hp, plate, facing if muzzle_flash > 0 else null, [aim_time, global_position] if aim_time > 0.0 else null]
 	if state != overlay_state:
 		overlay_state = state
 		overlay.queue_redraw()
@@ -961,6 +1025,11 @@ func pose_human():
 	parts["body"].transform = Transform2D(Hero.lean(walk), Vector2(sc * face_flip, sc), 0.0, Vector2(0, up * sc))
 	parts["gun"].transform = gun_place()
 	if parts.has("shield"):
+		parts["shield"].visible = plate > 0
+		var worn = 0 if plate * 3 > plate_max * 2 else (1 if plate * 3 > plate_max else 2)
+		if worn != plate_look:
+			plate_look = worn
+			parts["shield"].show_cell(plate_cells[worn])
 		# Втомлений або оглушений опускає щит убік
 		var side = 1.5 if tired > 0.0 or stun_timer > 0.0 else 0.0
 		var way = facing.rotated(side * face_flip)
@@ -980,6 +1049,9 @@ func draw_overlay():
 	v.draw_rect(Rect2(-18, -42, 36, 4), Color(0.1, 0.05, 0.05, 0.9))
 	var hp_col = Color(1.0, 0.78, 0.1) if is_boss() else Color(1.0, 0.2, 0.25)
 	v.draw_rect(Rect2(-17, -41, 34.0 * (float(hp) / max_hp), 2.5), hp_col)
+	if plate > 0: # блакитна смужка: скільки ще витримає щит
+		v.draw_rect(Rect2(-18, -48, 36, 4), Color(0.05, 0.07, 0.1, 0.9))
+		v.draw_rect(Rect2(-17, -47, 34.0 * plate / maxi(1, plate_max), 2.5), Color(0.4, 0.8, 1.0))
 
 	if muzzle_flash > 0:
 		v.draw_set_transform_matrix(gun_place())
@@ -1181,8 +1253,9 @@ func die(_heavy_hit: bool = false):
 	if enemy_role in ["brute", "hawk"]: # нагорода за боса
 		for i in range(6): spawn_drop("money", 50 if enemy_role == "brute" else 90)
 		spawn_drop("medkit", 25)
+		for i in range(2): spawn_drop("frag", 1)
 		spawn_drop("launcher" if enemy_role == "brute" else "sniper", 1)
-		queue_free()
+		fall()
 		return
 	spawn_drop("money", cash)
 	var roll = randf()
@@ -1190,9 +1263,14 @@ func die(_heavy_hit: bool = false):
 		spawn_drop("medkit", 25)
 	elif roll < 0.70:
 		spawn_drop("ammo", 20)
+	# Гранати: найчастіше в тих, хто їх сам кидає
+	if enemy_role != "dog":
+		var carries = enemy_role in ["shield", "guard", "tank"] or (weapon_type in GUNS and level >= 6 - diff)
+		if randf() < (0.34 if carries else 0.2): spawn_drop("frag", 1)
+		elif randf() < 0.12: spawn_drop("flash", 1)
 	# Зброя випадає окремо від аптечок і патронів
 	if enemy_role != "boss" and Gun.CENTER.has(weapon_type) and randf() < (0.15 if weapon_type == "mg" else WEAPON_DROP): spawn_drop(weapon_type, 1)
-	queue_free()
+	fall()
 
 func spawn_drop(l_type: String, amt: int):
 	var item = LOOT_SCENE.instantiate()

@@ -31,13 +31,13 @@ func _on_body_entered(body):
 	if (body.name == "Player") == is_enemy_bullet and body.has_method("take_damage"):
 		if hit_list.has(body): return
 		if pierce == 0 and body.has_method("blocks") and body.blocks(direction):
-			get_tree().call_group("sfx", "play", "block")
-			get_tree().call_group("fx", "burst", global_position, Color(1.0, 0.85, 0.4), 5)
+			body.hit_plate(damage)
 			body.alert(global_position - direction * 300.0)
 			queue_free()
 			return
 		hit_list.append(body)
-		body.take_damage(damage)
+		if is_enemy_bullet: body.take_damage(damage, false, global_position - direction * 200.0)
+		else: body.take_damage(damage)
 		if pierce > 0: pierce -= 1
 		else: queue_free()
 	elif body is StaticBody2D:

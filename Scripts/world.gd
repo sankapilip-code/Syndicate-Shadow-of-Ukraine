@@ -79,6 +79,12 @@ var frags = [] # гранати ворогів
 const FRAG_RADIUS = 115.0
 var flash_screen_alpha = 0.0
 var flashbang_ammo = 2
+var nades = [] # осколкові гранати гравців
+var frag_ammo = 1
+const NADE_RADIUS = 145.0
+const NADE_DAMAGE = 150
+const THROW_RANGE = 430.0
+var looks = [] # у хвилях вороги беруть вигляд із цього списку: усе запечено ще на старті
 
 var clue_pos = Vector2.ZERO
 var clue_collected = false
@@ -124,7 +130,8 @@ func _ready():
 		add_child(crew)
 		max_event_done = true # історія Макса лише для гри наодинці
 	# Усі предмети запікаємо одразу, щоб не було ривка, коли випаде перший
-	for kind in ["money", "medkit", "ammo"] + Gun.CENTER.keys(): LOOT_SCRIPT.make_sprite(bank, kind).free()
+	for kind in ["money", "medkit", "ammo", "frag", "flash"] + Gun.CENTER.keys(): LOOT_SCRIPT.make_sprite(bank, kind).free()
+	prepare_looks()
 	spawn_level_enemies()
 	spawn_map_pickups()
 	if has_node("Player"):
@@ -133,6 +140,7 @@ func _ready():
 			if $Player.get("money") != null: $Player.money = g.money
 			if $Player.has_method("apply_saved_loadout"): $Player.apply_saved_loadout()
 		start_money = $Player.money
+		frag_ammo = 1 + $Player.bonus("frags")
 		var cam = $Player.get_node_or_null("Camera2D")
 		if cam: # камера не показує порожнечу за краєм карти
 			cam.limit_left = int(arena.position.x) - 70; cam.limit_right = int(arena.end.x) + 70
@@ -178,7 +186,7 @@ func _unhandled_input(event):
 				if crew.is_host(): crew.net.start_level(current_level, waves != null)
 				return
 			get_tree().paused = false
-			get_tree().reload_current_scene()
+			get_node("/root/Global").open_level()
 			return
 		if get_tree().paused: return
 
@@ -187,6 +195,7 @@ func _unhandled_input(event):
 		if has_node("Player") and ($Player.hp <= 0 or $Player.frozen): return
 		if event.physical_keycode == KEY_G and flashbang_ammo > 0 and has_node("Player"):
 			throw_flashbang()
+		elif event.physical_keycode == KEY_Q and frag_ammo > 0 and has_node("Player"): throw_nade()
 		elif event.physical_keycode in [KEY_E, KEY_F] and has_node("Player"):
 			if near_trunk(): open_trunk()
 			else: kick_nearest_door()
@@ -217,11 +226,53 @@ func open_trunk():
 func throw_flashbang():
 	flashbang_ammo -= 1
 	var p_pos = $Player.global_position
-	var dir = (get_global_mouse_position() - p_pos).normalized()
-	if dir == Vector2.ZERO: dir = Vector2.RIGHT
 	# Починає від гравця, а не за 24 пікселі попереду: інакше граната з'являлась уже за стіною
-	add_flashbang(p_pos, dir * 680.0, true)
-	if crew: crew.send("flash", [p_pos, dir * 680.0])
+	var vel = throw_speed(p_pos)
+	add_flashbang(p_pos, vel, true)
+	if crew: crew.send("flash", [p_pos, vel])
+
+# Граната гальмує так, що зупиняється там, куди показує приціл
+func throw_speed(from: Vector2) -> Vector2:
+	var way = get_global_mouse_position() - from
+	if way == Vector2.ZERO: way = Vector2.RIGHT
+	return way.normalized() * clampf(way.length(), 70.0, THROW_RANGE) * 5.0
+
+# Осколкова граната: випадає з ворогів, кидають на Q
+func throw_nade():
+	frag_ammo -= 1
+	var from = $Player.global_position
+	var vel = throw_speed(from)
+	add_nade(from, vel, int(NADE_DAMAGE * (1.0 + 0.03 * $Player.skill_level())), true)
+	get_tree().call_group("sfx", "play", "swing_bat")
+	if crew: crew.send("nade", [from, vel])
+
+# mine = false: граната друга, урон ворогам рахує його гра
+func add_nade(pos: Vector2, vel: Vector2, dmg: int, mine: bool):
+	var n = {"pos": pos, "vel": vel, "timer": 1.1, "spin": 0.0, "damage": dmg, "mine": mine}
+	move_grenade(n, 0.02)
+	nades.append(n)
+
+func update_nades(delta: float):
+	for i in range(nades.size() - 1, -1, -1):
+		var n = nades[i]
+		move_grenade(n, delta)
+		n["spin"] += n["vel"].length() * delta * 0.05
+		n["vel"] *= exp(-5.0 * delta)
+		n["timer"] -= delta
+		if n["timer"] > 0.0: continue
+		nades.remove_at(i)
+		blast(n["pos"], NADE_RADIUS, n["damage"], 30 if n["mine"] else 0, n["mine"])
+
+# Підказка з'являється один раз за всю гру
+func tip(key: String):
+	var g = get_node_or_null("/root/Global")
+	if not g: return
+	var seen = g.menu_data.get("tips")
+	if typeof(seen) != TYPE_ARRAY: seen = []
+	if seen.has(key): return
+	seen.append(key)
+	g.menu_data["tips"] = seen
+	show_story_msg(Loc.t("tip_" + key))
 
 func add_flashbang(pos: Vector2, vel: Vector2, mine: bool):
 	var fb = {"pos": pos, "vel": vel, "timer": 1.35, "spin": 0.0, "mine": mine}
@@ -291,7 +342,9 @@ func blast(pos: Vector2, radius: float, dmg: int, hero_dmg: int, mine: bool = tr
 	if has_node("Player") and hero_dmg > 0: victims.append($Player)
 	for v in victims:
 		if not is_instance_valid(v) or v.global_position.distance_to(pos) > radius: continue
-		if wall_hit(pos, v.global_position).is_empty(): v.take_damage(hero_dmg if v.is_in_group("player") else dmg)
+		if wall_hit(pos, v.global_position).is_empty(): 
+			v.take_damage(hero_dmg if v.is_in_group("player") else dmg)
+			if v.is_in_group("enemies") and v.is_dead: Quests.add(get_node_or_null("/root/Global"), "blast")
 
 func kick_nearest_door():
 	if not has_node("Player"): return
@@ -671,6 +724,7 @@ func spawn_map_pickups():
 		else:
 			item.set("loot_type", "money"); item.set("amount", randi_range(25, 60))
 		# На кожному рівні десь лежить зброя ближнього бою
+		if i == 1: item.set("loot_type", "frag")
 		if i == 0: item.set("loot_type", ["bat", "bat", "knife", "knuckles"].pick_random())
 		item.global_position = free_pos(pos)
 		add_child(item)
@@ -679,11 +733,31 @@ func spawn_map_pickups():
 func spawn_enemy(role: String, weapon: String, pos: Vector2) -> Node2D:
 	var e = ENEMY_SCENE.instantiate()
 	e.global_position = pos
+	if not looks.is_empty(): e.variant = looks.pick_random()
 	e.set("enemy_role", role)
 	e.set("weapon_type", {"brute": "bat", "hawk": "sniper", "dog": "bite", "medic": "pistol"}.get(role, weapon))
 	add_child(e)
 	if crew: crew.enemy_added(e)
 	return e
+
+# Нових ворогів посеред бою малюємо з готових картинок. Без цього кожна хвиля починалася з ривка
+func prepare_looks():
+	var kits = []
+	if current_level == 10: kits = [["dog", "bite"]]
+	if waves:
+		kits = [["dog", "bite"], ["medic", "pistol"], ["shield", "pistol"], ["shield", "bat"], ["brute", "bat"], ["hawk", "sniper"], ["guard", "mg"], ["runner", "knife"], ["runner", "bat"]]
+		for gun in ["pistol", "knife", "bat", "uzi", "shotgun", "ak47"]:
+			for role in ["bandit", "guard", "tank"]: kits.append([role, gun])
+		for i in range(6): looks.append((current_level * 7 + i * 11) % 48) # у всіх у кімнаті однакові
+	for kit in kits:
+		for look in (looks if waves else [0, 1, 2]):
+			var e = ENEMY_SCENE.instantiate()
+			e.puppet = true
+			e.enemy_role = kit[0]
+			e.weapon_type = kit[1]
+			e.variant = look
+			add_child(e)
+			e.free()
 
 # Скільки разів більше ворогів, коли грають кілька людей
 func crowd() -> float:
@@ -718,6 +792,7 @@ func raise_alarm():
 
 func on_silent_kill(p: Node2D):
 	silent_kills += 1
+	Quests.add(get_node_or_null("/root/Global"), "quiet")
 	p.money += 10
 	get_tree().call_group("fx", "number", p.global_position, Loc.t("silent") + " +$10", Color(0.55, 0.85, 1.0))
 
@@ -782,6 +857,7 @@ func _process(delta):
 		entered = true
 		$Player.shield_timer = maxf($Player.shield_timer, 1.5)
 	update_frags(delta)
+	update_nades(delta)
 	for d in doors:
 		d["angle"] = lerp_angle(d["angle"], d["target_angle"], delta * 12.0)
 		if not d["is_open"] and has_node("Player") and $Player.visible:
@@ -961,6 +1037,9 @@ func _draw():
 		draw_polyline(area + PackedVector2Array([area[0]]), Color(1.0, 0.2, 0.15, 0.7), 2.0)
 		var t = minf(1.0, f["time"] / 0.6)
 		draw_grenade("frag", frag_pos(f), sin(t * PI) * 34.0, t * 13.0, blink)
+	for n in nades:
+		draw_arc(n["pos"], NADE_RADIUS, 0, TAU, 48, Color(1.0, 0.7, 0.2, 0.35), 2.0)
+		draw_grenade("frag", n["pos"], maxf(0.0, n["timer"] - 0.6) * 60.0, n["spin"], n["timer"] < 0.5 and fmod(n["timer"], 0.16) < 0.08)
 	for fb in flashbangs:
 		draw_grenade("flash", fb["pos"], maxf(0.0, fb["timer"] - 0.75) * 40.0, fb["spin"], fb["timer"] < 0.5 and fmod(fb["timer"], 0.16) < 0.08)
 	if flash_screen_alpha > 0.0:
@@ -1058,15 +1137,15 @@ func create_max_choice_menu():
 
 func create_story_popup():
 	story_panel = PanelContainer.new(); story_panel.visible = false
-	story_panel.custom_minimum_size = Vector2(500, 80)
+	story_panel.custom_minimum_size = Vector2(540, 60)
 	story_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	story_panel.offset_left = -250; story_panel.offset_right = 250; story_panel.offset_top = 125
+	story_panel.offset_left = -250; story_panel.offset_right = 290; story_panel.offset_top = 66
 	var sb = StyleBoxFlat.new(); sb.bg_color = Color(0.05, 0.04, 0.1, 0.95); sb.border_color = Color(1.0, 0.8, 0.2)
 	sb.set_border_width_all(2); sb.set_corner_radius_all(10); sb.set_content_margin_all(16)
 	story_panel.add_theme_stylebox_override("panel", sb)
 	$CanvasLayer.add_child(story_panel)
 	story_label = Label.new(); story_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; story_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	story_label.add_theme_font_size_override("font_size", 17); story_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	story_label.add_theme_font_size_override("font_size", 16); story_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	story_panel.add_child(story_label)
 
 func show_story_msg(txt: String):

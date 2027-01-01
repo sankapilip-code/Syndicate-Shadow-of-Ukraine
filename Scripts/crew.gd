@@ -13,15 +13,17 @@ const SEND_TIME = 0.05
 const LOST_AFTER = 2500 # мс без новин: гравець вийшов із рівня
 const HELP_RANGE = 62.0
 const HELP_TIME = 2.5
-const SNAP = 11 # чисел на одного ворога у знімку
+const SNAP = 12 # чисел на одного ворога у знімку
 const SNAP_PART = 22 # ворогів в одному пакеті
 const ROLES = ["bandit", "tank", "runner", "guard", "dog", "shield", "medic", "brute", "hawk", "boss"]
-const GUARDED = ["money", "medkit", "ammo"] # предмети, крім зброї
+const GUARDED = ["money", "medkit", "ammo", "frag", "flash"] # предмети, крім зброї
 
 # Повідомлення: [чи лише від господаря, типи даних]
 const RULES = {
 	"here": [false, []],
 	"hit": [false, [TYPE_INT, TYPE_INT]],
+	"plate": [false, [TYPE_INT, TYPE_INT]],
+	"nade": [false, [TYPE_VECTOR2, TYPE_VECTOR2]],
 	"stun": [false, [TYPE_INT, TYPE_FLOAT]],
 	"shot": [false, [TYPE_VECTOR2, TYPE_VECTOR2, TYPE_FLOAT]],
 	"shell": [false, [TYPE_VECTOR2, TYPE_VECTOR2]],
@@ -234,7 +236,7 @@ func send_snapshot():
 			foes.erase(id)
 			continue
 		var flags = int(e.alert_timer > 0.0) + 2 * int(e.stun_timer > 0.0) + 4 * int(e.tired > 0.0)
-		data.append_array(PackedFloat32Array([id, e.global_position.x, e.global_position.y, e.velocity.x, e.velocity.y, e.facing.angle(), e.hp, flags, e.aim_time, e.aim_dir.angle(), e.punch_timer]))
+		data.append_array(PackedFloat32Array([id, e.global_position.x, e.global_position.y, e.velocity.x, e.velocity.y, e.facing.angle(), e.hp, flags, e.aim_time, e.aim_dir.angle(), e.punch_timer, e.plate]))
 		if data.size() >= SNAP * SNAP_PART:
 			net.send_snap(data, ready_peers.keys())
 			data = PackedFloat32Array()
@@ -305,6 +307,10 @@ func on_event(from: int, kind, data):
 		"hit":
 			var e = foes.get(data[0])
 			if is_host() and e != null and is_instance_valid(e): e.take_damage(clampi(data[1], 0, 4000), from)
+		"plate":
+			var e = foes.get(data[0])
+			if is_host() and e != null and is_instance_valid(e): e.hit_plate(clampi(data[1], 0, 4000))
+		"nade": world.add_nade(data[0], data[1].limit_length(2200.0), 0, false)
 		"stun":
 			var e = foes.get(data[0])
 			if is_host() and e != null and is_instance_valid(e): e.stun(clampf(data[1], 0.0, 5.0))
@@ -317,7 +323,7 @@ func on_event(from: int, kind, data):
 		"bottle":
 			world.hazards.throw_bottle(data[0], data[1], false)
 			heard(data[0])
-		"flash": world.add_flashbang(data[0], data[1].limit_length(900.0), false)
+		"flash": world.add_flashbang(data[0], data[1].limit_length(2200.0), false)
 		"door": if data[0] >= 0 and data[0] < world.doors.size(): world.open_door(world.doors[data[0]], data[1], false)
 		"revive": if p and p.hp <= 0: p.get_up(0.4)
 		"spawn":

@@ -66,6 +66,13 @@ var temp_weapons: Array = [] # підібрана на рівні зброя: с
 var best_streak = 0
 var step_timer = 0.0
 var empty_click = 0.0
+# Ривок на пробіл: коротка мить, коли не влучити. Забирає витривалість
+const DASH_COST = 30.0
+var dash_timer = -1.0
+var dash_dir = Vector2.ZERO
+var dash_held = false
+var hurt_time = 0.0 # панель показує, звідки вдарили
+var hurt_from = Vector2.INF
 
 const WEAPON_STATS = {
 	"knuckles": {"type": "melee", "damage": 20, "rate": 0.5, "range": 52.0},
@@ -98,7 +105,7 @@ func _ready():
 			child.position = Vector2(0, 4)
 			
 	apply_saved_loadout()
-	max_hp += 3 * skill_level()
+	max_hp += 3 * skill_level() + 10 * bonus("health")
 	hp = max_hp
 	var ammo_mult = 1.0 + 0.25 * bonus("max_ammo")
 	for key in AMMO_BOX: set(key + "_reserve", int(get(key + "_reserve") * ammo_mult))
@@ -239,6 +246,8 @@ func _physics_process(delta):
 	if block_broken_timer > 0: block_broken_timer -= delta
 	if block_hit_cooldown > 0: block_hit_cooldown -= delta
 	if empty_click > 0: empty_click -= delta
+	if hurt_time > 0: hurt_time -= delta
+	if dash_timer > -1.0: dash_timer -= delta
 	recoil_offset = lerp(recoil_offset, 0.0, delta * 18.0)
 	
 	if stun_timer > 0 or frozen:
@@ -276,6 +285,10 @@ func _physics_process(delta):
 	var cur_speed = BLOCK_SPEED if is_blocking else SPEED * (1.0 + 0.05 * bonus("speed"))
 	if current_weapon == "mg": cur_speed *= 0.82 # важкий
 	velocity = velocity.move_toward(input_dir * cur_speed, delta * 2800.0)
+	var dash_key = Input.is_physical_key_pressed(KEY_SPACE)
+	if dash_key and not dash_held: dash(input_dir)
+	dash_held = dash_key
+	if dash_timer > 0.0: velocity = dash_dir * (720.0 if current_weapon == "mg" else 880.0)
 	walk_power = move_toward(walk_power, minf(1.0, velocity.length() / 150.0), delta * 7.0)
 	if velocity.length() > 10.0:
 		walk_time += delta * velocity.length() * 0.055
@@ -293,6 +306,15 @@ func _physics_process(delta):
 			try_melee()
 			
 	pose()
+
+func dash(dir: Vector2):
+	if dash_timer > -0.25 or stamina < DASH_COST or block_broken_timer > 0: return
+	stamina -= DASH_COST * (1.0 - 0.12 * bonus("stamina"))
+	dash_dir = dir if dir != Vector2.ZERO else aim_dir()
+	dash_timer = 0.16
+	is_blocking = false
+	get_tree().call_group("sfx", "play", "swing_knuckles")
+	get_tree().call_group("fx", "burst", global_position + Vector2(0, 20), Color(0.8, 0.8, 0.85, 0.7), 10)
 
 func aim_dir() -> Vector2:
 	return (get_global_mouse_position() - global_position).normalized()
@@ -403,7 +425,8 @@ func try_melee():
 		if to_en.length() <= stats["range"] and dir.dot(to_en.normalized()) > 0.25 and not wall_between(en.global_position):
 			if en.has_method("take_damage"):
 				if en.blocks(dir):
-					get_tree().call_group("sfx", "play", "block")
+					# Бита трощить щит найкраще
+					en.hit_plate(int(stats["damage"] * (2.0 if current_weapon == "bat" else 1.0) * (1.0 + 0.2 * bonus("melee_dmg"))))
 					en.alert(global_position)
 					continue
 				get_tree().call_group("sfx", "play", "hit_" + current_weapon)
@@ -414,8 +437,8 @@ func try_melee():
 					else: dmg *= 3.0
 					if dmg >= en.hp: get_parent().on_silent_kill(self)
 				en.take_damage(int(ceil(dmg)))
-func take_damage(amount: int, heavy_hit: bool = false):
-	if hp <= 0 or in_safe_zone or shield_timer > 0: return
+func take_damage(amount: int, heavy_hit: bool = false, from: Vector2 = Vector2.INF):
+	if hp <= 0 or in_safe_zone or shield_timer > 0 or dash_timer > -0.05: return
 	# Після влучання є мить перепочинку, щоб кілька ворогів не вбивали миттєво
 	if Engine.get_physics_frames() * 1000 / Engine.physics_ticks_per_second < next_hit_ms: return
 	next_hit_ms = Engine.get_physics_frames() * 1000 / Engine.physics_ticks_per_second + [350, 170, 110, 70][get_node("/root/Global").settings["difficulty"]]
@@ -436,6 +459,16 @@ func take_damage(amount: int, heavy_hit: bool = false):
 	get_tree().call_group("sfx", "play", "hurt")
 	get_tree().call_group("fx", "burst", global_position, Color(0.85, 0.1, 0.15), 8)
 	get_tree().call_group("fx", "shake", 7.0)
+	hurt_time = 0.9
+	if get_parent().has_method("tip"): get_parent().tip("dash")
+	hurt_from = from if from.is_finite() else nearest_foe()
+
+# Хто б'є впритул. INF: невідомо звідки
+func nearest_foe() -> Vector2:
+	var best = Vector2.INF
+	for en in get_tree().get_nodes_in_group("enemies"):
+		if en.global_position.distance_to(global_position) < minf(130.0, best.distance_to(global_position) if best.is_finite() else 130.0): best = en.global_position
+	return best
 
 func die(_heavy: bool = false):
 	# Захист: якщо старий скрипт викличе die(), знімаємо 25 HP замість миттєвої смерті
@@ -446,6 +479,10 @@ func pickup_loot(l_type: String, amt: int):
 		hp = min(max_hp, hp + 25)
 	elif l_type in ["ammo", "ammo_pistol", "ammo_ak"]:
 		for key in AMMO_BOX: set(key + "_reserve", get(key + "_reserve") + AMMO_BOX[key])
+	elif l_type == "frag":
+		get_parent().frag_ammo = mini(9, get_parent().frag_ammo + 1)
+		get_parent().tip("frag")
+	elif l_type == "flash": get_parent().flashbang_ammo = mini(9, get_parent().flashbang_ammo + 1)
 	elif WEAPON_STATS.has(l_type):
 		if not owned_weapons.has(l_type):
 			owned_weapons.append(l_type)
@@ -515,6 +552,7 @@ func pose():
 		parts["state"] = state
 		parts["body"].show_cell(bake_torso(bank, look.duplicate(), col, flip))
 		parts["gun"].show_cell(bake_gun(bank, look, current_weapon))
+	hero_visual.modulate.a = 0.55 if dash_timer > 0.0 else 1.0
 	parts["body"].transform = Transform2D(Hero.lean(walk), Vector2(0, bounce))
 	var swing = sin(swing_timer * 25.0) * 1.2 if swing_timer > 0 else 0.0
 	var turn = mouse_dir.angle() + swing

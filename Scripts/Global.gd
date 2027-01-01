@@ -46,6 +46,7 @@ func _ready():
 	apply_settings()
 
 func _process(_delta):
+	push_save()
 	if fps_label.visible: fps_label.text = "FPS %d" % Engine.get_frames_per_second()
 
 # Гра у фоні (перейшли в Discord чи браузер) не повинна вантажити комп'ютер.
@@ -74,8 +75,53 @@ func apply_settings():
 	if settings["fullscreen"] != is_full:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if settings["fullscreen"] else DisplayServer.WINDOW_MODE_WINDOWED)
 
+# Запис на диск іде окремим потоком: антивірус перевіряє файл, і гра завмирала на кожній монеті
+var to_write = null
+var write_task = -1
+const BACKUP_PATH = "user://savegame.bak"
+
 func save_game():
-	var data = {
+	# Копія, щоб гра могла міняти дані, поки попередні ще пишуться
+	to_write = save_data().duplicate(true)
+	push_save()
+	if not is_inside_tree(): finish_save() # гра вже закривається, чекати кадру нікому
+
+func push_save():
+	if write_task >= 0:
+		if not WorkerThreadPool.is_task_completed(write_task): return
+		WorkerThreadPool.wait_for_task_completion(write_task)
+		write_task = -1
+	if to_write == null: return
+	write_task = WorkerThreadPool.add_task(write_save.bind(to_write))
+	to_write = null
+
+# Дочекатися, поки все запишеться: перед читанням і виходом
+func finish_save():
+	while write_task >= 0 or to_write != null:
+		if write_task >= 0: WorkerThreadPool.wait_for_task_completion(write_task)
+		write_task = -1
+		push_save()
+
+func _exit_tree():
+	finish_save()
+
+# Дві копії: якщо комп'ютер вимкнеться посеред запису, друга лишиться цілою
+static func write_save(data: Dictionary):
+	for path in [SAVE_PATH, BACKUP_PATH]:
+		var file = FileAccess.open(path, FileAccess.WRITE)
+		if file:
+			file.store_var(data)
+			file.close()
+
+static func read_save(path: String):
+	if not FileAccess.file_exists(path): return null
+	var file = FileAccess.open(path, FileAccess.READ)
+	if not file or file.get_length() < 8: return null
+	var data = file.get_var()
+	return data if typeof(data) == TYPE_DICTIONARY else null
+
+func save_data() -> Dictionary:
+	return {
 		"current_level": current_level,
 		"max_level": max_level,
 		"money": money,
@@ -92,21 +138,40 @@ func save_game():
 		"menu_data": menu_data,
 		"settings": settings
 	}
-	var file = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	if file:
-		file.store_var(data)
-		file.close()
+
+# Рівень вантажиться довше за кадр. Напис замість завмерлої картинки
+var cover: CanvasLayer = null
+
+func open_level():
+	if cover: return
+	cover = CanvasLayer.new()
+	cover.layer = 110
+	var back = ColorRect.new()
+	back.color = Color(0.03, 0.03, 0.06)
+	back.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	cover.add_child(back)
+	var label = Label.new()
+	label.text = Loc.t("loading")
+	label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", 30)
+	back.add_child(label)
+	add_child(cover)
+	for i in range(2): await get_tree().process_frame
+	get_tree().change_scene_to_file("res://Scenes/world.tscn")
+	for i in range(4): await get_tree().process_frame
+	var fade = create_tween()
+	fade.tween_property(back, "modulate:a", 0.0, 0.25)
+	await fade.finished
+	cover.queue_free()
+	cover = null
 
 func load_game():
-	if not FileAccess.file_exists(SAVE_PATH):
-		return
-	var file = FileAccess.open(SAVE_PATH, FileAccess.READ)
-	if not file:
-		return
-	var data = file.get_var()
-	file.close()
-	if typeof(data) != TYPE_DICTIONARY:
-		return
+	finish_save()
+	var data = read_save(SAVE_PATH)
+	if data == null: data = read_save(BACKUP_PATH)
+	if data == null: return
 
 	current_level = clamp(int(data.get("current_level", 1)), 1, 15)
 	max_level = clamp(int(data.get("max_level", current_level)), current_level, 15)
