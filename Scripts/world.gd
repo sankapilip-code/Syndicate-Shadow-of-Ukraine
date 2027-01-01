@@ -35,6 +35,7 @@ const WAVES_SCRIPT = preload("res://Scripts/waves.gd")
 const CREW_SCRIPT = preload("res://Scripts/crew.gd")
 const BOSS_ROLES = {5: "brute", 10: "hawk"} # боси посеред гри, Глава чекає на 15 рівні
 var hazards: Node2D = null
+const TOUCH_SCRIPT = preload("res://Scripts/touch.gd")
 const LOOT_SCRIPT_SCENE = preload("res://Scenes/loot.tscn")
 var waves: Node = null # лише в нескінченному режимі
 var enemy_level = 1 # сила ворогів
@@ -163,6 +164,11 @@ func _ready():
 	add_child(SFX_SCRIPT.new())
 	add_child(FX_SCRIPT.new())
 	add_child(PAUSE_SCRIPT.new())
+	if TOUCH_SCRIPT.enabled() and has_node("Player"):
+		var pad = TOUCH_SCRIPT.new()
+		pad.world = self
+		add_child(pad)
+		$Player.touch = pad
 	style_hud()
 	create_max_choice_menu()
 	create_story_popup()
@@ -238,7 +244,7 @@ func throw_flashbang():
 
 # Граната гальмує так, що зупиняється там, куди показує приціл
 func throw_speed(from: Vector2) -> Vector2:
-	var way = get_global_mouse_position() - from
+	var way = $Player.aim_point() - from
 	if way == Vector2.ZERO: way = Vector2.RIGHT
 	return way.normalized() * clampf(way.length(), 70.0, THROW_RANGE) * 5.0
 

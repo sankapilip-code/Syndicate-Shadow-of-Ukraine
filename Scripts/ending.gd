@@ -25,6 +25,7 @@ func _ready():
 	z_index = 70
 
 func _unhandled_input(event):
+	if event is InputEventScreenTouch and event.pressed: skip = true
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_SPACE, KEY_ENTER]:
 		skip = true
 

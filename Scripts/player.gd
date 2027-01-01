@@ -270,7 +270,7 @@ func _physics_process(delta):
 		start_reload()
 		
 	# Блок на праву кнопку миші
-	if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and block_broken_timer <= 0 and stamina > 5.0:
+	if (touch.block if touch else Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)) and block_broken_timer <= 0 and stamina > 5.0:
 		is_blocking = true
 		stamina = max(0.0, stamina - delta * 14.0 * (1.0 - 0.12 * bonus("stamina")))
 		if stamina <= 0.0:
@@ -304,7 +304,7 @@ func _physics_process(delta):
 	move_and_slide()
 	
 	# Атака на ліву кнопку миші
-	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not is_blocking and reload_timer <= 0:
+	if trigger() and not is_blocking and reload_timer <= 0:
 		if WEAPON_STATS[current_weapon]["type"] == "gun":
 			try_shoot()
 		else:
@@ -321,8 +321,17 @@ func dash(dir: Vector2):
 	get_tree().call_group("sfx", "play", "swing_knuckles")
 	get_tree().call_group("fx", "burst", global_position + Vector2(0, 20), Color(0.8, 0.8, 0.85, 0.7), 10)
 
+var touch = null # керування пальцями (touch.gd), на комп'ютері його немає
+
+# Куди цілиться гравець: мишка або правий джойстик
+func aim_point() -> Vector2:
+	return touch.aim_point() if touch else get_global_mouse_position()
+
+func trigger() -> bool:
+	return touch.firing if touch else Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+
 func aim_dir() -> Vector2:
-	return (get_global_mouse_position() - global_position).normalized()
+	return (aim_point() - global_position).normalized()
 
 # Друг підняв або хвилю відбито
 func get_up(part: float):
@@ -381,14 +390,14 @@ func try_shoot():
 	get_tree().call_group("fx", "shake", 6.0 if heavy else 2.0)
 	recoil_offset = 6.0 if heavy else 3.5
 	
-	var dir = (get_global_mouse_position() - global_position).normalized()
+	var dir = (aim_point() - global_position).normalized()
 	if dir == Vector2.ZERO: dir = Vector2.RIGHT
 	
 	if current_weapon == "shotgun":
 		for ang in [-0.14, -0.05, 0.05, 0.14]:
 			spawn_player_bullet(dir.rotated(ang), with_crit(int(stats["damage"] / 2)))
 	elif current_weapon == "launcher": get_parent().hazards.fire_shell(global_position, dir, with_crit(stats["damage"]))
-	elif current_weapon == "molotov": get_parent().hazards.throw_bottle(global_position, get_global_mouse_position())
+	elif current_weapon == "molotov": get_parent().hazards.throw_bottle(global_position, aim_point())
 	elif current_weapon == "sniper": spawn_player_bullet(dir, with_crit(stats["damage"]), 1300.0, 3)
 	else:
 		var spread = {"uzi": 0.08, "mg": 0.07}.get(current_weapon, 0.03)
@@ -423,7 +432,7 @@ func try_melee():
 	swing_timer = 0.25
 	get_tree().call_group("crew", "player_shot")
 	get_tree().call_group("sfx", "play", "swing_" + current_weapon)
-	var dir = (get_global_mouse_position() - global_position).normalized()
+	var dir = (aim_point() - global_position).normalized()
 	for en in get_tree().get_nodes_in_group("enemies"):
 		if not is_instance_valid(en): continue
 		var to_en = en.global_position - global_position
@@ -543,7 +552,7 @@ func pose():
 	var bank = get_parent().get("bank")
 	if bank == null: return
 	if parts.is_empty(): build_parts(bank)
-	var mouse_dir = (get_global_mouse_position() - global_position).normalized()
+	var mouse_dir = (aim_point() - global_position).normalized()
 	var flip = -1.0 if mouse_dir.x < 0 else 1.0
 	var heading = velocity.normalized() * walk_power
 	var walk = Vector3(walk_time, heading.x, heading.y)

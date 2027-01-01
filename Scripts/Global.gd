@@ -35,6 +35,7 @@ var mode = "" # "" - звичайні хвилі, "bosses", "guns"
 var on_foot = false # машину розбито дорогою, на рівень прийшли пішки
 
 func _ready():
+	Loc.touch = preload("res://Scripts/touch.gd").enabled()
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var layer = CanvasLayer.new()
 	layer.layer = 100
@@ -55,6 +56,14 @@ func _process(_delta):
 # Гра у фоні (перейшли в Discord чи браузер) не повинна вантажити комп'ютер.
 # На рівні кадрів лишаємо більше: в онлайні друзі грають далі
 func _notification(what):
+	# Кнопка «назад» на телефоні працює як Esc, а не закриває гру
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		for down in [true, false]:
+			var e = InputEventKey.new()
+			e.keycode = KEY_ESCAPE
+			e.physical_keycode = KEY_ESCAPE
+			e.pressed = down
+			Input.parse_input_event(e)
 	if what == NOTIFICATION_APPLICATION_FOCUS_IN: limit_fps(false)
 	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT: limit_fps(true)
 

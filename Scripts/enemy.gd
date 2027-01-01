@@ -460,8 +460,8 @@ func patrol(delta: float) -> Vector2:
 # Чи цілиться гравець саме в цього ворога і чи стріляє
 func in_crosshair(target: Node2D, from_player: Vector2) -> bool:
 	if target.is_in_group("mates"): return target.firing > 0.0 and Vector2.from_angle(target.info["aim"]).dot(from_player) > 0.985
-	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT): return false
-	var aim = (get_global_mouse_position() - target.global_position).normalized()
+	if not target.trigger(): return false
+	var aim = target.aim_dir()
 	return aim.dot(from_player) > 0.985
 
 func _physics_process(delta):
