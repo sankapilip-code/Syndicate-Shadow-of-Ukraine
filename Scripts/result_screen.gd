@@ -144,6 +144,26 @@ func _draw():
 	else: draw_skull(art)
 	draw_info(mid)
 
+# Хто як бився: найкращому зірка (вбивства й допомога рахуються, падіння віднімаються)
+func draw_team(x: float, y: float):
+	var a = ease_in(0.7, 0.3)
+	var ids = crew.net.players.keys()
+	var worth = func(id):
+		var s = crew.scores.get(id, [0, 0, 0])
+		return s[0] + s[2] * 3 - s[1] * 2
+	ids.sort_custom(func(p, q): return worth.call(p) > worth.call(q))
+	var cols = [x + 270, x + 350, x + 430]
+	for i in range(3): text(Vector2(cols[i] - 40, y + 12), Loc.t(["sum_kills", "sum_downs", "sum_revives"][i]), 12, Color(0.68, 0.68, 0.78, a), 80, HORIZONTAL_ALIGNMENT_CENTER, 0)
+	for row in range(ids.size()):
+		var id = ids[row]
+		var s = crew.scores.get(id, [0, 0, 0])
+		var ly = y + 20 + row * 22
+		draw_rect(Rect2(x, ly, 498, 20), Color(0.1, 0.08, 0.15, 0.92 * a))
+		var name_ = crew.net.players[id]["nick"]
+		if row == 0: name_ = "★ " + name_ + "  —  " + Loc.t("sum_best")
+		text(Vector2(x + 10, ly + 15), name_, 14, Color(GOLD if row == 0 else Color.WHITE, a), 230, HORIZONTAL_ALIGNMENT_LEFT, 0)
+		for i in range(3): text(Vector2(cols[i] - 40, ly + 15), str(s[i]), 15, Color(1, 1, 1, a), 80, HORIZONTAL_ALIGNMENT_CENTER, 0)
+
 # --- Текст і цифри ---
 func draw_info(mid: Vector2):
 	var x = right_x() + 12
@@ -180,6 +200,7 @@ func draw_info(mid: Vector2):
 	draw_rect(Rect2(x + 2, y + 2, 494 * count * killed / maxi(1, total), 8), accent)
 	for i in range(1, total): draw_line(Vector2(x + 498.0 * i / total, y), Vector2(x + 498.0 * i / total, y + 12), INK, 1.5)
 	y += 24
+	if online and crew and crew.net.players.size() > 1: return draw_team(x, y)
 	if not guns.is_empty():
 		var a = ease_in(0.7, 0.3)
 		text(Vector2(x, y + 28), Loc.t("res_guns" if win else "res_lost"), 15, Color(GOLD if win else Color(0.75, 0.6, 0.65), a), 190)

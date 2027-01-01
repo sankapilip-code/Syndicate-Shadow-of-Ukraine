@@ -40,6 +40,9 @@ const PET_SCRIPT = preload("res://Scripts/pet.gd")
 const LOOT_SCRIPT_SCENE = preload("res://Scenes/loot.tscn")
 var waves: Node = null # лише в нескінченному режимі
 const EXTRAS_SCRIPT = preload("res://Scripts/extras.gd")
+const TUTORIAL = preload("res://Scripts/tutorial.gd")
+# Виміряно по всіх рівнях: на цих ворогів було забагато проти сусідніх
+const COUNT_FIX = {4: -1, 7: -2, 13: -2, 14: -1}
 var extras: Node2D = null
 var slow_time = 0.0 # скільки ще діє ультимейт
 var enemy_level = 1 # сила ворогів
@@ -176,6 +179,10 @@ func _ready():
 		add_child(pad)
 		$Player.touch = pad
 	add_child(extras) # після пальців: вибір фрази забирає дотик першим
+	if TUTORIAL.wanted(g, self):
+		var lesson = TUTORIAL.new()
+		lesson.world = self
+		add_child(lesson)
 	spawn_pet()
 	style_hud()
 	create_max_choice_menu()
@@ -861,12 +868,17 @@ func spawn_level_enemies():
 		for pos in [Vector2(120, -280), Vector2(120, 280), Vector2(580, -260), Vector2(580, 260)]:
 			spawn_enemy("guard", "ak47", pos)
 		spawn_enemy("boss", "knuckles", Vector2(680, 0))
-		total_enemies = 5; was_started = true
+		var extra = 0
+		if get_node("/root/Global").settings["difficulty"] > 0: # останній бій не має бути легшим за 14 рівень
+			for kit in [["shield", "pistol", Vector2(420, -110)], ["shield", "pistol", Vector2(420, 110)], ["medic", "pistol", Vector2(620, -200)], ["guard", "shotgun", Vector2(320, -280)], ["guard", "shotgun", Vector2(320, 280)]]:
+				spawn_enemy(kit[0], kit[1], free_pos(kit[2]))
+				extra += 1
+		total_enemies = 5 + extra; was_started = true
 		return
 		
 
 	var diff = get_node("/root/Global").settings["difficulty"]
-	var cnt = int(round((5.0 + 1.25 * current_level) * [0.75, 1.15, 1.35, 1.55][diff] * crowd()))
+	var cnt = int(round((5.0 + 1.25 * current_level) * [0.75, 1.15, 1.35, 1.55][diff] * crowd())) + int(COUNT_FIX.get(current_level, 0))
 	var has_boss = BOSS_ROLES.has(current_level)
 	if has_boss:
 		cnt -= 3

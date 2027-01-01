@@ -52,7 +52,8 @@ const RULES = {
 	"ping": [false, [TYPE_VECTOR2]],
 	"say": [false, [TYPE_INT]],
 	"build": [false, [TYPE_INT, TYPE_INT, TYPE_VECTOR2, TYPE_BOOL]],
-	"unbuild": [false, [TYPE_INT]]
+	"unbuild": [false, [TYPE_INT]],
+	"score": [false, [TYPE_INT, TYPE_INT, TYPE_INT]]
 }
 
 var world = null
@@ -67,6 +68,9 @@ var last_snap = -9999
 var hello_timer = 0.0
 var synced = false
 var race_steps = {} # id -> номер зброї друга в гонці
+var mine = [0, 0, 0] # вбив, упав, підняв
+var scores = {} # id -> те саме для кожного
+var was_down = false
 
 class Mate extends Node2D:
 	var crew = null
@@ -159,6 +163,10 @@ func _process(delta):
 			hello_timer = 1.0
 			send("here", [], 1)
 	help_mates(delta)
+	var h = hero()
+	if h:
+		if h.hp <= 0 and not was_down: count(1)
+		was_down = h.hp <= 0
 	if is_host(): check_all_down()
 	timer -= delta
 	if timer > 0.0: return
@@ -170,6 +178,12 @@ func _process(delta):
 		shot = false
 	update_mates()
 	if is_host() and not get_tree().paused: send_snapshot()
+
+# --- Підсумок: кожен рахує своє й розповідає решті ---
+func count(i: int):
+	mine[i] += 1
+	scores[my_id()] = mine.duplicate()
+	send("score", mine.duplicate())
 
 # --- Інші гравці ---
 func update_mates():
@@ -211,6 +225,7 @@ func help_mates(delta: float):
 			if m.help >= HELP_TIME:
 				m.help = 0.0
 				send("revive", [], id)
+				count(2)
 		else: m.help = maxf(0.0, m.help - delta * 2.0)
 
 func check_all_down():
@@ -370,6 +385,7 @@ func on_event(from: int, kind, data):
 				world.waves.fighting = data[1]
 				world.waves.pause = data[2]
 			for i in data[3]: if i >= 0 and i < world.doors.size(): world.open_door(world.doors[i], world.doors[i]["center"] - Vector2(20, 20), false)
+		"score": scores[from] = [clampi(data[0], 0, 9999), clampi(data[1], 0, 999), clampi(data[2], 0, 999)]
 		"ult": world.extras.slow(clampf(data[0], 0.0, 5.0))
 		"ping": world.extras.add_ping(data[0], from)
 		"say": world.extras.heard_say(from, data[0])

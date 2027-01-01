@@ -7,7 +7,7 @@ signal changed # склад кімнати або стан з'єднання з�
 
 const PORT = 24565
 const MAX_PLAYERS = 4
-const VERSION = 7 # різні версії гри не з'єднуються
+const VERSION = 8 # різні версії гри не з'єднуються
 const NICK_LENGTH = 14
 const LOOK_LIMITS = {"skin_idx": 3, "hair_idx": 6, "pants_idx": 6, "hoodie_idx": 11, "hat_idx": 8, "glasses_idx": 6, "chain_idx": 5, "mustache_idx": 3, "pet": 5}
 const WEAPONS = ["knuckles", "bat", "knife", "pistol", "uzi", "shotgun", "ak47", "sniper", "mg", "launcher", "molotov"]
@@ -21,6 +21,7 @@ var level = 1
 var endless = false
 var mode = "" # "", "bosses" або "guns" у нескінченному
 var room_mode = "story" # що господар вибрав у кімнаті: це бачать усі
+var ready_ids = {} # id гостей, які натиснули «Готовий»
 const ROOM_MODES = ["story", "waves", "bosses", "guns", "night", "defend"]
 var playing = false     # господар уже на рівні: хто зайде пізніше, одразу потрапить туди ж
 
@@ -138,6 +139,7 @@ func join(ip: String) -> bool:
 
 func stop(why: String = ""):
 	room_mode = "story"
+	ready_ids = {}
 	attempt += 1
 	if relay: relay.stop()
 	relay = null
@@ -168,7 +170,10 @@ func _on_peer_left(id: int):
 	states.erase(id)
 	aim_knocks(id, true)
 	if crew(): crew().peer_left(id)
-	if players.erase(id) and is_host(): send_roster()
+	ready_ids.erase(id)
+	if players.erase(id) and is_host():
+		send_roster()
+		ready_are.rpc(ready_ids)
 	changed.emit()
 
 func my_profile() -> Dictionary:
@@ -233,6 +238,23 @@ func choose_mode(id: String):
 	if players.size() > 1: room_mode_is.rpc(id)
 	changed.emit()
 
+func set_ready(on: bool):
+	if active and not is_host(): ready_me.rpc_id(1, on)
+
+@rpc("any_peer", "reliable")
+func ready_me(on: bool):
+	var id = multiplayer.get_remote_sender_id()
+	if not is_host() or not players.has(id): return
+	if on: ready_ids[id] = true
+	else: ready_ids.erase(id)
+	ready_are.rpc(ready_ids)
+	changed.emit()
+
+@rpc("authority", "reliable")
+func ready_are(list: Dictionary):
+	ready_ids = list
+	changed.emit()
+
 @rpc("authority", "reliable")
 func room_mode_is(id: String):
 	if not id in ROOM_MODES: return
@@ -283,6 +305,7 @@ func snap(data: PackedFloat32Array):
 @rpc("authority", "call_local", "reliable")
 func begin(lvl: int, waves: bool, arena: String):
 	level = clampi(lvl, 1, 15)
+	ready_ids = {} # після бою готовність натискають знову
 	endless = waves
 	mode = arena if waves and arena in ["bosses", "guns", "night", "defend"] else ""
 	states = {}

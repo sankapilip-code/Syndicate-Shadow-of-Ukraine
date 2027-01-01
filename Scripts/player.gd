@@ -198,6 +198,8 @@ func on_enemy_killed():
 	best_streak = maxi(best_streak, streak)
 	Goals.top(g, "combo", streak)
 	if charge < 100.0 and not ulting(): charge = minf(100.0, charge + ULT_PER_KILL)
+	var team = get_tree().get_first_node_in_group("crew")
+	if team: team.count(0)
 	Quests.add(g, "kill")
 	if streak == 3: Quests.add(g, "streak")
 	if streak >= 2:

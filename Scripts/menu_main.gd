@@ -68,6 +68,8 @@ var play_btn: Button = null
 var endings_lbl: Label = null
 var money_lbl: Label = null
 var tab_btns = {}
+const GROUPS = {"tasks": ["contracts", "goals"], "gear": ["weapons", "upgrades", "garage"], "hero": ["locker", "partner", "decor"]}
+var last_in = {} # група -> яку її вкладку відкривали востаннє
 var has_online = false # вкладка є, але без кнопки зліва: у неї заходять через «Режими гри»
 
 var armor_off = false # куплений бронежилет можна зняти
@@ -255,16 +257,15 @@ func _ready():
 	title_lbl.gui_input.connect(_on_title_tap)
 	money_lbl = make_label(Vector2(916, 25), Vector2(196, 40), 26, CASH, HORIZONTAL_ALIGNMENT_RIGHT)
 
-	var tabs = ["lobby", "contracts", "goals", "garage", "weapons", "upgrades", "partner", "locker", "decor", "online", "settings"]
+	var tabs = ["lobby", "tasks", "gear", "hero", "settings"] # мало кнопок, зате великі
 	has_online = net != null and not OS.has_feature("web")
-	tabs.erase("online")
-	if not Cars.ON: tabs.erase("garage")
 	for i in range(tabs.size()):
 		var t = tabs[i]
-		tab_btns[t] = nav_button(136 + i * 45, func(): switch_tab(t))
+		tab_btns[t] = nav_button(140 + i * 68, func(): switch_tab(t))
+		tab_btns[t].size.y = 58
 	# У браузері quit() лише зупиняє гру
 	if not OS.has_feature("web"):
-		quit_btn = nav_button(136 + tabs.size() * 45 + 16, func(): get_tree().quit())
+		quit_btn = nav_button(140 + tabs.size() * 68 + 16, func(): get_tree().quit())
 
 	tab_container = Control.new()
 	tab_container.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -389,6 +390,7 @@ func start_arena(mode: String):
 	g.open_level()
 
 var secret_taps = 0
+var force_until = 0 # друге натискання «В бій» запускає, не чекаючи готовності
 
 func _on_title_tap(event):
 	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT): return
@@ -472,8 +474,9 @@ func is_guest() -> bool:
 	return net != null and (net.connecting or (net.active and not net.is_host()))
 
 func label_play():
-	play_btn.text = Loc.t("fight_wait" if is_guest() else "fight")
-	play_btn.modulate = Color(0.62, 0.62, 0.7) if is_guest() else Color.WHITE
+	var guest = is_guest() and net.active and not net.connecting
+	play_btn.text = Loc.t("ready_on" if net.ready_ids.has(net.my_id()) else "ready_off") if guest else Loc.t("fight_wait" if is_guest() else "fight")
+	play_btn.modulate = Color(0.62, 0.62, 0.7) if is_guest() and not guest else (Color(0.55, 1.0, 0.65) if guest and net.ready_ids.has(net.my_id()) else Color.WHITE)
 	Loc.fit(play_btn, 380, 30)
 
 func refuse_guest():
@@ -487,8 +490,21 @@ func in_room() -> bool:
 func _on_play():
 	save_menu()
 	var g = get_node("/root/Global")
-	if is_guest(): return refuse_guest()
+	if is_guest():
+		if net.active and not net.connecting: # гість каже, що готовий
+			net.come_back()
+			net.set_ready(not net.ready_ids.has(net.my_id()))
+			if current_tab != "online": switch_tab("online")
+			return
+		return refuse_guest()
 	if in_room(): # одразу для всіх, у вибраному режимі
+		var waiting = net.players.keys().filter(func(id): return id != 1 and not net.ready_ids.has(id))
+		if not waiting.is_empty() and Time.get_ticks_msec() > force_until: # друг ще одягається
+			force_until = Time.get_ticks_msec() + 3000
+			play_btn.text = Loc.t("ready_wait") % waiting.size()
+			Loc.fit(play_btn, 380, 24)
+			return deny()
+		force_until = 0
 		if net.room_mode == "story": return net.start_level(g.current_level, false)
 		if net.room_mode == "waves": return start_endless()
 		return start_arena(net.room_mode)
@@ -1083,12 +1099,34 @@ func _on_ui_draw():
 	ui_node.draw_rect(r, Color(0.035, 0.037, 0.06, 0.93))
 	ui_node.draw_rect(Rect2(r.position, Vector2(r.size.x, 34)), Color(0.12, 0.05, 0.075, 0.95))
 	ui_node.draw_rect(Rect2(r.position, Vector2(5, 34)), RED)
+	if group_of(current_tab) != current_tab: return # тут замість заголовка кнопки вкладок
 	say(ui_node, r.position + Vector2(18, 24), Loc.t("tab_" + current_tab), 17, Color(1.0, 0.94, 0.86), r.size.x - 40)
 
 func panel_rect() -> Rect2:
 	return Rect2(616, PANEL_Y, 508, 402) if current_tab == "settings" else Rect2(PANEL_X, PANEL_Y, 408, 402)
 
+func group_of(tab_name: String) -> String:
+	for group in GROUPS:
+		if tab_name in GROUPS[group]: return group
+	return tab_name
+
+# Вкладки групи: кнопки замість заголовка панелі
+func add_sub_tabs(tab_name: String):
+	var group = group_of(tab_name)
+	if not GROUPS.has(group): return
+	var list = GROUPS[group].filter(func(t): return Cars.ON or t != "garage")
+	var w = 400.0 / list.size()
+	for i in range(list.size()):
+		var t: String = list[i]
+		var b = add_btn(Loc.t("tab_" + t), PANEL_X + 4 + i * w, PANEL_Y + 2, w - 4, func(): switch_tab(t), false)
+		b.size.y = 36
+		if t == tab_name:
+			b.add_theme_stylebox_override("normal", slab(Color(0.62, 0.08, 0.14, 0.96), AMBER))
+			b.add_theme_color_override("font_color", Color.WHITE)
+
 func switch_tab(tab_name: String):
+	if GROUPS.has(tab_name): tab_name = last_in.get(tab_name, GROUPS[tab_name][0])
+	last_in[group_of(tab_name)] = tab_name
 	close_modes()
 	update_endings_label()
 	current_tab = tab_name
@@ -1104,8 +1142,8 @@ func switch_tab(tab_name: String):
 	for t in tab_btns:
 		var b = tab_btns[t]
 		b.text = Loc.t("tab_" + t)
-		Loc.fit(b, 200, 16)
-		if t == tab_name:
+		Loc.fit(b, 200, 19)
+		if t == group_of(tab_name):
 			b.add_theme_stylebox_override("normal", slab(Color(0.62, 0.08, 0.14, 0.96), AMBER))
 			b.add_theme_color_override("font_color", Color.WHITE)
 		else:
@@ -1117,6 +1155,7 @@ func switch_tab(tab_name: String):
 
 	var x = PANEL_X + 12
 	var y = PANEL_Y + 46
+	add_sub_tabs(tab_name)
 	match tab_name:
 		"lobby":
 			add_btn(Loc.t("bank_open" if money >= 2000 else "bank_closed"), 300, 588, 390, spawn_gold_splash)
@@ -1236,20 +1275,23 @@ static func mode_title(id: String) -> String:
 	return Loc.t("endless" if id == "waves" else "m_" + id)
 
 # Гравці кімнати картками з їхніми героями
-func add_player_card(r: Rect2, profile: Dictionary, boss: bool):
+func add_player_card(r: Rect2, profile: Dictionary, boss: bool, ready: bool):
 	add_info(r, func(c):
 		var w = r.size.x
 		if profile.is_empty():
 			c.draw_arc(Vector2(w * 0.5, 36), 18.0, 0, TAU, 24, Color(0.3, 0.32, 0.42), 2.0)
 			say(c, Vector2(0, 43), "+", 22, Color(0.45, 0.47, 0.55), w, HORIZONTAL_ALIGNMENT_CENTER)
 			return
-		c.draw_circle(Vector2(w * 0.5, 34), 27.0, Color(0.42, 0.82, 0.95, 0.14))
+		c.draw_circle(Vector2(w * 0.5, 40), 27.0, Color(0.42, 0.82, 0.95, 0.14))
 		var look = Hero.make_look(profile["look"])
-		c.draw_set_transform(Vector2(w * 0.5, 31), 0.0, Vector2(1.15, 1.15))
+		c.draw_set_transform(Vector2(w * 0.5, 39), 0.0, Vector2(1.1, 1.1))
 		Hero.body(c, look, look["body"], Vector3.ZERO, 0.0, 1.0)
 		c.draw_set_transform(Vector2.ZERO)
 		if boss: # корона господаря
 			c.draw_colored_polygon(PackedVector2Array([Vector2(6, 22), Vector2(6, 8), Vector2(11, 14), Vector2(16, 6), Vector2(21, 14), Vector2(26, 8), Vector2(26, 22)]), AMBER)
+		elif ready:
+			c.draw_circle(Vector2(w - 15, 15), 10.0, CASH)
+			c.draw_polyline(PackedVector2Array([Vector2(w - 20, 15), Vector2(w - 16, 19), Vector2(w - 10, 11)]), INK, 3.0)
 		say(c, Vector2(2, r.size.y - 7), profile["nick"], 12, Color.WHITE, w - 4, HORIZONTAL_ALIGNMENT_CENTER))
 
 func add_mode_card(r: Rect2):
@@ -1292,7 +1334,7 @@ func fill_online(x: float, y: float):
 			else: add_info(Rect2(x, y + 62, 384, 44), func(c): say(c, Vector2(16, 28), Loc.t("on_connect") if net.connecting else Loc.t("on_wait"), 15, AMBER, 352))
 		var ids = net.players.keys()
 		for i in range(net.MAX_PLAYERS):
-			add_player_card(Rect2(x + i * 97, y + 112, 93, 92), net.players[ids[i]] if i < ids.size() else {}, i < ids.size() and ids[i] == 1)
+			add_player_card(Rect2(x + i * 97, y + 112, 93, 92), net.players[ids[i]] if i < ids.size() else {}, i < ids.size() and ids[i] == 1, i < ids.size() and net.ready_ids.has(ids[i]))
 		add_mode_card(Rect2(x, y + 210, 384, 64))
 		var leave = add_btn(Loc.t("on_leave"), x, y + 318, 384, func(): net.stop(), false)
 		leave.add_theme_color_override("font_color", Color(1.0, 0.55, 0.5))
