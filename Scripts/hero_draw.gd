@@ -110,20 +110,30 @@ static func head(v: CanvasItem, pos: Vector2, look: Dictionary, flip: float):
 		v.draw_circle(pos + Vector2(0, -13), 1.2, Color.WHITE)
 		v.draw_circle(pos + Vector2(flip * 4.0, -9), 2.0, Color.WHITE)
 	else:
-		v.draw_circle(pos + Vector2(-flip * 8.0, -3), 4.0, hair)
-		capsule(v, pos + Vector2(-6, -8), pos + Vector2(6, -8), 4.5, hair)
+		v.draw_circle(pos + Vector2(-flip * 8.4, -4.2), 3.0, hair)
+		capsule(v, pos + Vector2(-5.8, -9.2), pos + Vector2(5.8, -9.2), 3.2, hair)
 		# Чубчик і пасма
-		v.draw_colored_polygon(PackedVector2Array([pos + Vector2(flip * 2.0, -10), pos + Vector2(flip * 11.0, -9), pos + Vector2(flip * 9.5, -3.6), pos + Vector2(flip * 6.0, -5.5)]), hair)
-		for i in range(4): v.draw_arc(pos + Vector2(-6 + i * 4, -6.5), 4.0, PI * 1.15, PI * 1.6, 6, hair.lightened(0.22), 1.1)
-		for i in range(3): v.draw_line(pos + Vector2(flip * (3.0 + i * 2.4), -9.4), pos + Vector2(flip * (5.0 + i * 1.7), -5.6), hair.darkened(0.3), 0.8)
+		v.draw_colored_polygon(PackedVector2Array([pos + Vector2(flip * 2.0, -10), pos + Vector2(flip * 10.5, -10), pos + Vector2(flip * 9.4, -5.4), pos + Vector2(flip * 6.0, -7.0)]), hair)
+		for i in range(4): v.draw_arc(pos + Vector2(-6 + i * 4, -8.2), 3.4, PI * 1.15, PI * 1.6, 6, hair.lightened(0.22), 1.1)
+		for i in range(3): v.draw_line(pos + Vector2(flip * (3.0 + i * 2.4), -10.6), pos + Vector2(flip * (4.6 + i * 1.7), -7.4), hair.darkened(0.3), 0.8)
 		v.draw_line(pos + Vector2(-flip * 9.6, -3), pos + Vector2(-flip * 9.0, 0.6), hair.darkened(0.25), 1.6) # скроня
 	if look["hat"] != 2:
 		v.draw_line(pos + Vector2(flip * 1.0 - 1.5, 7), pos + Vector2(flip * 3.0 + 2.0, 6.6), skin.darkened(0.5), 1.4)
 	if look["mustache"] > 0 and look["hat"] != 2: # під балаклавою ні вусів, ні бороди не видно
-		var beard = hair.darkened(0.3)
-		v.draw_line(pos + Vector2(flip * 2.0 - 4.5, 5.6), pos + Vector2(flip * 2.0 + 4.5, 5.6), beard, 2.4)
-		if look["mustache"] > 1:
-			v.draw_arc(pos, 9.0, PI * 0.08, PI * 0.92, 14, beard, 3.8)
+		# чорне волосся трохи світліше, щоб борода не зливалась з контуром голови
+		var beard = hair.darkened(0.2) if hair.get_luminance() > 0.2 else hair.lightened(0.14)
+		if look["mustache"] > 1: # акуратна борода по щелепі, рот лишається видно
+			var jaw = PackedVector2Array()
+			for i in range(13): jaw.append(pos + Vector2.from_angle(lerpf(PI * 0.06, PI * 0.94, i / 12.0)) * 11.0)
+			for p in [Vector2(-9.0, 2.6), Vector2(-7.0, 5.8), Vector2(-4.5, 7.8), Vector2(0, 8.4), Vector2(4.5, 7.8), Vector2(7.0, 5.8), Vector2(9.0, 2.6)]: jaw.append(pos + p)
+			v.draw_colored_polygon(jaw, beard)
+		var lip = pos + Vector2(flip * 2.0, 5.0)
+		for s in [-1.0, 1.0]: # два вуса з загнутими кінчиками
+			var wing = PackedVector2Array()
+			for p in [Vector2(0, -0.5), Vector2(1.0, -1.1), Vector2(2.2, -1.2), Vector2(3.4, -0.7), Vector2(4.4, -0.4), Vector2(5.2, -0.9), Vector2(5.7, -1.6), Vector2(5.6, -0.2), Vector2(4.8, 0.9), Vector2(3.4, 1.4), Vector2(2.0, 1.4), Vector2(0, 0.6)]:
+				wing.append(lip + Vector2(p.x * s, p.y))
+			v.draw_colored_polygon(wing, beard)
+			v.draw_polyline(wing, Color(BLACK, 0.55), 0.35, true)
 	if look["glasses"] == 3: # тактичні окуляри на ремені
 		v.draw_line(pos + Vector2(-11, -1), pos + Vector2(11, -1), Color(0.12, 0.13, 0.1), 3.6)
 		var visor = Rect2(pos.x - 8.5 + flip * 2.0, pos.y - 4.4, 17, 7.4)
