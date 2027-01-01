@@ -7,9 +7,9 @@ signal changed # склад кімнати або стан з'єднання з�
 
 const PORT = 24565
 const MAX_PLAYERS = 4
-const VERSION = 4 # різні версії гри не з'єднуються
+const VERSION = 5 # різні версії гри не з'єднуються
 const NICK_LENGTH = 14
-const LOOK_LIMITS = {"skin_idx": 3, "hair_idx": 4, "pants_idx": 4, "hoodie_idx": 5, "hat_idx": 3, "glasses_idx": 3, "chain_idx": 3, "mustache_idx": 3, "pet": 3}
+const LOOK_LIMITS = {"skin_idx": 3, "hair_idx": 6, "pants_idx": 6, "hoodie_idx": 11, "hat_idx": 8, "glasses_idx": 6, "chain_idx": 5, "mustache_idx": 3, "pet": 5}
 const WEAPONS = ["knuckles", "bat", "knife", "pistol", "uzi", "shotgun", "ak47", "sniper", "mg", "launcher", "molotov"]
 
 var active = false      # кімната відкрита або ми в чужій
@@ -170,7 +170,9 @@ func _on_peer_left(id: int):
 
 func my_profile() -> Dictionary:
 	var g = get_node("/root/Global")
-	return clean_profile({"nick": g.settings["nick"], "look": g.menu_data})
+	var look: Dictionary = g.menu_data.duplicate()
+	if look.get("pet_armor", false) and int(look.get("pet", 0)) > 0: look["pet"] = int(look["pet"]) + 2
+	return clean_profile({"nick": g.settings["nick"], "look": look})
 
 # Чужі дані обрізаємо до відомих ключів і допустимих меж
 static func clean_profile(data) -> Dictionary:

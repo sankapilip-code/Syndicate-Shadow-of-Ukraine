@@ -7,10 +7,12 @@ const KINDS = [
 	["pet_none", 0],
 	["pet_sirko", 1500, 14, 0.9, 300.0, Color(0.62, 0.63, 0.68)],
 	["pet_rex", 4000, 26, 0.7, 350.0, Color(0.58, 0.36, 0.17)]]
+const ARMOR_PRICE = 1200 # бронежилет і шолом: укуси в півтора раза сильніші
 const REACH = 260.0
 
 var world = null
 var kind = 1
+var armored = false
 var trail: Array[Vector2] = []
 var walk = 0.0
 var flip = 1.0
@@ -20,7 +22,9 @@ var foe: Node2D = null
 var look_timer = 0.0
 
 static func draw(v: CanvasItem, id: int, flip_: float, walk_: float, bite_: float, moving: bool, at := Vector2.ZERO):
-	var fur: Color = KINDS[id][5]
+	# 3 і 4 - ті самі пси в броні (так їх бачать друзі по мережі)
+	var armor = id >= KINDS.size()
+	var fur: Color = KINDS[id - 2 if armor else id][5]
 	var dark = fur.darkened(0.35)
 	v.draw_set_transform(at, 0.0, Vector2(flip_, 1.0))
 	v.draw_circle(Vector2(0, 14), 11.0, Color(0, 0, 0, 0.25))
@@ -41,6 +45,18 @@ static func draw(v: CanvasItem, id: int, flip_: float, walk_: float, bite_: floa
 	v.draw_circle(head + Vector2(2, -2), 1.9, Color.WHITE)
 	v.draw_circle(head + Vector2(2.6, -2), 1.1, Hero.BLACK)
 	v.draw_line(Vector2(9, -2), Vector2(12, 2), Color(0.85, 0.15, 0.2), 3.0) # нашийник
+	if armor:
+		var olive = Color(0.27, 0.34, 0.2)
+		Hero.capsule(v, Vector2(-7, 0), Vector2(6, -0.5), 7.4, olive)
+		for x in [-8.0, -1.0]:
+			v.draw_rect(Rect2(x, -2, 5.6, 6), olive.darkened(0.4))
+			v.draw_rect(Rect2(x, -2, 5.6, 1.8), olive.lightened(0.18))
+		v.draw_line(Vector2(-10, -6), Vector2(8, -7), olive.darkened(0.3), 1.4)
+		v.draw_rect(Rect2(-5, -7, 5, 1.6), Color(0.1, 0.45, 0.9)) # шеврон
+		v.draw_rect(Rect2(-5, -5.4, 5, 1.6), Color(1.0, 0.84, 0.1))
+		Hero.capsule(v, head + Vector2(-3, -5.5), head + Vector2(3, -6), 4.0, Color(0.36, 0.4, 0.46)) # шолом
+		v.draw_line(head + Vector2(-6, -3.6), head + Vector2(7, -4.4), Color(0.2, 0.22, 0.27), 1.6)
+		for i in range(3): v.draw_circle(Vector2(8.6 + i * 1.6, -1.6 + i * 2.0), 1.1, Color(0.9, 0.92, 0.96)) # шипи
 	v.draw_set_transform(Vector2.ZERO)
 
 func _ready():
@@ -72,7 +88,7 @@ func _process(delta):
 		elif wait <= 0.0:
 			wait = KINDS[kind][3]
 			bite = 0.2
-			foe.take_damage(KINDS[kind][2], world.crew.my_id() if world.crew else 1)
+			foe.take_damage(int(KINDS[kind][2] * (1.5 if armored else 1.0)), world.crew.my_id() if world.crew else 1)
 			get_tree().call_group("sfx", "play_at", "bark", global_position)
 	else: follow(p, speed, delta)
 	var moved = global_position - before
@@ -102,4 +118,4 @@ func follow(p, speed: float, delta: float):
 	else: global_position = global_position.move_toward(goal, speed * delta)
 
 func _draw():
-	draw(self, kind, flip, walk, bite, not trail.is_empty() or is_instance_valid(foe))
+	draw(self, kind + 2 if armored else kind, flip, walk, bite, not trail.is_empty() or is_instance_valid(foe))

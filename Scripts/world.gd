@@ -1217,5 +1217,6 @@ func spawn_pet():
 	var pet = PET_SCRIPT.new()
 	pet.world = self
 	pet.kind = kind
+	pet.armored = g.menu_data.get("pet_armor", false) == true
 	pet.position = $Player.position + Vector2(-34, 16)
 	add_child(pet)
