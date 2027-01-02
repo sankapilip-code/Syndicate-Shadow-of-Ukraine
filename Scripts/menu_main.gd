@@ -133,6 +133,9 @@ func save_menu():
 	g.hoodie_color = skin_colors[skin_idx] if hoodie_idx == 0 else Hero.HOODIES[hoodie_idx]
 	g.save_game()
 
+var party_node: Node2D = null # уся компанія на вулиці, коли ми в кімнаті
+var party_since = {} # id гравця -> коли з'явився, щоб вистрибував
+
 var pet = 0 # напарник: 0 - без нього
 var gift_day = "" # коли востаннє забирали подарунок
 var owned_pets = {0: true}
@@ -267,6 +270,9 @@ func _ready():
 	add_child(life)
 	life.setup(self, bg_node)
 	life.decorate(art)
+	party_node = Node2D.new()
+	party_node.draw.connect(_on_party_draw)
+	bg_node.add_child(party_node)
 	life.gift_ready = gift_day != today()
 	rain_node = layer(_on_rain_draw)
 	ui_node = Control.new()
@@ -416,7 +422,7 @@ func open_gift():
 func open_view():
 	if viewing: return
 	close_modes()
-	if current_tab != "lobby": switch_tab("lobby")
+	if current_tab != "lobby" and not party_shown(): switch_tab("lobby")
 	viewing = true
 	view_at = Vector2(110, -130)
 	view_zoom = 1.15
@@ -455,7 +461,7 @@ func view_scale(k: float):
 
 # Натискання повз кнопки: у лобі оживають речі, а під час огляду ще й тягнеться камера
 func _gui_input(event):
-	if current_tab != "lobby" or is_instance_valid(modes): return
+	if not (current_tab == "lobby" or party_shown() or viewing) or is_instance_valid(modes): return
 	if event is InputEventMouseButton:
 		if viewing and event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP: return view_scale(1.1)
 		if viewing and event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN: return view_scale(1.0 / 1.1)
@@ -739,16 +745,18 @@ func _process(delta):
 		coins[i]["life"] -= delta
 		if coins[i]["life"] <= 0: coins.remove_at(i)
 	move_camera(minf(1.0, delta * (14.0 if viewing else 6.0)))
+	preview_node.visible = not party_shown()
 	life.car.visible = current_tab != "garage" # у гаражі видно тільки свою машину
 	life.update(delta, bg_node)
 	if life.hop > 0.0: preview_node.position.y -= sin(life.hop / 0.45 * PI) * 22.0
-	look_btn.visible = current_tab == "lobby" and not viewing
-	discord_btn.visible = current_tab == "lobby" and not viewing
+	look_btn.visible = (current_tab == "lobby" or party_shown()) and not viewing
+	discord_btn.visible = (current_tab == "lobby" or party_shown()) and not viewing
 	# Дощ і блиск оновлюємо 60 разів на секунду, хоч би скільки було кадрів
 	redraw_timer -= delta
 	if redraw_timer <= 0.0:
 		redraw_timer = maxf(0.0, redraw_timer + 1.0 / 60.0)
 		preview_node.queue_redraw()
+		party_node.queue_redraw()
 		live_node.queue_redraw()
 		rain_node.queue_redraw()
 		life.redraw()
@@ -1296,6 +1304,43 @@ func _on_preview_draw():
 	Gun.weapon(preview_node, selected_gun)
 	Gun.hands(preview_node, selected_gun, sleeve, look["skin"])
 	preview_node.draw_set_transform(Vector2.ZERO)
+
+# --- Кімната: усі друзі стоять поруч на вулиці ---
+func party_shown() -> bool:
+	return current_tab == "online" and in_room() and net.players.size() > 0
+
+func party_spot(i: int, count: int) -> Vector2:
+	return Vector2(-18.0 + (i - (count - 1) * 0.5) * 86.0, -44.0 + (i % 2) * 10.0)
+
+func _on_party_draw():
+	if not party_shown():
+		party_since.clear()
+		return
+	var ids = net.players.keys()
+	ids.sort()
+	var font = ThemeDB.fallback_font
+	for i in range(ids.size()):
+		var id: int = ids[i]
+		if not party_since.has(id): party_since[id] = clock
+		var pop = clampf((clock - party_since[id]) * 4.0, 0.0, 1.0)
+		var look = Hero.make_look(net.players[id]["look"])
+		var at = party_spot(i, ids.size())
+		var y = sin(clock * 2.2 + i * 1.7) * 0.45
+		party_node.draw_set_transform(at, 0.0, Vector2.ONE * 2.2 * (pop + sin(pop * PI) * 0.15))
+		Hero.body(party_node, look, look["body"], Vector3.ZERO, y, 1.0)
+		var ready = net.ready_ids.has(id)
+		for side in [-1.0, 1.0]: # руки: готовий піднімає кулак угору
+			var hand = Vector2(side * 17, 9 + y)
+			if ready and side > 0: hand = Vector2(20, -18 + sin(clock * 7.0) * 2.0)
+			Hero.capsule(party_node, Vector2(side * 13, -6 + y), hand - Vector2(0, 2), 3.2, Hero.sleeve(look))
+			Gun.fist(party_node, hand, look["skin"])
+		party_node.draw_set_transform(Vector2.ZERO)
+		var nick: String = net.players[id]["nick"]
+		var wide = minf(84.0, font.get_string_size(nick, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 14.0)
+		var tag = Rect2(at + Vector2(-wide * 0.5, -96 - (i % 2) * 18), Vector2(wide, 19))
+		party_node.draw_rect(tag, Color(0.03, 0.04, 0.07, 0.85))
+		party_node.draw_rect(Rect2(tag.position + Vector2(0, 17), Vector2(wide, 2)), CASH if ready else (AMBER if id == 1 else ICE))
+		party_node.draw_string(font, tag.position + Vector2(0, 14), nick, HORIZONTAL_ALIGNMENT_CENTER, wide, 13, Color.WHITE)
 
 # --- Інтерфейс ---
 func say(v: CanvasItem, pos: Vector2, txt: String, px: int, col: Color, width: float, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT):
