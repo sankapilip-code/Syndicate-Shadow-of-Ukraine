@@ -11,7 +11,9 @@ const Street = preload("res://Scripts/lobby_street.gd")
 
 const CAT = Vector2(292, -316)
 const BARREL = Vector2(-92, 22)
+const GIFT = Vector2(205, 38)
 const MAX_BURSTS = 6
+const INK_LINE = Color(0.045, 0.045, 0.07)
 const SPARKS = 34
 const COLORS = [Color(1.0, 0.35, 0.35), Color(1.0, 0.82, 0.25), Color(0.35, 0.85, 1.0), Color(0.55, 1.0, 0.5), Color(0.9, 0.5, 1.0), Color(1.0, 0.95, 0.9)]
 const PHRASES = 8
@@ -35,6 +37,7 @@ var phrase = ""
 var phrase_t = 0.0
 var hop = 0.0
 var wave = 0.0 # сніговик вітається
+var gift_ready = false # подарунок дня ще не забрали
 var last_phrase = -1
 
 func setup(parent: Node, stage: Node2D):
@@ -216,6 +219,7 @@ func _walker(i: int):
 
 func _draw_front():
 	_barrel()
+	_gift()
 	_cat()
 	if season == "winter":
 		_garland(Vector2(-55, -300), Vector2(72, -306), 22.0, 7)
@@ -252,6 +256,25 @@ func _steam():
 		var t = fposmod(clock * 0.45 + i * 0.2, 1.0)
 		var at = Street.KIOSK.position + Vector2(36 + (i % 3) * 16, 116 - t * 40.0)
 		glow(at + Vector2(sin(clock * 2.0 + i) * 4.0, 0), 2.5 + t * 4.0, Color(1, 1, 1, 0.28 * (1.0 - t)))
+
+# Подарунок дня: поки не забрали, підстрибує й світиться
+func _gift():
+	var at = GIFT
+	if gift_ready:
+		var pulse = 0.5 + 0.5 * sin(clock * 4.0)
+		glow(at + Vector2(0, -14), 30.0 + pulse * 8.0, Color(1.0, 0.85, 0.35, 0.16 + 0.1 * pulse))
+		at.y -= absf(sin(clock * 3.0)) * 7.0
+	var red = Color(0.82, 0.14, 0.2) if gift_ready else Color(0.35, 0.22, 0.24)
+	var band = Color(1.0, 0.82, 0.25) if gift_ready else Color(0.55, 0.48, 0.3)
+	front.draw_rect(Rect2(at + Vector2(-17, -27), Vector2(34, 27)), INK_LINE)
+	front.draw_rect(Rect2(at + Vector2(-15, -25), Vector2(30, 23)), red)
+	front.draw_rect(Rect2(at + Vector2(-3, -25), Vector2(6, 23)), band)
+	if gift_ready: # кришка з бантом
+		front.draw_rect(Rect2(at + Vector2(-19, -34), Vector2(38, 9)), INK_LINE)
+		front.draw_rect(Rect2(at + Vector2(-17, -32), Vector2(34, 6)), red.lightened(0.12))
+		for s in [-1.0, 1.0]:
+			front.draw_colored_polygon(PackedVector2Array([at + Vector2(0, -34), at + Vector2(s * 13, -45), at + Vector2(s * 11, -33)]), band)
+		front.draw_rect(Rect2(at + Vector2(-3, -36), Vector2(6, 10)), band)
 
 func _barrel():
 	var b = BARREL

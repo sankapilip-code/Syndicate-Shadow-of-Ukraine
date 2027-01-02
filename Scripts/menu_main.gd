@@ -1,6 +1,7 @@
 extends Control
 
 const LobbyLife = preload("res://Scripts/lobby_life.gd")
+const Music = preload("res://Scripts/music.gd")
 const Season = preload("res://Scripts/season.gd")
 const Hero = preload("res://Scripts/hero_draw.gd")
 const Gun = preload("res://Scripts/gun_draw.gd")
@@ -94,7 +95,7 @@ var has_online = false # вкладка є, але без кнопки злів�
 
 var armor_off = false # куплений бронежилет можна зняти
 var tips = [] # підказки, які вже показували (world.gd)
-const MENU_KEYS = ["tips", "armor_off", "upgrades_lvl", "cars", "car_id", "quests", "race_best", "owned_decor", "skin_idx", "mustache_idx", "glasses_idx", "chain_idx", "hoodie_idx", "pants_idx", "legs_idx", "hair_idx", "hat_idx", "owned_hoodies", "owned_hats", "owned_glasses", "owned_chains", "pet", "owned_pets", "pet_armor", "own_armor", "mods"]
+const MENU_KEYS = ["tips", "armor_off", "upgrades_lvl", "cars", "car_id", "quests", "race_best", "owned_decor", "skin_idx", "mustache_idx", "glasses_idx", "chain_idx", "hoodie_idx", "pants_idx", "legs_idx", "hair_idx", "hat_idx", "owned_hoodies", "owned_hats", "owned_glasses", "owned_chains", "pet", "owned_pets", "pet_armor", "own_armor", "mods", "gift_day"]
 
 func load_menu():
 	var g = get_node_or_null("/root/Global")
@@ -133,6 +134,7 @@ func save_menu():
 	g.save_game()
 
 var pet = 0 # напарник: 0 - без нього
+var gift_day = "" # коли востаннє забирали подарунок
 var owned_pets = {0: true}
 var pet_armor = false # броня зараз на псі
 var own_armor = false
@@ -236,6 +238,7 @@ func _ready():
 	coin_tex = make_coin()
 	face_tex = make_coin_face()
 	add_child(Sfx.new())
+	add_child(Music.new())
 	sky_node = layer(_on_sky_draw)
 	for i in range(3): skyline.append(layer(draw_skyline.bind(i)))
 	bg_node = layer(_on_bg_draw)
@@ -264,6 +267,7 @@ func _ready():
 	add_child(life)
 	life.setup(self, bg_node)
 	life.decorate(art)
+	life.gift_ready = gift_day != today()
 	rain_node = layer(_on_rain_draw)
 	ui_node = Control.new()
 	ui_node.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -346,6 +350,9 @@ func nav_button(y: float, cb: Callable) -> Button:
 	b.pressed.connect(cb)
 	wire_sound(b)
 	add_child(b)
+	# Під курсором кнопка виїжджає трохи вперед
+	b.mouse_entered.connect(func(): b.create_tween().tween_property(b, "position:x", 44.0, 0.08))
+	b.mouse_exited.connect(func(): b.create_tween().tween_property(b, "position:x", 34.0, 0.12))
 	return b
 
 func wire_sound(b: Button):
@@ -387,6 +394,23 @@ func open_discord():
 	var url: String = get_node("/root/Global").DISCORD
 	if url == "": return toast(Loc.t("discord_soon"))
 	OS.shell_open(url)
+
+# Подарунок під ялинкою: раз на день трохи грошей
+func today() -> String:
+	return Time.get_date_string_from_system()
+
+func open_gift():
+	if gift_day == today(): return toast(Loc.t("gift_later"))
+	gift_day = today()
+	var prize = [100, 150, 150, 200, 300].pick_random()
+	money += prize
+	save_menu()
+	money_lbl.text = "$" + str(money)
+	life.gift_ready = false
+	for i in range(3): life.firework(Vector2(randf_range(-40, 320), randf_range(-430, -340)), i == 0)
+	spawn_gold_splash()
+	get_tree().call_group("sfx", "play", "win")
+	toast(Loc.t("gift_got") % prize)
 
 # --- Режим «роздивитися» ---
 func open_view():
@@ -467,6 +491,7 @@ func _input(event):
 
 func poke(screen: Vector2):
 	var at = (screen - bg_node.position) / zoom
+	if Rect2(LobbyLife.GIFT + Vector2(-26, -52), Vector2(52, 58)).has_point(at): return open_gift()
 	if at.distance_to(VAULT) < 95.0: return spawn_gold_splash()
 	life.tap(at, preview_node.position, money)
 
@@ -1350,6 +1375,12 @@ func switch_tab(tab_name: String):
 	if GROUPS.has(tab_name): tab_name = last_in.get(tab_name, GROUPS[tab_name][0])
 	last_in[group_of(tab_name)] = tab_name
 	close_modes()
+	if tab_name != current_tab: # нова вкладка м'яко в'їжджає збоку
+		tab_container.position.x = 26.0
+		tab_container.modulate.a = 0.2
+		var show = tab_container.create_tween().set_parallel()
+		show.tween_property(tab_container, "position:x", 0.0, 0.16).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		show.tween_property(tab_container, "modulate:a", 1.0, 0.16)
 	update_endings_label()
 	current_tab = tab_name
 	if tab_name != "garage": view_car = Cars.index(car_id)

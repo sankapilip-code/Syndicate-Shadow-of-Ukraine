@@ -60,6 +60,7 @@ var clock = 0.0
 var trip = 0.0
 
 var ground = Color(0.12, 0.25, 0.12)
+var season = "summer"
 var snow = false
 var rain = false
 var night = false
@@ -81,7 +82,7 @@ func _ready():
 	nitro = stat["nitro"] * 0.5
 	gangs_left = 9999 if race else 0 # дорогою на місце спокійно, стрілянина лише у гонці
 	ground = Levels.info(level)["ground"]
-	var season = Season.current()
+	season = Season.current()
 	snow = level == 7 or season == "winter"
 	if snow: ground = ground.lerp(Color(0.78, 0.83, 0.9), 0.75)
 	elif season == "autumn": ground = ground.lerp(Color(0.42, 0.3, 0.1), 0.35)
@@ -661,12 +662,14 @@ func draw_scenery(i: int):
 		match (h / 7) % 9:
 			0, 1, 2, 3: # дерево
 				var leaf = Color(0.78, 0.85, 0.9) if snow else Color(0.13, 0.33, 0.15).lerp(ground, 0.2)
+				if not snow and season == "autumn": leaf = [Color(0.8, 0.45, 0.1), Color(0.68, 0.22, 0.1), Color(0.78, 0.65, 0.16), Color(0.3, 0.36, 0.14)][h % 4]
+				elif not snow and season == "spring" and h % 3 == 0: leaf = Color(0.92, 0.68, 0.76) # квітуче дерево
 				draw_circle(p + Vector2(9, 12), 44, Color(0, 0, 0, 0.3))
 				draw_circle(p, 42, leaf.darkened(0.35))
 				draw_circle(p - Vector2(4, 5), 34, leaf.darkened(0.12))
 				draw_circle(p - Vector2(12, 12), 18, leaf.lightened(0.1))
 			4, 5:
-				var bush = Color(0.7, 0.78, 0.84) if snow else Color(0.16, 0.38, 0.16)
+				var bush = Color(0.7, 0.78, 0.84) if snow else (Color(0.55, 0.36, 0.12) if season == "autumn" else Color(0.16, 0.38, 0.16))
 				draw_circle(p, 20, bush.darkened(0.3))
 				draw_circle(p + Vector2(18, 6), 16, bush.darkened(0.15))
 			6: # хата

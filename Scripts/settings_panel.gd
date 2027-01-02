@@ -10,11 +10,12 @@ const COL_W = 240.0
 const OPTIONS = {
 	"difficulty": [0, 1, 2, 3],
 	"volume": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+	"music": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
 	"zoom": [80, 90, 100, 110, 120, 140],
 	"touch_size": [70, 85, 100, 120, 140],
 	"fps_limit": [0, 30, 60, 120, 144, 240]
 }
-const ORDER = ["touch_size", "difficulty", "volume", "zoom", "fullscreen", "vsync", "fps_limit", "show_fps", "minimap", "shake", "numbers", "bike"]
+const ORDER = ["touch_size", "difficulty", "volume", "music", "zoom", "fullscreen", "vsync", "fps_limit", "show_fps", "minimap", "shake", "numbers", "bike"]
 
 func _ready():
 	add_theme_constant_override("separation", 5)
@@ -73,6 +74,7 @@ func show_value(b: Button, key: String):
 	match key:
 		"difficulty": txt = Loc.t("diff%d" % v)
 		"volume": txt = "%d%%" % (v * 10)
+		"music": txt = "%d%%" % (v * 10) if v > 0 else Loc.t("off")
 		"zoom", "touch_size": txt = "%d%%" % v
 		"fps_limit": txt = str(v) if v > 0 else Loc.t("no_limit")
 		_: txt = Loc.t("on") if v else Loc.t("off")
