@@ -61,6 +61,7 @@ var trip = 0.0
 
 var ground = Color(0.12, 0.25, 0.12)
 var season = "summer"
+var holidays = false # новорічні гірлянди вздовж дороги
 var snow = false
 var rain = false
 var night = false
@@ -83,6 +84,7 @@ func _ready():
 	gangs_left = 9999 if race else 0 # дорогою на місце спокійно, стрілянина лише у гонці
 	ground = Levels.info(level)["ground"]
 	season = Season.current()
+	holidays = Season.holidays()
 	snow = level == 7 or season == "winter"
 	if snow: ground = ground.lerp(Color(0.78, 0.83, 0.9), 0.75)
 	elif season == "autumn": ground = ground.lerp(Color(0.42, 0.3, 0.1), 0.35)
@@ -654,7 +656,15 @@ func draw_edge(line: PackedVector2Array, lane: float, col: Color, w: float):
 	draw_polyline(line, col, w)
 	draw_set_transform(Vector2.ZERO)
 
+# Лампочки перемикаються двічі на секунду
+func clock_lights() -> float:
+	return Time.get_ticks_msec() / 500.0
+
 func draw_scenery(i: int):
+	if holidays and posmod(i, 4) == 1: # ялинки з гірляндами біля самої дороги
+		var side = -1.0 if posmod(i, 8) == 1 else 1.0
+		var spot = road_at(i * 150.0, side * 262.0)
+		if race or absf(spot.x - length) > 420.0 or side > 0: Season.fir(self, spot + Vector2(0, 34), 0.62, Time.get_ticks_msec() / 1000.0)
 	for s in [-1.0, 1.0]:
 		var h = hash(i * 31 + int(s))
 		var p = road_at(i * 150.0 + h % 80, s * (330.0 + (h / 100) % 260))
@@ -668,6 +678,8 @@ func draw_scenery(i: int):
 				draw_circle(p, 42, leaf.darkened(0.35))
 				draw_circle(p - Vector2(4, 5), 34, leaf.darkened(0.12))
 				draw_circle(p - Vector2(12, 12), 18, leaf.lightened(0.1))
+				if holidays and h % 3 == 0:
+					for k in range(9): draw_rect(Rect2(p + Vector2.from_angle(k * 2.4) * (8.0 + k * 3.4) - Vector2(3, 3), Vector2(6, 6)), Season.LIGHTS[(k + int(clock_lights())) % 4])
 			4, 5:
 				var bush = Color(0.7, 0.78, 0.84) if snow else (Color(0.55, 0.36, 0.12) if season == "autumn" else Color(0.16, 0.38, 0.16))
 				draw_circle(p, 20, bush.darkened(0.3))
@@ -680,6 +692,10 @@ func draw_scenery(i: int):
 				draw_rect(Rect2(q - Vector2(80, 0), Vector2(160, 58)), roof.darkened(0.2))
 				draw_rect(Rect2(q - Vector2(80, 58), Vector2(160, 116)), INK, false, 3.0)
 				draw_rect(Rect2(q + Vector2(30, -44), Vector2(20, 24)), Color(0.4, 0.4, 0.43))
+				if holidays: # гірлянда по краю даху
+					for k in range(11):
+						var at = q + Vector2(-78.0 + k * 15.6, 58.0 if k % 2 else 61.0)
+						draw_rect(Rect2(at - Vector2(3, 3), Vector2(6, 6)), Season.LIGHTS[(k + int(clock_lights())) % 4])
 			7: # ліхтар
 				var lamp = road_at(p.x, s * (EDGE + 16.0))
 				draw_line(lamp, lamp - Vector2(0, s * 46.0), Color(0.25, 0.26, 0.3), 5.0)

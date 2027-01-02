@@ -1316,8 +1316,7 @@ func _on_party_draw():
 	if not party_shown():
 		party_since.clear()
 		return
-	var ids = net.players.keys()
-	ids.sort()
+	var ids = net.players.keys() # той самий порядок, що й у клітинках кімнати
 	var font = ThemeDB.fallback_font
 	for i in range(ids.size()):
 		var id: int = ids[i]
