@@ -877,6 +877,7 @@ func _on_sky_draw():
 	var low = Color(0.24, 0.13, 0.17)
 	sky_node.draw_rect(Rect2(-900, -2000, 3600, 1501), top) # коли дивляться високо вгору
 	sky_node.draw_polygon(PackedVector2Array([Vector2(-900, -500), Vector2(2700, -500), Vector2(2700, 560), Vector2(-900, 560)]), PackedColorArray([top, top, low, low]))
+	sky_node.draw_rect(Rect2(-900, 559, 3600, 1000), low) # і нижче: небо не масштабується разом з камерою
 	for i in range(170):
 		sky_node.draw_rect(Rect2((i * 157) % 2100 - 450, (i * 71) % 640 - 340, 1.4 + (i % 3) * 0.7, 1.4 + (i % 3) * 0.7), Color(0.85, 0.92, 1.0, 0.25 + (i % 5) * 0.1))
 	var moon = MOON
