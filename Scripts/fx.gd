@@ -18,7 +18,13 @@ func burst(pos: Vector2, col: Color, count: int):
 
 func number(pos: Vector2, value: String, col: Color):
 	if not get_node("/root/Global").settings["numbers"]: return
-	texts.append({"pos": pos + Vector2(randf_range(-14, 14), -34), "text": value, "col": col, "life": 0.7})
+	# У гонці камера повернута: написи повертаються разом із нею, щоб читатися прямо
+	var turn = view_turn()
+	texts.append({"pos": pos + Vector2(randf_range(-14, 14), -34).rotated(turn), "text": value, "col": col, "life": 0.7})
+
+func view_turn() -> float:
+	var cam = get_viewport().get_camera_2d()
+	return cam.rotation if cam and not cam.ignore_rotation else 0.0
 
 func shake(power: float):
 	if not get_node("/root/Global").settings["shake"]: return
@@ -32,7 +38,7 @@ func _process(delta):
 		p["life"] -= delta
 		if p["life"] <= 0: parts.remove_at(i)
 	for i in range(texts.size() - 1, -1, -1):
-		texts[i]["pos"].y -= 40.0 * delta
+		texts[i]["pos"] += Vector2(0, -40).rotated(view_turn()) * delta
 		texts[i]["life"] -= delta
 		if texts[i]["life"] <= 0: texts.remove_at(i)
 	var cam = get_viewport().get_camera_2d()
@@ -48,6 +54,9 @@ func _draw():
 	for p in parts:
 		draw_circle(p["pos"], p["size"], p["col"])
 	var font = ThemeDB.fallback_font
+	var turn = view_turn()
 	for t in texts:
-		draw_string_outline(font, t["pos"], t["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, 17, 5, Color.BLACK)
-		draw_string(font, t["pos"], t["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, 17, t["col"])
+		draw_set_transform(t["pos"], turn)
+		draw_string_outline(font, Vector2.ZERO, t["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, 17, 5, Color.BLACK)
+		draw_string(font, Vector2.ZERO, t["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, 17, t["col"])
+	draw_set_transform(Vector2.ZERO)

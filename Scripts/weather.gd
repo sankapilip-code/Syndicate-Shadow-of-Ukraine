@@ -28,7 +28,7 @@ func _process(delta):
 
 func _draw():
 	var cam = get_viewport().get_camera_2d()
-	if not cam: return
+	if not cam or not get_node("/root/Global").settings["weather"]: return
 	var size = get_viewport_rect().size / cam.zoom
 	var area = Rect2(cam.get_screen_center_position() - size * 0.5, size).grow(40)
 	# Сніжинки прив'язані до землі: крок камери їх не тягне за собою

@@ -19,11 +19,11 @@ static func holidays() -> bool:
 
 # Сніжинки, листя чи пелюстки над ділянкою. skip - дах, під який вони не залітають.
 # wind зсуває все разом з камерою чи машиною, щоб не "їхало" за екраном
-static func fall(v: CanvasItem, season: String, area: Rect2, t: float, count: int, skip: Rect2 = Rect2(), wind: float = 0.0):
+static func fall(v: CanvasItem, season: String, area: Rect2, t: float, count: int, skip: Rect2 = Rect2(), wind: float = 0.0, scroll: float = 0.0):
 	if season == "summer": return
 	var speed = {"winter": 55.0, "autumn": 70.0, "spring": 45.0}.get(season, 55.0)
 	for i in range(count):
-		var y = fposmod(i * 97.0 + t * speed * (1.0 + (i % 5) * 0.15), area.size.y)
+		var y = fposmod(i * 97.0 + t * speed * (1.0 + (i % 5) * 0.15) + scroll, area.size.y)
 		var x = fposmod(i * 173.0 - wind + sin(t * (0.8 + (i % 3) * 0.3) + i) * 28.0 - y * 0.18, area.size.x)
 		var p = area.position + Vector2(x, y)
 		if skip.has_point(p): continue

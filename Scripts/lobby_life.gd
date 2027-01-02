@@ -43,6 +43,8 @@ var sleigh = -1.0 # скільки секунд летить Санта; -1 - н
 var sleigh_wait = 8.0
 var holidays = false
 var last_phrase = -1
+var door_open = {"cafe": 0.0, "bar": 0.0} # скільки ще секунд двері відчинені
+var busy = true # перехожі, машина й салюти (налаштування «Рух на вулиці»)
 
 func setup(parent: Node, stage: Node2D):
 	season = Season.current()
@@ -57,7 +59,8 @@ func setup(parent: Node, stage: Node2D):
 	stage.add_child(front)
 	car = Node2D.new()
 	car.scale = Vector2(0.72, 0.72)
-	car.position = Vector2(-900, 116)
+	car.position = Vector2(-1700, 158) # по дорозі, щоб не затуляла тротуар з колонками й іншим
+	car.visible = false
 	car.draw.connect(_draw_car)
 	front.add_child(car)
 
@@ -96,21 +99,26 @@ func update(delta: float, stage: Node2D):
 	phrase_t = maxf(0.0, phrase_t - delta)
 	hop = maxf(0.0, hop - delta)
 	wave = maxf(0.0, wave - delta)
-	# Машина проїжджає, потім пауза
-	if car_wait > 0.0:
+	for id in door_open: door_open[id] = maxf(0.0, door_open[id] - delta)
+	var g = get_node("/root/Global")
+	busy = g.settings["street"]
+	# Машина проїжджає, потім пауза. Виїжджає і зникає далеко за краєм найширшого огляду
+	car.visible = busy and car_wait <= 0.0
+	if not busy: pass
+	elif car_wait > 0.0:
 		car_wait -= delta
 		if car_wait <= 0.0:
 			car_id = Cars.LIST[randi() % Cars.LIST.size()]["id"]
-			car.position.x = -760.0
+			car.position.x = -1700.0
 			car.queue_redraw()
 	else:
 		car.position.x += delta * 210.0
-		if car.position.x > 1300.0:
-			car_wait = randf_range(5.0, 11.0)
-			car.position.x = -900.0
+		if car.position.x > 1750.0:
+			car_wait = randf_range(3.0, 8.0)
+			car.position.x = -1700.0
 	# Взимку під Новий рік хтось у місті запускає салюти
 	if season == "winter":
-		next_burst -= delta
+		if busy: next_burst -= delta
 		if next_burst <= 0.0:
 			next_burst = randf_range(2.5, 6.0)
 			firework(Vector2(randf_range(-260, 620), randf_range(-440, -330)), false)
@@ -179,7 +187,12 @@ func tap(at: Vector2, hero: Vector2, money: int) -> bool:
 		flare = 1.2
 		sound("smoke", 0.5)
 		return true
-	if car_wait <= 0.0 and Rect2(car.position + Vector2(0, -75), Vector2(210, 85)).has_point(at):
+	for door in [["cafe", Rect2(Street.KIOSK.end.x - 52, Street.KIOSK.end.y - 100, 40, 100)], ["bar", Rect2(Street.BAR.end.x - 72, Street.BAR.end.y - 96, 48, 96)]]:
+		if door[1].has_point(at):
+			door_open[door[0]] = 3.5
+			sound("ding", 0.7)
+			return true
+	if car.visible and Rect2(car.position + Vector2(0, -75), Vector2(210, 85)).has_point(at):
 		honk_flash = 0.6
 		sound("honk", 0.6)
 		car.queue_redraw()
@@ -216,7 +229,8 @@ func _draw_back():
 	if shooting >= 0.0:
 		var p = Vector2(-260, -470) + Vector2(520, 170) * shooting
 		back.draw_line(p, p - Vector2(56, 18) * (1.0 - shooting), Color(0.9, 0.95, 1.0, 1.0 - shooting), 2.0)
-	for i in range(3): _walker(i)
+	if busy:
+		for i in range(3): _walker(i)
 	if sleigh >= 0.0: _sleigh()
 
 # Чотири олені парами, сани з Сантою, за ними іскри та подарунки, що сиплються з мішка
@@ -290,12 +304,14 @@ func _walker(i: int):
 	if i == 0: back.draw_rect(Rect2(feet + Vector2(dir * 7.0 - 5, -30), Vector2(11, 12)), Color(0.28, 0.16, 0.12))
 
 func _draw_front():
+	if door_open["cafe"] > 0.0: _open_door(Rect2(Street.KIOSK.end.x - 52, Street.KIOSK.end.y - 100, 40, 100), door_open["cafe"], "door_cafe")
+	if door_open["bar"] > 0.0: _open_door(Rect2(Street.BAR.end.x - 72, Street.BAR.end.y - 96, 48, 96), door_open["bar"], "door_bar")
 	_barrel()
 	_gift()
 	_cat()
 	if season == "winter":
 		_garland(Vector2(-55, -300), Vector2(72, -306), 22.0, 7)
-		_garland(Vector2(-418, -148), Vector2(-128, -250), 46.0, 13)
+		_garland(Vector2(-422, -204), Vector2(-128, -320), 4.0, 13) # вище прапора
 		_garland(Vector2(362, -306), Vector2(740, -268), 54.0, 17)
 	_steam()
 	if wave > 0.0: front.draw_string(ThemeDB.fallback_font, Street.SNOWMAN + Vector2(-70, -108), Loc.t("say1"), HORIZONTAL_ALIGNMENT_CENTER, 140, 14, Color(0.85, 0.95, 1.0))
@@ -306,9 +322,7 @@ func _draw_front():
 
 # Сніг на даху сховища: пухкі горбки по краю
 func _draw_snow_caps(v: Node2D):
-	for i in range(19):
-		v.draw_circle(Vector2(76 + i * 16.0, -313), 6.0 + (i * 7) % 4, Color(0.9, 0.93, 1.0))
-	v.draw_rect(Rect2(66, -314, 303, 5), Color(0.9, 0.93, 1.0))
+	Street.snow_cap(v, 66, 369, -310)
 
 # Гірлянда провисає між двома точками, лампочки блимають по черзі
 func _garland(a: Vector2, b: Vector2, sag: float, count: int):
@@ -322,6 +336,31 @@ func _garland(a: Vector2, b: Vector2, sag: float, count: int):
 		var on = fmod(clock * 1.6 + i * 0.7, 3.0) < 2.1
 		if on: glow(pts[i] + Vector2(0, 5), 7.0, Color(col, 0.18))
 		glow(pts[i] + Vector2(0, 5), 3.0, col if on else col.darkened(0.55))
+
+# Двері відчиняються: тепле світло, господар на порозі, стулка відкинута вбік і запрошення
+func _open_door(d: Rect2, left: float, key: String):
+	var k = clampf(minf((3.5 - left) * 4.0, left * 4.0), 0.0, 1.0)
+	front.draw_rect(d, Color(0.95, 0.7, 0.35))
+	front.draw_rect(Rect2(d.position, Vector2(d.size.x, d.size.y * 0.35)), Color(1.0, 0.85, 0.55))
+	var man = d.position + Vector2(d.size.x * 0.62, 38)
+	front.draw_colored_polygon(PackedVector2Array([man + Vector2(-13, 40), man + Vector2(-11, 10), man + Vector2(11, 10), man + Vector2(13, 40)]), Color(0.3, 0.18, 0.14))
+	front.draw_rect(Rect2(man + Vector2(-8, 40), Vector2(6, d.end.y - man.y - 40)), Color(0.14, 0.1, 0.12))
+	front.draw_rect(Rect2(man + Vector2(2, 40), Vector2(6, d.end.y - man.y - 40)), Color(0.14, 0.1, 0.12))
+	front.draw_circle(man, 9.0, Color(0.72, 0.5, 0.38))
+	front.draw_arc(man + Vector2(0, -1), 8.0, PI * 0.9, PI * 2.1, 10, Color(0.2, 0.12, 0.08), 5.0)
+	for s in [-3.0, 3.0]: front.draw_rect(Rect2(man + Vector2(s - 1, -1), Vector2(2, 2.5)), INK_LINE)
+	front.draw_arc(man + Vector2(0, 3), 3.5, 0.3, PI - 0.3, 8, INK_LINE, 1.2)
+	var wide = d.size.x * (1.0 - 0.72 * k)
+	front.draw_colored_polygon(PackedVector2Array([d.position, d.position + Vector2(wide, 5.0 * k), Vector2(d.position.x + wide, d.end.y - 3.0 * k), Vector2(d.position.x, d.end.y)]), Color(0.25, 0.13, 0.09))
+	front.draw_rect(d, INK_LINE, false, 3.0)
+	front.draw_colored_polygon(PackedVector2Array([Vector2(d.position.x, d.end.y), Vector2(d.end.x, d.end.y), Vector2(d.end.x + 24, d.end.y + 20), Vector2(d.position.x - 24, d.end.y + 20)]), Color(1.0, 0.8, 0.45, 0.22 * k))
+	var font = ThemeDB.fallback_font
+	var txt = Loc.t(key)
+	var size_ = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 18.0
+	var box = Rect2(d.get_center().x - size_ * 0.5, d.position.y - 34, size_, 26)
+	front.draw_rect(box.grow(2), Color(0.05, 0.05, 0.08, k))
+	front.draw_rect(box, Color(0.96, 0.95, 0.9, k))
+	front.draw_string(font, box.position + Vector2(9, 18), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.07, 0.07, 0.1, k))
 
 func _steam():
 	for i in range(5):
@@ -368,11 +407,17 @@ func _barrel():
 
 func _cat():
 	var up = sin(cat_jump / 0.7 * PI) * 30.0 if cat_jump > 0.0 else 0.0
-	var at = CAT + Vector2(0, -up)
+	var at = CAT + Vector2(0, -up - 7.0)
 	var col = Color(0.035, 0.035, 0.055)
 	var rim = Color(0.55, 0.62, 0.85, 0.75)
 	var wag = sin(clock * 1.7) * 7.0
 	front.draw_polyline(PackedVector2Array([at + Vector2(12, -4), at + Vector2(23, -8), at + Vector2(27 + wag * 0.4, -18), at + Vector2(22 + wag, -26)]), col, 4.5)
+	for leg in [[-6.0, -1.0], [-1.0, 0.4], [7.0, -0.4], [12.0, 1.0]]: # чотири лапи, у стрибку розчепірені
+		var hip = at + Vector2(leg[0], -4)
+		var paw = at + Vector2(leg[0] + (leg[1] * 7.0 if cat_jump > 0.0 else 0.0), 7)
+		front.draw_line(hip, paw, col, 4.2)
+		front.draw_line(paw, paw + Vector2(-3.5, 0), col, 3.6)
+		front.draw_line(hip + Vector2(1.6, 2), paw + Vector2(1.6, -1), rim, 0.9)
 	front.draw_circle(at + Vector2(4, -9), 11.0, col)
 	front.draw_circle(at + Vector2(-7, -21), 8.5, col)
 	for s in [-1.0, 1.0]:

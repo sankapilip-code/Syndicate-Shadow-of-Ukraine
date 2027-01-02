@@ -308,6 +308,7 @@ func _ready():
 		var t = tabs[i]
 		tab_btns[t] = nav_button(140 + i * 68, func(): switch_tab(t))
 		tab_btns[t].size.y = 58
+		add_icon(tab_btns[t], t)
 	# У браузері quit() лише зупиняє гру
 	if not OS.has_feature("web"):
 		quit_btn = nav_button(140 + tabs.size() * 68 + 16, func(): get_tree().quit())
@@ -372,6 +373,35 @@ func nav_button(y: float, cb: Callable) -> Button:
 	b.mouse_entered.connect(func(): b.create_tween().tween_property(b, "position:x", 44.0, 0.08))
 	b.mouse_exited.connect(func(): b.create_tween().tween_property(b, "position:x", 34.0, 0.12))
 	return b
+
+# Маленький малюнок праворуч на кнопці вкладки
+func add_icon(b: Button, kind: String):
+	b.draw.connect(draw_icon.bind(b, kind))
+
+func draw_icon(b: Button, kind: String):
+	var c = Vector2(b.size.x - 26, b.size.y * 0.5)
+	var col = Color(1.0, 0.82, 0.3, 0.95)
+	var dim = Color(0.07, 0.07, 0.11)
+	match kind:
+		"lobby": # сейф
+			b.draw_rect(Rect2(c - Vector2(11, 11), Vector2(22, 22)), col)
+			b.draw_circle(c, 7.0, dim)
+			for i in range(4): b.draw_line(c, c + Vector2.from_angle(i * PI * 0.5 + PI * 0.25) * 6.0, col, 1.8)
+		"tasks": # зірка
+			var star = PackedVector2Array()
+			for i in range(10): star.append(c + Vector2.from_angle(i * TAU / 10.0 - PI * 0.5) * (13.0 if i % 2 == 0 else 5.5))
+			b.draw_colored_polygon(star, col)
+		"gear": # приціл
+			b.draw_arc(c, 9.5, 0, TAU, 24, col, 2.5)
+			for i in range(4): b.draw_line(c + Vector2.from_angle(i * PI * 0.5) * 5.0, c + Vector2.from_angle(i * PI * 0.5) * 14.0, col, 2.5)
+			b.draw_circle(c, 2.0, col)
+		"hero": # людина
+			b.draw_circle(c - Vector2(0, 6), 6.0, col)
+			b.draw_colored_polygon(PackedVector2Array([c + Vector2(-11, 12), c + Vector2(-8, 3), c + Vector2(8, 3), c + Vector2(11, 12)]), col)
+		_: # шестерня
+			for i in range(8): b.draw_line(c, c + Vector2.from_angle(i * TAU / 8.0) * 13.0, col, 4.5)
+			b.draw_circle(c, 9.0, col)
+			b.draw_circle(c, 3.8, dim)
 
 func wire_sound(b: Button):
 	b.pressed.connect(click_sound.bind(1.0))
@@ -818,8 +848,28 @@ func _on_art_draw():
 	draw_gold(gold)
 	draw_decor(gold)
 	var shown = Cars.LIST[view_car]["id"]
-	if Cars.ON: Cars.side(bg_node, Vector2(395, -2), shown, cars.get(shown, {}))
+	if Cars.ON: Cars.side(bg_node, Vector2(472, -2), shown, cars.get(shown, {}))
 	bg_node = real
+
+# Стики бордюру, крихти асфальту, колії, люк і сніг уздовж краю
+func road_details():
+	for x in range(-1500, 2500, 46): bg_node.draw_line(Vector2(x, 34), Vector2(x - 4, 43), Color(0.14, 0.14, 0.18), 1.6)
+	for i in range(520):
+		var p = Vector2(-1100 + (i * 397) % 2900, 48 + (i * 113) % 210)
+		bg_node.draw_rect(Rect2(p, Vector2(2.0 + i % 3, 1.5)), Color(1, 1, 1, 0.05 + (i % 4) * 0.015) if i % 3 else Color(0, 0, 0, 0.3))
+	for y in [128.0, 178.0]: bg_node.draw_rect(Rect2(-1500, y, 4000, 13), Color(0, 0, 0, 0.16))
+	for x in [-520.0, 610.0]:
+		bg_node.draw_set_transform(Vector2(x, 150), 0.0, Vector2(1.0, 0.3))
+		bg_node.draw_circle(Vector2.ZERO, 34.0, Color(0.2, 0.2, 0.25))
+		bg_node.draw_circle(Vector2.ZERO, 28.0, Color(0.1, 0.1, 0.13))
+		for k in range(-2, 3): bg_node.draw_line(Vector2(-24, k * 9), Vector2(24, k * 9), Color(0.22, 0.22, 0.27), 3.0)
+		bg_node.draw_set_transform(Vector2.ZERO)
+	if Season.current() != "winter": return
+	var bank = PackedVector2Array([Vector2(-1500, 45)])
+	for x in range(-1500, 2501, 12): bank.append(Vector2(x, 43.0 + sin(x * 0.07) * 1.8 + sin(x * 0.023) * 2.2 + 4.0))
+	bank.append(Vector2(2500, 45))
+	for x in range(2500, -1501, -40): bank.append(Vector2(x, 42))
+	bg_node.draw_polyline(bank.slice(1, bank.size() - 64), Color(0.75, 0.8, 0.94, 0.9), 5.0)
 
 # --- Сцена ---
 func _on_sky_draw():
@@ -860,11 +910,14 @@ func draw_skyline(i: int):
 
 func _on_rain_draw():
 	var season = Season.current()
+	var weather: bool = get_node("/root/Global").settings["weather"]
 	var whole = Rect2(-position, get_viewport_rect().size).grow(30)
 	if season == "winter":
 		rain_node.draw_set_transform(bg_node.position, 0.0, bg_node.scale)
 		if current_tab == "lobby": Season.fir(rain_node, Vector2(152, 36), 0.62, clock)
 		rain_node.draw_set_transform(Vector2.ZERO)
+	if not weather: return
+	if season == "winter":
 		return Season.fall(rain_node, season, whole, clock, int(whole.get_area() / 5200.0))
 	if season == "autumn": Season.fall(rain_node, season, whole, clock, 26)
 	elif season == "spring": Season.fall(rain_node, season, whole, clock, 40)
@@ -884,6 +937,7 @@ func _on_bg_draw():
 	bg_node.draw_rect(Rect2(-1500, -26, 4000, 60), Color(0.15, 0.15, 0.185))
 	for x in range(-1500, 2500, 74): bg_node.draw_line(Vector2(x, -26), Vector2(x - 26, 34), Color(0.09, 0.09, 0.12), 2.0)
 	bg_node.draw_rect(Rect2(-1500, 34, 4000, 9), Color(0.27, 0.27, 0.32))
+	road_details()
 	bg_node.draw_rect(Rect2(-1500, 43, 4000, 700), Color(0.075, 0.077, 0.1))
 	for x in range(-1500, 2500, 170): bg_node.draw_rect(Rect2(x, 126, 92, 8), Color(0.72, 0.66, 0.42, 0.5))
 	draw_puddles(gold)
@@ -904,6 +958,7 @@ func _on_live_draw():
 			var r = sin(t * PI) * 7.0
 			live_node.draw_line(at - Vector2(r, 0), at + Vector2(r, 0), Color(1, 1, 0.9, 0.9), 1.3)
 			live_node.draw_line(at - Vector2(0, r), at + Vector2(0, r), Color(1, 1, 0.9, 0.9), 1.3)
+	if owned_decor["flag"]: draw_flag()
 	if owned_decor["neon"]: draw_neon()
 	if owned_decor["aquarium"]: draw_fish()
 	if current_tab == "lobby":
@@ -929,7 +984,7 @@ func draw_vault_plate():
 			live_node.draw_circle(at, 2.0, Color(1.0, 0.97, 0.8))
 	var shake = sin(clock * 60.0) * 7.0 * vault_shake
 	var grow = 1.0 + vault_hover * 0.08
-	var plate = Rect2(VAULT + Vector2(-82 * grow + shake, -132), Vector2(164, 30) * grow)
+	var plate = Rect2(VAULT + Vector2(-82 * grow + shake, -108), Vector2(164, 30) * grow) # нижче неонової вивіски
 	live_node.draw_rect(plate.grow(2), Color(0.05, 0.04, 0.03, 0.9))
 	live_node.draw_rect(plate, Color(0.24, 0.17, 0.05) if rich else Color(0.13, 0.14, 0.17))
 	live_node.draw_rect(plate, Color(1.0, 0.83, 0.3, 0.6 + 0.4 * vault_hover) if rich else Color(0.45, 0.47, 0.55), false, 2.0)
@@ -938,6 +993,22 @@ func draw_vault_plate():
 	var px = 16
 	while px > 9 and f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > plate.size.x - 10: px -= 1
 	live_node.draw_string(f, plate.position + Vector2(0, plate.size.y * 0.5 + px * 0.36), txt, HORIZONTAL_ALIGNMENT_CENTER, plate.size.x, px, Color(1.0, 0.92, 0.6) if rich else Color(0.7, 0.72, 0.8))
+
+# Прапор майорить: хвиля біжить від щогли, складки темніші, по краю обшивка
+func draw_flag():
+	var cols = 16
+	var at = func(i: int, h: float) -> Vector2:
+		var k = float(i) / cols
+		return Vector2(-260 + k * 104.0, -246 + h + sin(k * 8.0 - clock * 4.2) * 8.0 * k + k * k * 5.0)
+	for half in [[0.0, Color(0.05, 0.38, 0.82)], [30.0, Color(1.0, 0.84, 0.08)]]:
+		for i in range(cols):
+			var light = cos((i + 0.5) / cols * 8.0 - clock * 4.2) * 0.16 * (float(i) / cols)
+			var col: Color = half[1].lightened(light) if light > 0.0 else half[1].darkened(-light)
+			live_node.draw_colored_polygon(PackedVector2Array([at.call(i, half[0]), at.call(i + 1, half[0]), at.call(i + 1, half[0] + 30.5), at.call(i, half[0] + 30.5)]), col)
+	var edge = PackedVector2Array()
+	for i in range(cols + 1): edge.append(at.call(i, 0.0))
+	for i in range(cols, -1, -1): edge.append(at.call(i, 60.5))
+	live_node.draw_polyline(edge, INK, 1.6)
 
 func draw_neon():
 	var on = 1.0 if fposmod(clock + 2.0, 5.0) > 0.16 else 0.35
@@ -1209,15 +1280,6 @@ func draw_wall_decor(gold: Color):
 		bg_node.draw_line(Vector2(-262, 20), Vector2(-262, -250), INK, 7.0)
 		bg_node.draw_line(Vector2(-262, 20), Vector2(-262, -250), Color(0.75, 0.78, 0.85), 3.0)
 		bg_node.draw_circle(Vector2(-262, -254), 5.0, gold)
-		for half in [[0.0, Color(0.05, 0.38, 0.82)], [30.0, Color(1.0, 0.84, 0.08)]]:
-			var top = PackedVector2Array()
-			var low = PackedVector2Array()
-			for i in range(9):
-				var wave = sin(i * 0.9) * 5.0
-				top.append(Vector2(-260 + i * 11.5, -246 + half[0] + wave))
-				low.append(Vector2(-260 + i * 11.5, -216 + half[0] + wave))
-			low.reverse()
-			bg_node.draw_colored_polygon(top + low, half[1])
 	if owned_decor["guns"]: # дві гвинтівки навхрест і щит
 		var at = Vector2(318, -250)
 		bg_node.draw_circle(at, 27, INK)
@@ -1241,7 +1303,7 @@ func draw_wall_decor(gold: Color):
 
 func draw_decor(gold: Color):
 	if owned_decor["arcade"]:
-		var at = Vector2(-222, 14)
+		var at = Vector2(-236, 14)
 		Gun.shape(bg_node, PackedVector2Array([at + Vector2(-24, 0), at + Vector2(-24, -104), at + Vector2(22, -104), at + Vector2(22, -64), at + Vector2(30, -52), at + Vector2(22, -44), at + Vector2(22, 0)]), Color(0.3, 0.1, 0.5))
 		bg_node.draw_rect(Rect2(at + Vector2(-22, -101), Vector2(42, 15)), Color(1.0, 0.75, 0.15))
 		bg_node.draw_string(ThemeDB.fallback_font, at + Vector2(-22, -89), "SYNDI", HORIZONTAL_ALIGNMENT_CENTER, 42, 11, INK)
@@ -1255,7 +1317,7 @@ func draw_decor(gold: Color):
 		bg_node.draw_rect(Rect2(at + Vector2(-9, -28), Vector2(16, 12)), Color(0.14, 0.05, 0.24))
 		bg_node.draw_line(at + Vector2(-5, -22), at + Vector2(3, -22), gold, 2.0)
 	if owned_decor["speakers"]:
-		for s in [[Vector2(392, 16), 1.0], [Vector2(426, 20), 0.82]]:
+		for s in [[Vector2(405, 16), 1.0], [Vector2(440, 20), 0.82]]:
 			var at: Vector2 = s[0]
 			var k: float = s[1]
 			Gun.part(bg_node, at.x - 17 * k, at.y - 74 * k, 34 * k, 74 * k, Color(0.16, 0.16, 0.2))
@@ -1264,19 +1326,19 @@ func draw_decor(gold: Color):
 				bg_node.draw_circle(c, cone[1] * k, Color(0.5, 0.52, 0.6))
 				bg_node.draw_circle(c, cone[1] * k * 0.75, INK)
 				bg_node.draw_circle(c, cone[1] * k * 0.3, RED)
-		for note in [Vector2(380, -82), Vector2(412, -100), Vector2(436, -74)]:
+		for note in [Vector2(393, -82), Vector2(425, -100), Vector2(450, -74)]:
 			bg_node.draw_circle(note, 3.4, ICE)
 			bg_node.draw_line(note + Vector2(3, 0), note + Vector2(3, -12), ICE, 1.6)
 			bg_node.draw_line(note + Vector2(3, -12), note + Vector2(9, -9), ICE, 1.6)
 	if owned_decor["plant"]:
 		for i in range(7):
 			var a = -PI * 0.5 + (i - 3) * 0.36
-			var mid = Vector2(-168, -34) + Vector2.from_angle(a) * 44
-			var end = mid + Vector2(signf(i - 3.0) * 20.0, 10.0 + absf(i - 3) * 4.0)
-			bg_node.draw_polyline(PackedVector2Array([Vector2(-168, -30), mid, end]), Color(0.07, 0.22, 0.12), 8.0)
-			bg_node.draw_polyline(PackedVector2Array([Vector2(-168, -30), mid, end]), Color(0.2, 0.62, 0.3), 4.5)
-		Gun.shape(bg_node, PackedVector2Array([Vector2(-188, -32), Vector2(-148, -32), Vector2(-154, 8), Vector2(-182, 8)]), Color(0.62, 0.3, 0.17))
-		Gun.part(bg_node, -191, -36, 46, 7, Color(0.72, 0.37, 0.22))
+			var mid = Vector2(-160, -34) + Vector2.from_angle(a) * 32
+			var end = mid + Vector2(signf(i - 3.0) * 13.0, 8.0 + absf(i - 3) * 3.0)
+			bg_node.draw_polyline(PackedVector2Array([Vector2(-160, -30), mid, end]), Color(0.07, 0.22, 0.12), 7.0)
+			bg_node.draw_polyline(PackedVector2Array([Vector2(-160, -30), mid, end]), Color(0.2, 0.62, 0.3), 4.0)
+		Gun.shape(bg_node, PackedVector2Array([Vector2(-176, -32), Vector2(-144, -32), Vector2(-149, 8), Vector2(-171, 8)]), Color(0.62, 0.3, 0.17))
+		Gun.part(bg_node, -179, -36, 38, 7, Color(0.72, 0.37, 0.22))
 	if owned_decor["statue"]:
 		var at = Vector2(103, 4)
 		Gun.part(bg_node, at.x - 22, at.y - 30, 44, 32, Color(0.24, 0.25, 0.3))

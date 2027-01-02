@@ -22,6 +22,7 @@ const KM = 900.0 # стільки пікселів у «кілометрі»
 
 var g: Node = null
 var race = false
+const UP = PI * 0.5 # поворот камери; на стільки ж повертаємо те, що має стояти на екрані прямо
 var level = 1
 var length = 0.0
 var car_id = "zhuk"
@@ -93,6 +94,9 @@ func _ready():
 	rain = level % 4 == 2 and not snow
 	night = level % 3 == 0
 	cam = Camera2D.new()
+	# Дорога в розрахунках іде вздовж x, а камера повернута: вперед - це вгору екрана, смуги - вліво і вправо
+	cam.ignore_rotation = false
+	cam.rotation = UP
 	add_child(cam)
 	cam.make_current()
 	add_child(Sfx.new())
@@ -179,9 +183,9 @@ func _process(delta):
 
 func move_camera(part: float):
 	var view = get_viewport_rect().size
-	var zoom = 0.86 - 0.12 * clampf(speed / 1200.0, 0.0, 1.0)
+	var zoom = 0.68 - 0.14 * clampf(speed / 1200.0, 0.0, 1.0)
 	cam.zoom = cam.zoom.lerp(Vector2(zoom, zoom), part)
-	var goal = Vector2(pos.x + view.x * 0.22 / zoom, lerpf(center(pos.x + 200.0), pos.y, 0.4))
+	var goal = Vector2(pos.x + view.y * 0.26 / zoom, lerpf(center(pos.x + 300.0), pos.y, 0.25))
 	# По x тримаємося машини щокадру, інакше на великій швидкості вона втече з екрана
 	cam.position = Vector2(goal.x, lerpf(cam.position.y, goal.y, part))
 
@@ -196,13 +200,18 @@ func touched(right: bool, low: bool) -> bool:
 	var view = get_viewport_rect().size
 	return fingers.values().any(func(at): return (at.x > view.x * 0.5) == right and (at.y > view.y * 0.62) == low and at.y > view.y * 0.25)
 
+# Ліва половина екрана кермує: її лівий край повертає вліво, ближчий до середини - вправо
+func turning(right: bool) -> bool:
+	var view = get_viewport_rect().size
+	return fingers.values().any(func(at): return at.x < view.x * 0.5 and (at.x > view.x * 0.25) == right and at.y > view.y * 0.25)
+
 func drive(delta: float):
-	var steer = float(held(KEY_S, KEY_DOWN)) - float(held(KEY_W, KEY_UP))
-	var gas = held(KEY_D, KEY_RIGHT)
-	braking = held(KEY_A, KEY_LEFT)
+	var steer = float(held(KEY_D, KEY_RIGHT)) - float(held(KEY_A, KEY_LEFT))
+	var gas = held(KEY_W, KEY_UP)
+	braking = held(KEY_S, KEY_DOWN)
 	var nitro_held = Input.is_physical_key_pressed(KEY_SPACE)
 	if touchy: # на телефоні газ сам, пальцями лише кермувати
-		steer = clampf(steer + float(touched(false, true)) - float(touched(false, false)), -1.0, 1.0)
+		steer = clampf(steer + float(turning(true)) - float(turning(false)), -1.0, 1.0)
 		braking = braking or touched(true, false)
 		nitro_held = nitro_held or touched(true, true)
 		gas = not braking
@@ -611,13 +620,13 @@ func add_button(box: VBoxContainer, txt: String, cb: Callable):
 # --- Малювання ---
 func _draw():
 	var view = get_viewport_rect().size / cam.zoom
-	var from = cam.position.x - view.x * 0.5 - 120.0
-	var to = cam.position.x + view.x * 0.5 + 120.0
-	draw_rect(Rect2(from, cam.position.y - view.y * 0.6, to - from, view.y * 1.2), ground)
+	var from = cam.position.x - view.y * 0.5 - 120.0
+	var to = cam.position.x + view.y * 0.5 + 120.0
+	draw_rect(Rect2(from, cam.position.y - view.x * 0.6, to - from, view.x * 1.2), ground)
 	for i in range(int(from / 90.0), int(to / 90.0) + 1): # трава
 		for k in range(3):
 			var h = hash(i * 7 + k)
-			var p = Vector2(i * 90.0 + h % 90, center(i * 90.0) + (300.0 + (h / 90) % 420) * (1.0 if h % 2 else -1.0))
+			var p = Vector2(i * 90.0 + h % 90, center(i * 90.0) + (300.0 + (h / 90) % 760) * (1.0 if h % 2 else -1.0))
 			draw_circle(p, 22 + h % 26, Color(ground.lightened(0.07) if h % 3 else ground.darkened(0.12), 0.5))
 	var line = PackedVector2Array()
 	var x = floorf(from / 60.0) * 60.0
@@ -682,10 +691,13 @@ func draw_scenery(i: int):
 	if holidays and posmod(i, 4) == 1: # ялинки з гірляндами біля самої дороги
 		var side = -1.0 if posmod(i, 8) == 1 else 1.0
 		var spot = road_at(i * 150.0, side * 262.0)
-		if race or absf(spot.x - length) > 420.0 or side > 0: draw_texture_rect(firs[int(clock_lights()) % 2], Rect2(spot - Vector2(40, 64), Vector2(80, 104)), false)
+		if race or absf(spot.x - length) > 420.0 or side > 0:
+			draw_set_transform(spot, UP)
+			draw_texture_rect(firs[int(clock_lights()) % 2], Rect2(-40, -64, 80, 104), false)
+			draw_set_transform(Vector2.ZERO)
 	for s in [-1.0, 1.0]:
 		var h = hash(i * 31 + int(s))
-		var p = road_at(i * 150.0 + h % 80, s * (330.0 + (h / 100) % 260))
+		var p = road_at(i * 150.0 + h % 80, s * (330.0 + (h / 100) % 560))
 		if not race and absf(p.x - length) < 420.0 and s < 0: continue
 		match (h / 7) % 9:
 			0, 1, 2, 3: # дерево
@@ -738,9 +750,9 @@ func draw_item(t: Dictionary):
 		"coin":
 			if t["air"]:
 				draw_circle(p, 7, Color(0, 0, 0, 0.3))
-				p.y -= 34.0
+				p.x += 34.0
 			var w = absf(cos(clock * 4.0 + t["x"] * 0.01)) * 0.75 + 0.25
-			draw_set_transform(p + Vector2(0, bob), 0.0, Vector2(w, 1.0))
+			draw_set_transform(p + Vector2(bob, 0), UP, Vector2(w, 1.0))
 			draw_circle(Vector2.ZERO, 14, Color(0.45, 0.28, 0.03))
 			draw_circle(Vector2.ZERO, 11.5, Color(1.0, 0.8, 0.2))
 			draw_circle(Vector2(-2, -2), 6, Color(1.0, 0.94, 0.6))
@@ -748,7 +760,7 @@ func draw_item(t: Dictionary):
 		"nitro", "repair":
 			var col = Color(0.2, 0.8, 1.0) if t["kind"] == "nitro" else Color(0.3, 0.95, 0.45)
 			draw_circle(p, 34 + bob, Color(col, 0.2))
-			draw_set_transform(p + Vector2(0, bob))
+			draw_set_transform(p + Vector2(bob, 0), UP)
 			if t["kind"] == "nitro":
 				Gun.part(self, -10, -14, 20, 32, col.darkened(0.15))
 				Gun.part(self, -5, -22, 10, 7, Color(0.75, 0.78, 0.84))
@@ -787,14 +799,14 @@ func draw_other_car(t: Dictionary):
 		a += PI
 		t["back"] = true
 	var p = road_pos(t)
-	draw_set_transform(p + Vector2(7, 9), a)
+	draw_set_transform(p + Vector2(-9, 7), a)
 	draw_rect(Rect2(-68, -28, 136, 56), Color(0, 0, 0, 0.35))
 	draw_set_transform(p, a)
 	Cars.top(self, t["id"], Color.WHITE if t.get("flash", 0.0) > clock else t["col"])
 	if t["kind"] == "gang":
 		draw_circle(Vector2(-4, 0), 11, INK) # стрілець у люку
 		draw_circle(Vector2(-4, 0), 8, Color(0.85, 0.65, 0.5))
-		draw_set_transform(p)
+		draw_set_transform(p, UP)
 		draw_rect(Rect2(-36, -54, 72, 7), INK)
 		draw_rect(Rect2(-34, -52, 68.0 * maxf(0.0, t["hp"] / t["max"]), 3), Color(1.0, 0.25, 0.25))
 	elif t["hit"] and t["v"] < 90.0:
@@ -804,9 +816,10 @@ func draw_other_car(t: Dictionary):
 func draw_my_car():
 	var a = car_angle()
 	var h = Cars.half_size(car_id)
-	draw_set_transform(pos + Vector2(7 + height * 0.3, 9 + height * 0.4), a)
+	var lift = Vector2(height * 0.6, 0) # підстрибуємо вгору екрана
+	draw_set_transform(pos + Vector2(-9 - height * 0.4, 7 + height * 0.3), a)
 	draw_rect(Rect2(-h, h * 2.0), Color(0, 0, 0, 0.35))
-	draw_set_transform(pos - Vector2(0, height * 0.6), a, Vector2.ONE * (1.0 + height * 0.004))
+	draw_set_transform(pos + lift, a, Vector2.ONE * (1.0 + height * 0.004))
 	if conf.get("nitro", 0) > 0 and night:
 		draw_circle(Vector2.ZERO, 78, Color(0.2, 0.9, 1.0, 0.13))
 	if boosting:
@@ -823,7 +836,7 @@ func draw_my_car():
 		if race:
 			# Зброя на даху дивиться туди, куди цілить гравець
 			var aim = (get_global_mouse_position() - pos).angle() - a
-			draw_set_transform(pos - Vector2(0, height * 0.6), a + aim)
+			draw_set_transform(pos + lift, a + aim)
 			draw_circle(Vector2.ZERO, 11, INK)
 			Gun.part(self, -6, -5, 20, 10, Color(0.3, 0.32, 0.38))
 			for i in range(1 + int(conf.get("gun", 0) >= 3)): Gun.part(self, 14, -3 + i * 5, 24, 3, Color(0.55, 0.6, 0.67))
@@ -833,10 +846,10 @@ func draw_my_car():
 	if hp > 0.0 and hp < stat["hp"] * 0.35: # підбитий двигун димить
 		for i in range(4):
 			var t = fposmod(clock * 1.6 + i * 0.25, 1.0)
-			draw_circle(pos + Vector2(45 - t * 170.0, -height * 0.6 + sin(i * 4.0) * 8.0), 8 + t * 22.0, Color(0.2, 0.2, 0.22, 0.5 * (1.0 - t)))
+			draw_circle(pos + lift + Vector2(45 - t * 170.0, sin(i * 4.0) * 8.0), 8 + t * 22.0, Color(0.2, 0.2, 0.22, 0.5 * (1.0 - t)))
 
 func draw_weather(from: float, to: float, view: Vector2):
-	var area = Rect2(from, cam.position.y - view.y * 0.6, to - from, view.y * 1.2)
+	var area = Rect2(from, cam.position.y - view.x * 0.6, to - from, view.x * 1.2)
 	if night:
 		draw_rect(area, Color(0.01, 0.015, 0.07, 0.42))
 		draw_set_transform(pos, car_angle())
@@ -844,16 +857,25 @@ func draw_weather(from: float, to: float, view: Vector2):
 			var w = 60.0 + i * 45.0
 			draw_colored_polygon(PackedVector2Array([Vector2(66, -20), Vector2(620, -w), Vector2(620, w), Vector2(66, 20)]), Color(1.0, 0.94, 0.7, 0.07))
 		draw_set_transform(Vector2.ZERO)
-	if snow or not rain: Season.fall(self, "winter" if snow else Season.current(), area, clock, 90, Rect2(), pos.x)
-	if not rain: return
+	# Сніг, листя й дощ падають униз екрана, тож малюємо їх у повернутих разом із камерою координатах
+	var sky = Rect2(-view * 0.6, view * 1.2)
+	draw_set_transform(cam.position, UP)
+	if not g.settings["weather"]:
+		draw_set_transform(Vector2.ZERO)
+		return
+	if snow or not rain: Season.fall(self, "winter" if snow else Season.current(), sky, clock, 90, Rect2(), 0.0, pos.x * 0.5)
+	if not rain:
+		draw_set_transform(Vector2.ZERO)
+		return
 	var pts = PackedVector2Array()
 	for i in range(130):
-		var y = fposmod(i * 97.0 + clock * 1100.0 * (1.0 + (i % 5) * 0.1), area.size.y)
-		var x = fposmod(i * 173.0 - pos.x * 1.15 - y * 0.2, area.size.x)
-		var p = area.position + Vector2(x, y)
+		var y = fposmod(i * 97.0 + clock * 1100.0 * (1.0 + (i % 5) * 0.1) + pos.x, sky.size.y)
+		var x = fposmod(i * 173.0 - y * 0.2, sky.size.x)
+		var p = sky.position + Vector2(x, y)
 		pts.append(p)
-		pts.append(p + Vector2(-14.0 - speed * 0.02, 26))
+		pts.append(p + Vector2(-6.0, 26.0 + speed * 0.02))
 	draw_multiline(pts, Color(0.7, 0.83, 1.0, 0.35), 1.6)
+	draw_set_transform(Vector2.ZERO)
 
 func bar(at: Vector2, size: Vector2, part: float, col: Color):
 	hud.draw_rect(Rect2(at - Vector2(2, 2), size + Vector2(4, 4)), Color(0, 0, 0, 0.7))
@@ -898,14 +920,14 @@ func _on_hud_draw():
 	say(c + Vector2(-60, 44), "%d" % int(speed * 0.2), 30, Color.WHITE, 120, HORIZONTAL_ALIGNMENT_CENTER)
 	if touchy and not over:
 		var view = hud.size
-		for z in [[Vector2(64, view.y * 0.45), "up"], [Vector2(64, view.y * 0.8), "down"], [Vector2(view.x - 64, view.y * 0.45), "stop"], [Vector2(view.x - 252, view.y * 0.8), "N2O"]]:
+		for z in [[Vector2(view.x * 0.12, view.y * 0.8), "left"], [Vector2(view.x * 0.37, view.y * 0.8), "right"], [Vector2(view.x - 64, view.y * 0.45), "stop"], [Vector2(view.x - 252, view.y * 0.8), "N2O"]]:
 			hud.draw_circle(z[0], 38, Color(0.03, 0.03, 0.06, 0.55))
 			hud.draw_arc(z[0], 38, 0, TAU, 32, Color(AMBER, 0.8), 2.0)
 			# значки малюємо самі: у шрифті браузера трикутників немає
 			var ic: Vector2 = z[0]
 			match z[1]:
-				"up": hud.draw_colored_polygon(PackedVector2Array([ic + Vector2(0, -16), ic + Vector2(16, 12), ic + Vector2(-16, 12)]), Color.WHITE)
-				"down": hud.draw_colored_polygon(PackedVector2Array([ic + Vector2(0, 16), ic + Vector2(-16, -12), ic + Vector2(16, -12)]), Color.WHITE)
+				"left": hud.draw_colored_polygon(PackedVector2Array([ic + Vector2(-16, 0), ic + Vector2(12, -16), ic + Vector2(12, 16)]), Color.WHITE)
+				"right": hud.draw_colored_polygon(PackedVector2Array([ic + Vector2(16, 0), ic + Vector2(-12, 16), ic + Vector2(-12, -16)]), Color.WHITE)
 				"stop": hud.draw_rect(Rect2(ic - Vector2(13, 13), Vector2(26, 26)), Color.WHITE)
 				_: say(ic + Vector2(-38, 8), z[1], 22, Color.WHITE, 76, HORIZONTAL_ALIGNMENT_CENTER)
 	if clock < 9.0 and not over and not touchy:

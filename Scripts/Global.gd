@@ -6,7 +6,7 @@ const SAVE_PATH = "user://savegame.save"
 const DEFAULT_SETTINGS = {
 	"lang": "ua", "difficulty": 1, "volume": 8, "music": 5, "fullscreen": false, "vsync": true,
 	"fps_limit": 0, "show_fps": false, "shake": true, "numbers": true, "touch_size": 100,
-	"minimap": true, "zoom": 100, "bike": true, "nick": "", "last_ip": ""
+	"minimap": true, "zoom": 100, "bike": true, "weather": true, "street": true, "nick": "", "last_ip": ""
 }
 
 var current_level: int = 1
