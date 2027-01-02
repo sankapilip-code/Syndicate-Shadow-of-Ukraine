@@ -62,6 +62,7 @@ var trip = 0.0
 var ground = Color(0.12, 0.25, 0.12)
 var season = "summer"
 var holidays = false # новорічні гірлянди вздовж дороги
+var firs: Array[Texture2D] = [] # ялинка, намальована заздалегідь: два кадри вогників
 var snow = false
 var rain = false
 var night = false
@@ -85,6 +86,7 @@ func _ready():
 	ground = Levels.info(level)["ground"]
 	season = Season.current()
 	holidays = Season.holidays()
+	if holidays: bake_firs()
 	snow = level == 7 or season == "winter"
 	if snow: ground = ground.lerp(Color(0.78, 0.83, 0.9), 0.75)
 	elif season == "autumn": ground = ground.lerp(Color(0.42, 0.3, 0.1), 0.35)
@@ -656,6 +658,22 @@ func draw_edge(line: PackedVector2Array, lane: float, col: Color, w: float):
 	draw_polyline(line, col, w)
 	draw_set_transform(Vector2.ZERO)
 
+# Ялинка складається з двох десятків фігур, а кадр перемальовується щоразу, тому
+# малюємо її один раз у картинку і далі ставимо готову
+func bake_firs():
+	for i in range(2):
+		var view = SubViewport.new()
+		view.size = Vector2i(160, 208)
+		view.transparent_bg = true
+		view.disable_3d = true
+		view.render_target_update_mode = SubViewport.UPDATE_ONCE
+		var tree = Node2D.new()
+		tree.scale = Vector2(2, 2)
+		tree.draw.connect(func(): Season.fir(tree, Vector2(40, 98), 0.62, i * 0.5))
+		view.add_child(tree)
+		add_child(view)
+		firs.append(view.get_texture())
+
 # Лампочки перемикаються двічі на секунду
 func clock_lights() -> float:
 	return Time.get_ticks_msec() / 500.0
@@ -664,7 +682,7 @@ func draw_scenery(i: int):
 	if holidays and posmod(i, 4) == 1: # ялинки з гірляндами біля самої дороги
 		var side = -1.0 if posmod(i, 8) == 1 else 1.0
 		var spot = road_at(i * 150.0, side * 262.0)
-		if race or absf(spot.x - length) > 420.0 or side > 0: Season.fir(self, spot + Vector2(0, 34), 0.62, Time.get_ticks_msec() / 1000.0)
+		if race or absf(spot.x - length) > 420.0 or side > 0: draw_texture_rect(firs[int(clock_lights()) % 2], Rect2(spot - Vector2(40, 64), Vector2(80, 104)), false)
 	for s in [-1.0, 1.0]:
 		var h = hash(i * 31 + int(s))
 		var p = road_at(i * 150.0 + h % 80, s * (330.0 + (h / 100) % 260))
