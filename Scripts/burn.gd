@@ -18,7 +18,9 @@ static func ignite(en: Node):
 
 func _physics_process(delta):
 	var en = get_parent()
-	if en.is_dead: return queue_free()
+	if en.is_dead:
+		queue_free()
+		return
 	wait -= delta
 	if wait > 0.0: return
 	wait = TICK

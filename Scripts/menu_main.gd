@@ -356,7 +356,8 @@ func nav_button(y: float, cb: Callable) -> Button:
 	b.pressed.connect(cb)
 	wire_sound(b)
 	add_child(b)
-	# Під курсором кнопка виїжджає трохи вперед
+	# Під курсором кнопка виїжджає трохи вперед. На телефоні курсора нема: палець лишав би її висунутою
+	if Loc.touch: return b
 	b.mouse_entered.connect(func(): b.create_tween().tween_property(b, "position:x", 44.0, 0.08))
 	b.mouse_exited.connect(func(): b.create_tween().tween_property(b, "position:x", 34.0, 0.12))
 	return b
@@ -1445,10 +1446,11 @@ func switch_tab(tab_name: String):
 		b.text = Loc.t("tab_" + t)
 		Loc.fit(b, 200, 19)
 		if t == group_of(tab_name):
-			b.add_theme_stylebox_override("normal", slab(Color(0.62, 0.08, 0.14, 0.96), AMBER))
+			# і під пальцем, що «прилип», відкрита вкладка лишається червоною
+			for state in ["normal", "hover", "pressed"]: b.add_theme_stylebox_override(state, slab(Color(0.62, 0.08, 0.14, 0.96), AMBER))
 			b.add_theme_color_override("font_color", Color.WHITE)
 		else:
-			b.remove_theme_stylebox_override("normal")
+			for state in ["normal", "hover", "pressed"]: b.remove_theme_stylebox_override(state)
 			b.remove_theme_color_override("font_color")
 	if quit_btn:
 		quit_btn.text = Loc.t("quit")
