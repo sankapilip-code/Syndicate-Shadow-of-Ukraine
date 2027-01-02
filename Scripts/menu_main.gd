@@ -126,7 +126,7 @@ func save_menu():
 	if not g: return
 	var data = {}
 	for key in MENU_KEYS: data[key] = get(key)
-	for key in ["daily", "stats", "ach"]: # їх веде goals.gd прямо в menu_data
+	for key in ["daily", "stats", "ach", "beaten"]: # їх ведуть goals.gd і world.gd прямо в menu_data
 		if g.menu_data.has(key): data[key] = g.menu_data[key]
 	g.menu_data = data.duplicate(true)
 	g.money = money

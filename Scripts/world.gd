@@ -1075,7 +1075,7 @@ func trigger_boss_finale(boss_node):
 	var with_max = max_companion != null
 	# Обидві кінцівки зараховуються як проходження гри: нагорода та сама, що й за інші рівні
 	$Player.learn("boss")
-	$Player.money += 50 + current_level * 15
+	$Player.money += (50 + current_level * 15) / (2 if replay(g) else 1)
 	Quests.add(g, "level")
 	$Player.keep_found_weapons()
 	g.add_ending("good" if with_max else "sad")
@@ -1083,6 +1083,13 @@ func trigger_boss_finale(boss_node):
 	var ending = ENDING_SCRIPT.new()
 	add_child(ending)
 	ending.play(self, boss_node, with_max)
+
+# Пройдений рівень удруге платить удвічі менше, щоб його не фармили. Останній рівень max_level не переступає, тому ще й список
+func replay(g: Node) -> bool:
+	var beaten: Array = g.menu_data.get("beaten", [])
+	var again: bool = g.max_level > current_level or beaten.has(float(current_level)) or beaten.has(current_level)
+	if not again: g.menu_data["beaten"] = beaten + [current_level]
+	return again
 
 func trigger_level_win():
 	if level_finished: return
@@ -1094,7 +1101,7 @@ func trigger_level_win():
 	var quiet_pay = 0 if alarm else 100 + current_level * 25
 	if g:
 		if has_node("Player"):
-			var again = g.max_level > current_level # пройдений рівень удруге платить удвічі менше, щоб його не фармили
+			var again = replay(g)
 			if again: quiet_pay /= 2
 			$Player.money += (50 + current_level * 15) / (2 if again else 1) + quiet_pay # нагорода за рівень
 			found = $Player.keep_found_weapons()

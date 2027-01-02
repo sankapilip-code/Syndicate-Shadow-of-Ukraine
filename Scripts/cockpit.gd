@@ -495,7 +495,7 @@ func draw_mirror():
 		if dx < -250.0 or dx > 160.0: continue
 		var side = signf(t["lane"] - d.my_lane())
 		if side == 0.0: side = 1.0
-		var p = Vector2(w * 0.5 + side * (w * 0.5 - 30.0), h * 0.5)
+		var p = Vector2(w * 0.5 + side * (w * 0.5 - 68.0), h * 0.5)
 		draw_colored_polygon(PackedVector2Array([p + Vector2(side * 18, 0), p + Vector2(-side * 10, -20), p + Vector2(-side * 10, 20)]), Color(1.0, 0.25, 0.25, 0.9))
 
 # Стійки лобового скла, панель і кермо

@@ -532,7 +532,7 @@ func move_gang(t: Dictionary, delta: float):
 		t["fire"] = randf_range(0.7, 1.3) - minf(0.35, level * 0.025)
 		var from = road_pos(t)
 		var dir2 = (pos - from).normalized().rotated(randf_range(-0.16, 0.16))
-		bullets.append({"pos": from + dir2 * 45.0, "vel": dir2 * 950.0 + Vector2(t["v"], 0), "mine": false, "life": 0.9, "dmg": 3.0 + level * 0.25})
+		bullets.append({"pos": from + dir2 * 45.0, "vel": dir2 * 950.0 + Vector2(t["v"], 0), "mine": false, "life": 0.9, "dmg": (3.0 + level * 0.25) * (0.6 if cockpit else 1.0)})
 		sound("shot_pistol", 0.35)
 
 func hit_gang(t: Dictionary, dmg: float):
@@ -976,7 +976,7 @@ func _on_hud_draw():
 	if clock < 9.0 and not over and not touchy:
 		var r = Rect2((w - 700) * 0.5, h - 70, 700, 44)
 		if w < 1180.0: r = Rect2(100, h - 70, w - 306, 44)
-		if cockpit: r.position.y = h * 0.23 # внизу кермо
+		if cockpit: r.position = Vector2(maxf(140.0, r.position.x), h * 0.23) # внизу кермо
 		hud.draw_rect(r, Color(0.03, 0.03, 0.06, 0.85))
 		hud.draw_rect(Rect2(r.position, Vector2(5, 44)), AMBER)
 		say(r.position + Vector2(14, 28), Loc.t("drive_hint" if race else "drive_hint_calm"), 16, Color.WHITE, r.size.x - 28, HORIZONTAL_ALIGNMENT_CENTER)
