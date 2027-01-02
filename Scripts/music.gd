@@ -9,6 +9,7 @@ static var cache = {} # пора року -> готовий запис, щоб �
 
 var player: AudioStreamPlayer = null
 var level = -1
+var building = false
 
 func _ready():
 	player = AudioStreamPlayer.new()
@@ -17,6 +18,7 @@ func _ready():
 
 # Гучність музики з налаштувань, 0 - вимкнено
 func apply():
+	if building: return
 	var g = get_node_or_null("/root/Global")
 	var want: int = g.settings.get("music", 5) if g else 0
 	if want == level: return
@@ -27,7 +29,13 @@ func apply():
 	player.volume_db = linear_to_db(level * 0.055)
 	if not player.stream:
 		var season = "winter" if Season.current() == "winter" else "other"
-		if not cache.has(season): cache[season] = shchedryk() if season == "winter" else night()
+		if not cache.has(season):
+			building = true # по такту за кадр, щоб телефон не завмирав на старті
+			var tree = get_tree()
+			var made: AudioStreamWAV = await shchedryk(tree) if season == "winter" else await night(tree)
+			cache[season] = made
+			building = false
+			if not is_inside_tree(): return
 		player.stream = cache[season]
 	if not player.playing: player.play()
 
@@ -64,13 +72,14 @@ static func wav(out: PackedFloat32Array) -> AudioStreamWAV:
 	s.loop_end = out.size()
 	return s
 
-static func shchedryk() -> AudioStreamWAV:
+static func shchedryk(tree: SceneTree = null) -> AudioStreamWAV:
 	var beat = 0.36
 	var bar = beat * 3.0
 	var out = PackedFloat32Array()
 	out.resize(int(bar * 16.0 * RATE))
 	var low = [43, 43, 43, 43, 43, 41, 39, 38, 43, 43, 41, 41, 39, 39, 38, 38]
 	for b in range(16):
+		if tree: await tree.process_frame
 		var t = b * bar
 		var up = 12 if b >= 12 else 0 # наприкінці мотив звучить октавою вище
 		# чотиринотний мотив: сі-бемоль, ля, сі-бемоль, соль
@@ -84,12 +93,13 @@ static func shchedryk() -> AudioStreamWAV:
 		if b >= 8: bell(out, t + beat * 2.0, beat, [79, 77, 75, 74][b % 4], 0.05, 6.0)
 	return wav(out)
 
-static func night() -> AudioStreamWAV:
+static func night(tree: SceneTree = null) -> AudioStreamWAV:
 	var beat = 0.5
 	var out = PackedFloat32Array()
 	out.resize(int(beat * 32.0 * RATE))
 	var chords = [[45, 60, 64, 69], [41, 57, 60, 65], [48, 55, 60, 64], [43, 59, 62, 67]]
 	for b in range(8):
+		if tree: await tree.process_frame
 		var c: Array = chords[b % 4]
 		var t = b * beat * 4.0
 		bell(out, t, beat * 4.0, c[0], 0.22, 1.4)
