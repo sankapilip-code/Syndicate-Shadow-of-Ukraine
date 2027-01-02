@@ -1094,7 +1094,9 @@ func trigger_level_win():
 	var quiet_pay = 0 if alarm else 100 + current_level * 25
 	if g:
 		if has_node("Player"):
-			$Player.money += 50 + current_level * 15 + quiet_pay # нагорода за рівень
+			var again = g.max_level > current_level # пройдений рівень удруге платить удвічі менше, щоб його не фармили
+			if again: quiet_pay /= 2
+			$Player.money += (50 + current_level * 15) / (2 if again else 1) + quiet_pay # нагорода за рівень
 			found = $Player.keep_found_weapons()
 		Quests.add(g, "level")
 		# У кімнаті друга можна пройти далекий рівень, але свої рівні він не відкриває

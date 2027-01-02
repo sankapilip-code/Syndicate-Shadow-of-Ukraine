@@ -143,7 +143,7 @@ func race_over(winner: int, sec: int):
 	var p = world.get_node("Player")
 	var record = won and (g.best_gun == 0 or sec < g.best_gun)
 	if record: g.best_gun = sec
-	if won: p.money += 150
+	if won: p.money += 60
 	g.money = p.money
 	g.save_game()
 	world.level_finished = true
@@ -191,6 +191,7 @@ func start_wave():
 	var boss = wave % 5 == 0
 	if boss: world.spawn_enemy("brute" if wave % 10 == 5 else "hawk", "", far_pos())
 	var more = [0.8, 1.0, 1.2, 1.4][get_node("/root/Global").settings["difficulty"]]
+	if mode == "defend": more *= 1.25 # за барикадами було надто легко
 	var count = maxi(2, mini(int((4 + wave * 2) * more * world.crowd()), max_enemies()) - (4 if boss else 0))
 	world.total_enemies += count + int(boss)
 	if world.crew: world.crew.tell("wave", [wave, world.total_enemies])
@@ -243,7 +244,7 @@ func reward(n: int):
 	fighting = false
 	pause = BREAK_TIME if not world.crew else BREAK_TIME + 4.0 # у кімнаті час на вибір, бо гра не стоїть
 	var p = world.get_node("Player")
-	var pay = 15 + wave * 7 if mode == "defend" else 10 + wave * 4
+	var pay = 12 + wave * 5 if mode == "defend" else 10 + wave * 4
 	p.money += pay
 	if p.hp <= 0: p.get_up(0.4) # поранений встає сам, коли хвилю відбито
 	p.hp = mini(p.max_hp, p.hp + 30)

@@ -487,7 +487,7 @@ func move_gang(t: Dictionary, delta: float):
 		t["ram"] = not t["ram"] and randf() < 0.55
 		t["plan"] = 0.9 if t["ram"] else randf_range(1.6, 3.0)
 		if not t["ram"] and randf() < 0.5: t["side"] *= -1.0
-	var goal_x = pos.x + (20.0 if t["ram"] else sin(clock * 0.8 + t["max"]) * 130.0)
+	var goal_x = pos.x + (20.0 if t["ram"] else (330.0 if cockpit else 0.0) + sin(clock * 0.8 + t["max"]) * 130.0)
 	var want = clampf(speed + (goal_x - t["x"]) * 1.3, 0.0, speed + 420.0) if not over else 500.0
 	t["v"] = lerpf(t["v"], want, minf(1.0, delta * 2.5))
 	t["x"] += t["v"] * delta
@@ -976,6 +976,7 @@ func _on_hud_draw():
 	if clock < 9.0 and not over and not touchy:
 		var r = Rect2((w - 700) * 0.5, h - 70, 700, 44)
 		if w < 1180.0: r = Rect2(100, h - 70, w - 306, 44)
+		if cockpit: r.position.y = h * 0.23 # внизу кермо
 		hud.draw_rect(r, Color(0.03, 0.03, 0.06, 0.85))
 		hud.draw_rect(Rect2(r.position, Vector2(5, 44)), AMBER)
 		say(r.position + Vector2(14, 28), Loc.t("drive_hint" if race else "drive_hint_calm"), 16, Color.WHITE, r.size.x - 28, HORIZONTAL_ALIGNMENT_CENTER)

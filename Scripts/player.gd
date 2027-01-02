@@ -226,7 +226,7 @@ func on_enemy_killed():
 	Quests.add(g, "kill")
 	if streak == 3: Quests.add(g, "streak")
 	if streak >= 2:
-		var pay = 2 * mini(streak, 5) if w else 5 * mini(streak, 6) # у хвилях ворогів без кінця
+		var pay = mini(streak, 5) if w else 5 * mini(streak, 6) # у хвилях ворогів без кінця
 		money += pay
 		get_tree().call_group("fx", "number", global_position, "x%d  +$%d" % [streak, pay], Color(1.0, 0.65, 0.2))
 	if upgrade("vampire") > 0 and hp > 0:

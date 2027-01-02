@@ -93,8 +93,8 @@ func _draw():
 	draw_weather()
 	draw_booms()
 	draw_hood()
-	draw_mirror()
 	draw_cabin()
+	draw_mirror()
 	draw_hints()
 	if d.race and not d.touchy and not d.over: draw_sight()
 
@@ -186,7 +186,7 @@ func draw_things():
 		var r = rel(t["x"], d.center(t["x"]) + t["lane"])
 		if r.x > NEAR and r.x < FAR: list.append([r.x, "thing", t, r.y])
 	var from = int(d.pos.x / 150.0)
-	for i in range(from, from + int(FAR * 0.8 / 150.0)):
+	for i in range(from, from + int(FAR * 0.62 / 150.0)):
 		for s in [-1.0, 1.0]:
 			var k = hash(i * 31 + int(s))
 			var kind = (k / 7) % 9
@@ -290,8 +290,8 @@ func draw_thing(t: Dictionary, depth: float, side: float):
 	var bob = sin(d.clock * 5.0 + t["x"]) * 3.0
 	match t["kind"]:
 		"traffic", "gang":
-			# хто вже порівнявся з нами, той збоку за склом: замість нього стрілка
-			if depth > 120.0: draw_car(t, depth, side)
+			# хто порівнявся з нами, той плавно виїжджає за край скла
+			if depth > 60.0: draw_car(t, depth, side + signf(side) * maxf(0.0, 150.0 - depth) * 1.6)
 		"coin":
 			var up = 74.0 if t["air"] else 22.0
 			var k = focus / depth

@@ -1301,7 +1301,7 @@ func spawn_drop(l_type: String, amt: int):
 	if w and w.mode == "guns" and Gun.CENTER.has(l_type): return # зброю в гонці видає сам режим
 	# У хвилях ворогів без кінця, тож гроші там скромніші. На захист хати ще треба будуватися
 	# У команді ворогів більше, а здобич копіюється кожному, тож ділимо на гурт
-	if l_type == "money": amt = maxi(1, int(amt * (0.6 if not w else (0.7 if w.mode == "defend" else 0.4)) / get_parent().crowd()))
+	if l_type == "money": amt = maxi(1, int(amt * (0.6 if not w else {"defend": 0.45, "guns": 0.2}.get(w.mode, 0.4)) / get_parent().crowd()))
 	var item = LOOT_SCENE.instantiate()
 	if ResourceLoader.exists("res://Scenes/loot.gd"): item.set_script(load("res://Scenes/loot.gd"))
 	item.set("loot_type", l_type)
