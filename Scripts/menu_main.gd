@@ -134,6 +134,7 @@ func save_menu():
 	g.save_game()
 
 var party_node: Node2D = null # уся компанія на вулиці, коли ми в кімнаті
+var pet_node: Node2D = null # напарник сидить у сховищі
 var party_since = {} # id гравця -> коли з'явився, щоб вистрибував
 
 var pet = 0 # напарник: 0 - без нього
@@ -143,6 +144,9 @@ var pet_armor = false # броня зараз на псі
 var own_armor = false
 
 const INK = Color(0.045, 0.045, 0.07)
+const MOON = Vector2(620, 118)
+const PET_SPOT = Vector2(84, 14) # де в сховищі сидить напарник
+var pet_hop = 0.0
 const RED = Color(0.88, 0.13, 0.2)
 const AMBER = Color(1.0, 0.71, 0.2)
 const ICE = Color(0.42, 0.82, 0.95)
@@ -273,6 +277,10 @@ func _ready():
 	party_node = Node2D.new()
 	party_node.draw.connect(_on_party_draw)
 	bg_node.add_child(party_node)
+	pet_node = Node2D.new()
+	pet_node.scale = Vector2(2.1, 2.1)
+	pet_node.draw.connect(_on_pet_draw)
+	bg_node.add_child(pet_node)
 	life.gift_ready = gift_day != today()
 	rain_node = layer(_on_rain_draw)
 	ui_node = Control.new()
@@ -497,7 +505,12 @@ func _input(event):
 		touches[event.index] = event.position
 
 func poke(screen: Vector2):
+	if screen.distance_to(MOON) < 52.0: return life.santa()
 	var at = (screen - bg_node.position) / zoom
+	if pet > 0 and current_tab == "lobby" and at.distance_to(PET_SPOT + Vector2(0, -24)) < 40.0:
+		pet_hop = 0.5
+		get_tree().call_group("sfx", "play", "bark")
+		return
 	if Rect2(LobbyLife.GIFT + Vector2(-26, -52), Vector2(52, 58)).has_point(at): return open_gift()
 	if at.distance_to(VAULT) < 95.0: return spawn_gold_splash()
 	life.tap(at, preview_node.position, money)
@@ -749,6 +762,9 @@ func _process(delta):
 	preview_node.visible = not party_shown()
 	life.car.visible = current_tab != "garage" # у гаражі видно тільки свою машину
 	life.update(delta, bg_node)
+	pet_hop = maxf(0.0, pet_hop - delta)
+	pet_node.visible = current_tab == "lobby" and pet > 0
+	pet_node.position = PET_SPOT + Vector2(0, -28.0 - (sin(pet_hop / 0.5 * PI) * 26.0 if pet_hop > 0.0 else 0.0))
 	if life.hop > 0.0: preview_node.position.y -= sin(life.hop / 0.45 * PI) * 22.0
 	look_btn.visible = (current_tab == "lobby" or party_shown()) and not viewing
 	discord_btn.visible = (current_tab == "lobby" or party_shown()) and not viewing
@@ -758,6 +774,7 @@ func _process(delta):
 		redraw_timer = maxf(0.0, redraw_timer + 1.0 / 60.0)
 		preview_node.queue_redraw()
 		party_node.queue_redraw()
+		pet_node.queue_redraw()
 		live_node.queue_redraw()
 		rain_node.queue_redraw()
 		life.redraw()
@@ -800,7 +817,7 @@ func _on_sky_draw():
 	sky_node.draw_polygon(PackedVector2Array([Vector2(-900, -500), Vector2(2700, -500), Vector2(2700, 560), Vector2(-900, 560)]), PackedColorArray([top, top, low, low]))
 	for i in range(170):
 		sky_node.draw_rect(Rect2((i * 157) % 2100 - 450, (i * 71) % 640 - 340, 1.4 + (i % 3) * 0.7, 1.4 + (i % 3) * 0.7), Color(0.85, 0.92, 1.0, 0.25 + (i % 5) * 0.1))
-	var moon = Vector2(620, 118)
+	var moon = MOON
 	for i in range(6): sky_node.draw_circle(moon, 150 - i * 20, Color(0.75, 0.85, 1.0, 0.022))
 	sky_node.draw_circle(moon, 44, Color(0.93, 0.93, 0.86))
 	for c in [[-14, -10, 9], [12, 6, 12], [-8, 18, 6], [18, -18, 5]]:
@@ -1305,6 +1322,11 @@ func _on_preview_draw():
 	Gun.weapon(preview_node, selected_gun)
 	Gun.hands(preview_node, selected_gun, sleeve, look["skin"])
 	preview_node.draw_set_transform(Vector2.ZERO)
+
+# Напарник час від часу розвертається й озирається
+func _on_pet_draw():
+	if pet <= 0: return
+	Pet.draw(pet_node, pet + 2 if pet_armor else pet, 1.0 if fposmod(clock, 9.0) < 6.0 else -1.0, 0.0, 0.0, false)
 
 # --- Кімната: усі друзі стоять поруч на вулиці ---
 func party_shown() -> bool:

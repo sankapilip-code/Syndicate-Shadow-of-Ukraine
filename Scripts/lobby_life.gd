@@ -13,6 +13,7 @@ const CAT = Vector2(292, -316)
 const BARREL = Vector2(-92, 22)
 const GIFT = Vector2(205, 38)
 const MAX_BURSTS = 6
+const SLEIGH_TIME = 9.0
 const INK_LINE = Color(0.045, 0.045, 0.07)
 const SPARKS = 34
 const COLORS = [Color(1.0, 0.35, 0.35), Color(1.0, 0.82, 0.25), Color(0.35, 0.85, 1.0), Color(0.55, 1.0, 0.5), Color(0.9, 0.5, 1.0), Color(1.0, 0.95, 0.9)]
@@ -38,10 +39,14 @@ var phrase_t = 0.0
 var hop = 0.0
 var wave = 0.0 # сніговик вітається
 var gift_ready = false # подарунок дня ще не забрали
+var sleigh = -1.0 # скільки секунд летить Санта; -1 - не летить
+var sleigh_wait = 8.0
+var holidays = false
 var last_phrase = -1
 
 func setup(parent: Node, stage: Node2D):
 	season = Season.current()
+	holidays = Season.holidays()
 	back = Node2D.new()
 	back.draw.connect(_draw_back)
 	parent.add_child(back)
@@ -114,6 +119,12 @@ func update(delta: float, stage: Node2D):
 	if shooting >= 0.0:
 		shooting += delta
 		if shooting > 0.9: shooting = -1.0
+	if sleigh >= 0.0:
+		sleigh += delta
+		if sleigh > SLEIGH_TIME: sleigh = -1.0
+	elif holidays:
+		sleigh_wait -= delta
+		if sleigh_wait <= 0.0: santa(false)
 	for i in range(bursts.size() - 1, -1, -1):
 		var b = bursts[i]
 		var before = b["t"]
@@ -124,6 +135,15 @@ func update(delta: float, stage: Node2D):
 func redraw():
 	back.queue_redraw()
 	front.queue_redraw()
+
+# Санта пролітає над дахами. На свята сам, а ще його можна покликати дотиком до місяця
+func santa(loud: bool = true):
+	sleigh_wait = randf_range(25.0, 45.0)
+	if sleigh >= 0.0: return
+	sleigh = 0.0
+	if loud:
+		sleigh = 1.6 # покликаний з'являється одразу, а не з-за краю
+		sound("ding", 0.6)
 
 func firework(at: Vector2, loud: bool = true):
 	if bursts.size() >= MAX_BURSTS: return
@@ -197,6 +217,58 @@ func _draw_back():
 		var p = Vector2(-260, -470) + Vector2(520, 170) * shooting
 		back.draw_line(p, p - Vector2(56, 18) * (1.0 - shooting), Color(0.9, 0.95, 1.0, 1.0 - shooting), 2.0)
 	for i in range(3): _walker(i)
+	if sleigh >= 0.0: _sleigh()
+
+# Чотири олені парами, сани з Сантою, за ними іскри та подарунки, що сиплються з мішка
+func _sleigh():
+	var head = Vector2(-620.0 + sleigh * 1900.0 / SLEIGH_TIME, -392.0 + sin(sleigh * 2.2) * 14.0)
+	var dark = Color(0.07, 0.06, 0.1)
+	var fur = Color(0.55, 0.36, 0.22)
+	var red = Color(0.82, 0.12, 0.16)
+	var gold = Color(1.0, 0.82, 0.3)
+	var pts = []
+	for i in range(3):
+		var at = head + Vector2(-i * 46.0, sin(sleigh * 7.0 + i * 1.4) * 4.0)
+		pts.append(at)
+		var run = sin(sleigh * 11.0 + i * 2.0)
+		for leg in [[-9.0, -1.0], [9.0, 1.0]]:
+			back.draw_line(at + Vector2(leg[0], 2), at + Vector2(leg[0] + run * leg[1] * 9.0, 15), fur.darkened(0.35), 3.0)
+		back.draw_line(at + Vector2(-10, 0), at + Vector2(10, 0), fur, 10.0)
+		back.draw_line(at + Vector2(9, -2), at + Vector2(16, -12), fur, 5.0)
+		back.draw_line(at + Vector2(15, -13), at + Vector2(22, -11), fur, 6.0)
+		for s in [[-3.0, -9.0], [4.0, -10.0]]:
+			back.draw_polyline(PackedVector2Array([at + Vector2(16, -15), at + Vector2(16 + s[0], -15 + s[1]), at + Vector2(16 + s[0] * 2.0, -17 + s[1])]), Color(0.75, 0.6, 0.4), 1.6)
+		back.draw_rect(Rect2(at + Vector2(-3, -6), Vector2(3, 11)), red)
+		if i == 0:
+			glow_on(back, at + Vector2(24, -11), 7.0, Color(1.0, 0.2, 0.15, 0.4))
+			glow_on(back, at + Vector2(23, -11), 2.6, Color(1.0, 0.25, 0.2))
+	var sled = head + Vector2(-178, 2)
+	back.draw_line(pts[2] + Vector2(-10, -2), sled + Vector2(26, -6), gold.darkened(0.2), 1.2)
+	back.draw_line(pts[0] + Vector2(-10, -2), pts[2] + Vector2(-10, -2), gold.darkened(0.2), 1.2)
+	# Мішок, Санта й самі сани
+	back.draw_circle(sled + Vector2(-16, -20), 14.0, Color(0.42, 0.28, 0.16))
+	back.draw_circle(sled + Vector2(8, -18), 10.0, red)
+	back.draw_circle(sled + Vector2(9, -30), 6.5, Color(0.95, 0.75, 0.62))
+	back.draw_circle(sled + Vector2(11, -25), 5.5, Color(0.96, 0.97, 1.0))
+	back.draw_colored_polygon(PackedVector2Array([sled + Vector2(2, -34), sled + Vector2(15, -34), sled + Vector2(-3, -45)]), red)
+	glow_on(back, sled + Vector2(-3, -45), 3.2, Color.WHITE)
+	var body = PackedVector2Array([sled + Vector2(-32, -20), sled + Vector2(-20, -8), sled + Vector2(20, -9), sled + Vector2(30, -20), sled + Vector2(26, 6), sled + Vector2(-26, 6)])
+	back.draw_colored_polygon(body, red.darkened(0.15))
+	back.draw_polyline(body + PackedVector2Array([body[0]]), dark, 1.5)
+	back.draw_line(sled + Vector2(-24, -1), sled + Vector2(24, -1), gold, 2.0)
+	back.draw_polyline(PackedVector2Array([sled + Vector2(-34, 13), sled + Vector2(28, 13), sled + Vector2(38, 4), sled + Vector2(33, 1)]), gold, 2.4)
+	for i in range(18): # іскри
+		var k = fposmod(sleigh * 1.4 + i * 0.061, 1.0)
+		glow_on(back, sled + Vector2(-34.0 - k * 130.0, 8.0 + sin(i * 2.7 + sleigh * 5.0) * 9.0 + k * 10.0), 2.6 * (1.0 - k), Color(1.0, 0.9, 0.55, 1.0 - k))
+	for i in range(4): # подарунки падають
+		var k = fposmod(sleigh * 0.8 + i * 0.25, 1.0)
+		var at = sled + Vector2(-30.0 - k * 60.0, -10.0 + k * k * 150.0)
+		var col: Color = [red, Color(0.15, 0.55, 0.25), Color(0.12, 0.4, 0.8), gold][i]
+		back.draw_rect(Rect2(at - Vector2(5, 5), Vector2(10, 10)), Color(col, 1.0 - k))
+		back.draw_rect(Rect2(at - Vector2(1, 5), Vector2(2, 10)), Color(1, 1, 1, 1.0 - k))
+
+func glow_on(v: CanvasItem, at: Vector2, r: float, col: Color):
+	v.draw_texture_rect(dot, Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0), false, col)
 
 # Перехожий на далекому тротуарі: силует із пакунком
 func _walker(i: int):
