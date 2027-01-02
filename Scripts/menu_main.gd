@@ -145,7 +145,7 @@ var own_armor = false
 
 const INK = Color(0.045, 0.045, 0.07)
 const MOON = Vector2(620, 118)
-const PET_SPOT = Vector2(84, 14) # де в сховищі сидить напарник
+const PET_SPOT = Vector2(66, 16) # де в сховищі сидить напарник
 var pet_hop = 0.0
 const RED = Color(0.88, 0.13, 0.2)
 const AMBER = Color(1.0, 0.71, 0.2)
@@ -505,7 +505,6 @@ func _input(event):
 		touches[event.index] = event.position
 
 func poke(screen: Vector2):
-	if screen.distance_to(MOON) < 52.0: return life.santa()
 	var at = (screen - bg_node.position) / zoom
 	if pet > 0 and current_tab == "lobby" and at.distance_to(PET_SPOT + Vector2(0, -24)) < 40.0:
 		pet_hop = 0.5
@@ -513,6 +512,7 @@ func poke(screen: Vector2):
 		return
 	if Rect2(LobbyLife.GIFT + Vector2(-26, -52), Vector2(52, 58)).has_point(at): return open_gift()
 	if at.distance_to(VAULT) < 95.0: return spawn_gold_splash()
+	if screen.distance_to(MOON) < 52.0: return life.santa() # місяць позаду всього, тож перевіряється після речей перед ним
 	life.tap(at, preview_node.position, money)
 
 func _unhandled_key_input(event):

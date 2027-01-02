@@ -221,7 +221,7 @@ func _draw_back():
 
 # Чотири олені парами, сани з Сантою, за ними іскри та подарунки, що сиплються з мішка
 func _sleigh():
-	var head = Vector2(-620.0 + sleigh * 1900.0 / SLEIGH_TIME, -392.0 + sin(sleigh * 2.2) * 14.0)
+	var head = Vector2(-620.0 + sleigh * 1900.0 / SLEIGH_TIME, -356.0 + sin(sleigh * 2.2) * 8.0)
 	var dark = Color(0.07, 0.06, 0.1)
 	var fur = Color(0.55, 0.36, 0.22)
 	var red = Color(0.82, 0.12, 0.16)
