@@ -74,7 +74,10 @@ func tone(col: Color, depth: float) -> Color:
 func poly(pts: PackedVector2Array, col: Color):
 	var area = 0.0
 	for i in range(pts.size()): area += pts[i].cross(pts[(i + 1) % pts.size()])
-	if absf(area) > 3.0: draw_colored_polygon(pts, col)
+	if absf(area) <= 3.0: return
+	# Чотирикутник малюється напряму: без поділу на трикутники це в рази дешевше
+	if pts.size() == 4: draw_primitive(pts, PackedColorArray([col, col, col, col]), PackedVector2Array())
+	else: draw_colored_polygon(pts, col)
 
 # Смуга вздовж дороги між двома відстанями; lane - зсув від середини дороги
 func strip(x0: float, x1: float, lane0: float, lane1: float, col: Color, up: float = 0.0):
@@ -93,6 +96,7 @@ func _draw():
 	draw_weather()
 	draw_booms()
 	draw_hood()
+	draw_wipers()
 	draw_cabin()
 	draw_mirror()
 	draw_hints()
@@ -208,6 +212,17 @@ func draw_things():
 		if r.x > NEAR and r.x < FAR:
 			list.append([r.x, "finish", null, r.y])
 			list.append([r.x + 60.0, "home", null, r.y - d.EDGE - 220.0])
+	# Дорожні знаки кожні 2400 і арки кожні 7000
+	for i in range(int(d.pos.x / 2400.0), int((d.pos.x + FAR) / 2400.0) + 1):
+		var x = i * 2400.0 + 900.0
+		if not d.race and x > d.length - 600.0: continue
+		var r = rel(x, d.center(x) + d.EDGE + 70.0)
+		if r.x > 60.0 and r.x < FAR: list.append([r.x, "sign", x, r.y])
+	for i in range(int(d.pos.x / 7000.0), int((d.pos.x + FAR) / 7000.0) + 1):
+		var x = i * 7000.0 + 4200.0
+		if not d.race and x > d.length - 900.0: continue
+		var r = rel(x, d.center(x))
+		if r.x > NEAR and r.x < FAR: list.append([r.x, "arch", null, r.y])
 	list.sort_custom(func(a, b): return a[0] > b[0])
 	for o in list:
 		var depth: float = o[0]
@@ -227,6 +242,8 @@ func draw_things():
 				draw_circle(p, clampf(2.5 * k, 1.0, 6.0), col)
 			"finish": draw_finish(depth, side)
 			"home": draw_house(depth, side, Color(0.5, 0.16, 0.14), 420.0, 150.0, 0)
+			"sign": draw_sign(o[2], depth, side)
+			"arch": draw_arch(depth, side)
 
 # Коробка, що стоїть на дорозі: ближня стінка, видимий бік і верх
 func box(depth: float, side: float, half: float, long: float, up0: float, up1: float, col: Color, inner: float = 1.0):
@@ -376,6 +393,54 @@ func draw_side(kind: int, k: int, s: float, depth: float, side: float):
 			rect3(depth, side - s * 22.0, -24.0, 24.0, 166.0, 172.0, tone(Color(0.25, 0.26, 0.3), depth))
 			if d.night: disc(depth, side - s * 42.0, 162.0, 44.0, Color(1.0, 0.85, 0.5, 0.14))
 			disc(depth, side - s * 42.0, 162.0, 9.0, Color(1.0, 0.92, 0.65))
+
+# Текст на щиті, що росте разом зі щитом
+func label(depth: float, side: float, up: float, txt: String, px: float, width: float, col: Color):
+	var k = focus / depth
+	if px * k < 4.0: return
+	draw_set_transform(at(depth, side, up), 0.0, Vector2(k, k))
+	var f = ThemeDB.fallback_font
+	var size_ = int(px)
+	while size_ > 8 and f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, size_).x > width: size_ -= 1
+	draw_string(f, Vector2(-width * 0.5, size_ * 0.36), txt, HORIZONTAL_ALIGNMENT_CENTER, width, size_, col)
+	draw_set_transform(Vector2.ZERO)
+
+# До будинку - скільки лишилося, у гонці - скільки вже проїхано
+func draw_sign(x: float, depth: float, side: float):
+	var km = (x if d.race else d.length - x) / d.KM
+	for s in [-40.0, 40.0]: rect3(depth, side + s, -4.0, 4.0, 0.0, 70.0, tone(Color(0.3, 0.31, 0.35), depth))
+	rect3(depth, side, -68.0, 68.0, 66.0, 138.0, tone(Color(0.92, 0.94, 0.96), depth))
+	rect3(depth, side, -64.0, 64.0, 70.0, 134.0, tone(Color(0.07, 0.27, 0.62), depth))
+	label(depth, side, 117.0, "ЗВЯГЕЛЬ", 24.0, 118.0, tone(Color.WHITE, depth))
+	label(depth, side, 88.0, ("%.1f " % km) + ("км" if Loc.lang == "ua" else "km"), 24.0, 118.0, tone(AMBER, depth))
+	if d.snow: rect3(depth, side, -70.0, 70.0, 136.0, 143.0, tone(Color(0.95, 0.97, 1.0), depth))
+
+# Арка над дорогою: на свята з гірляндою й привітанням, інакше звичайний міст
+func draw_arch(depth: float, side: float):
+	var half = d.HALF + 60.0
+	var concrete = tone(Color(0.5, 0.52, 0.56), depth)
+	for s in [-1.0, 1.0]: rect3(depth, side + s * half, -14.0, 14.0, 0.0, 232.0, concrete)
+	rect3(depth, side, -half - 14.0, half + 14.0, 190.0, 232.0, Color(tone(Color(0.6, 0.12, 0.14) if d.holidays else Color(0.38, 0.4, 0.45), depth)))
+	label(depth, side, 211.0, Loc.t("say1").to_upper() if d.holidays else "ЗВЯГЕЛЬ", 30.0, half * 1.8, tone(Color.WHITE, depth * 0.5))
+	if d.holidays:
+		for i in range(24):
+			var u = i / 23.0
+			disc(depth, side - half + u * half * 2.0, 186.0 - sin(fposmod(u * 4.0, 1.0) * PI) * 22.0, 5.0, Season.LIGHTS[(i + int(d.clock_lights())) % 4])
+
+# Двірники: у дощ махають без упину, у сніг - раз на кілька секунд
+func draw_wipers():
+	if not d.g.settings["weather"] or not (d.rain or d.snow): return
+	var sweep = 0.0
+	if d.rain: sweep = 0.5 - 0.5 * cos(d.clock * 4.2)
+	else:
+		var t = fposmod(d.clock, 4.0)
+		if t < 1.1: sweep = sin(t / 1.1 * PI)
+	for x in [0.2, 0.6]:
+		var base = Vector2(w * x, h * 0.9)
+		var tip = base + Vector2.from_angle(lerpf(-0.06, -1.45, sweep)) * h * 0.46
+		draw_line(base, tip, Color(0.06, 0.06, 0.08), 4.0)
+		draw_line(base.lerp(tip, 0.3), tip, Color(0.16, 0.17, 0.2), 8.0)
+		draw_circle(base, 7.0, Color(0.1, 0.1, 0.13))
 
 func draw_finish(depth: float, side: float):
 	var n = 12
