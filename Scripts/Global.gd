@@ -36,7 +36,12 @@ var endless_map = 4
 var mode = "" # "" - звичайні хвилі, "bosses", "guns"
 var on_foot = false # машину розбито дорогою, на рівень прийшли пішки
 
+# Вбудований шрифт не має ієрогліфів і хангиля: у браузері замість них були б квадратики
+const ASIAN_FONT = preload("res://fonts/droid_sans_fallback.woff2")
+
 func _ready():
+	var font = ThemeDB.fallback_font
+	font.fallbacks = font.fallbacks + [ASIAN_FONT]
 	Loc.touch = preload("res://Scripts/touch.gd").enabled()
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var layer = CanvasLayer.new()

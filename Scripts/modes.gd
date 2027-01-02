@@ -47,7 +47,7 @@ class Door extends Button:
 		var font = ThemeDB.fallback_font
 		var label = Loc.t("modes_btn")
 		var px = 26
-		while px > 14 and font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > w - 198: px -= 1
+		while px > 14 and font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > w - 210: px -= 1
 		draw_string_outline(font, Vector2(26, h * 0.5 + px * 0.36), label, HORIZONTAL_ALIGNMENT_LEFT, -1, px, 6, INK)
 		draw_string(font, Vector2(26, h * 0.5 + px * 0.36), label, HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color.WHITE)
 		var colors = LIST.map(func(m): return m[1])
