@@ -27,7 +27,11 @@ func _ready():
 		face.draw_colored_polygon(PackedVector2Array([Vector2(-15, 14), Vector2(-12, 9), Vector2(-5, 7), Vector2(5, 7), Vector2(12, 9), Vector2(15, 14)]), look["body"])
 		Hero.head(face, Vector2.ZERO, look, 1.0))
 	add_child(face)
-	text(g.settings["nick"], 352, 30, INK)
+	var nick: String = g.settings["nick"]
+	if nick == "": nick = "Player" # як у кімнаті
+	var px = 30
+	while ThemeDB.fallback_font.get_string_size(nick, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > CARD.size.x - 44: px -= 2
+	text(nick, 352, px, INK)
 	text(Loc.t("wanted_bounty"), 392, 17, RED)
 	text("$%d" % bounty(g), 416, 46, INK)
 	var stats = Goals.stats(g)
