@@ -1375,6 +1375,10 @@ func switch_tab(tab_name: String):
 	if GROUPS.has(tab_name): tab_name = last_in.get(tab_name, GROUPS[tab_name][0])
 	last_in[group_of(tab_name)] = tab_name
 	close_modes()
+	if viewing: close_view() # вкладку відкрили не з кнопки (онлайн): повертаємо інтерфейс
+	if look_btn:
+		look_btn.text = Loc.t("look")
+		Loc.fit(look_btn, 172, 16)
 	if tab_name != current_tab: # нова вкладка м'яко в'їжджає збоку
 		tab_container.position.x = 26.0
 		tab_container.modulate.a = 0.2
