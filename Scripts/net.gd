@@ -102,7 +102,7 @@ func is_host() -> bool:
 func host() -> bool:
 	stop()
 	var peer = ENetMultiplayerPeer.new()
-	if peer.create_server(PORT, MAX_PLAYERS - 1) != OK:
+	if peer.create_server(PORT, MAX_PLAYERS) != OK:
 		stop("on_fail")
 		return false
 	multiplayer.multiplayer_peer = peer
@@ -209,6 +209,11 @@ func hello(version: int, profile: Dictionary):
 		changed.emit()
 		multiplayer.multiplayer_peer.disconnect_peer(id)
 		return
+	# Одне місце в з'єднанні запасне: зайвий гість дістає повний список без себе і знає, що кімната повна
+	if not players.has(id) and players.size() >= MAX_PLAYERS:
+		roster.rpc_id(id, players)
+		get_tree().create_timer(1.0).timeout.connect(_drop.bind(id, attempt))
+		return
 	error = ""
 	players[id] = clean_profile(profile)
 	send_roster()
@@ -216,6 +221,9 @@ func hello(version: int, profile: Dictionary):
 	# Поки в господаря екран результату, заходити нікуди: друг чекає наступного рівня в кімнаті
 	if playing and not (crew() and crew().is_over()): begin.rpc_id(id, level, endless, mode)
 	changed.emit()
+
+func _drop(id: int, when: int):
+	if when == attempt and id in multiplayer.get_peers(): multiplayer.multiplayer_peer.disconnect_peer(id)
 
 # Гість вийшов у меню, а господар ще грає: вітаємось ще раз, і він пустить назад на рівень
 func come_back():
@@ -226,6 +234,9 @@ func send_roster():
 
 @rpc("authority", "reliable")
 func roster(list: Dictionary):
+	if list.size() >= MAX_PLAYERS and not list.has(multiplayer.get_unique_id()):
+		stop.call_deferred("on_room_full")
+		return
 	players = {}
 	for id in list:
 		if typeof(id) == TYPE_INT and players.size() < MAX_PLAYERS: players[id] = clean_profile(list[id])
@@ -484,7 +495,7 @@ func open_code():
 	var r = await ask_stun(PORT)
 	if mine != attempt: return
 	var peer = ENetMultiplayerPeer.new()
-	if peer.create_server(PORT, MAX_PLAYERS - 1) != OK:
+	if peer.create_server(PORT, MAX_PLAYERS) != OK:
 		stop("on_fail")
 		return
 	multiplayer.multiplayer_peer = peer
