@@ -40,6 +40,7 @@ var climb = 0.0
 var slick = 0.0 # секунди ковзання на олії
 var safe = 0.0 # невразливість після удару
 var shot_wait = 0.0
+var hold_fire = false # палець чи мишка ще на кнопці виду
 var braking = false
 var fingers = {} # палець -> місце на екрані: кермо зліва, гальмо й нітро справа
 var touchy = false
@@ -220,6 +221,7 @@ func move_camera(part: float):
 func _input(event):
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_C: switch_view()
 	if not touchy and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and view_button().has_point(event.position):
+		hold_fire = true
 		switch_view()
 		get_viewport().set_input_as_handled()
 	if event is InputEventScreenTouch:
@@ -296,7 +298,8 @@ func drive(delta: float):
 	safe = maxf(0.0, safe - delta)
 	shot_wait -= delta
 	var mouse = get_viewport().get_mouse_position()
-	if race and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and shot_wait <= 0.0 and not view_button().has_point(mouse):
+	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT): hold_fire = false
+	elif race and shot_wait <= 0.0 and not hold_fire and not view_button().has_point(mouse):
 		fire(cockpit.aim_world(mouse) if cockpit else get_global_mouse_position())
 
 func fire(at: Vector2):

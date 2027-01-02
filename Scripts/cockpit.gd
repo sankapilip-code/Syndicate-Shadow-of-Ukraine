@@ -11,6 +11,7 @@ const AMBER = Color(1.0, 0.78, 0.25)
 const EYE = 62.0     # висота очей над асфальтом
 const NEAR = 34.0    # ближче нічого не малюємо
 const FAR = 3400.0
+const SIGN_X = 600.0 # перший знак; ялинка праворуч стоїть одразу за ним, а не перед
 
 var d: Node2D = null # поїздка (drive.gd)
 var w = 844.0
@@ -198,6 +199,7 @@ func draw_things():
 			var off = s * (330.0 + (k / 100) % 560)
 			if not d.race and absf(x - d.length) < 420.0 and s < 0: continue
 			if kind == 7: off = s * (d.EDGE + 22.0)
+			if s > 0 and fposmod(SIGN_X - x, 2400.0) < 700.0 and off < 620.0: continue # не затуляти знак
 			var r = rel(x, d.center(x) + off)
 			if r.x > 60.0 and absf(r.y) * focus / r.x < w: list.append([r.x, "side", [kind, k, s], r.y])
 		if d.holidays and posmod(i, 4) == 1:
@@ -214,7 +216,7 @@ func draw_things():
 			list.append([r.x + 60.0, "home", null, r.y - d.EDGE - 220.0])
 	# Дорожні знаки кожні 2400 і арки кожні 7000
 	for i in range(int(d.pos.x / 2400.0), int((d.pos.x + FAR) / 2400.0) + 1):
-		var x = i * 2400.0 + 900.0
+		var x = i * 2400.0 + SIGN_X
 		if not d.race and x > d.length - 600.0: continue
 		var r = rel(x, d.center(x) + d.EDGE + 70.0)
 		if r.x > 60.0 and r.x < FAR: list.append([r.x, "sign", x, r.y])
@@ -421,7 +423,7 @@ func draw_arch(depth: float, side: float):
 	var concrete = tone(Color(0.5, 0.52, 0.56), depth)
 	for s in [-1.0, 1.0]: rect3(depth, side + s * half, -14.0, 14.0, 0.0, 232.0, concrete)
 	rect3(depth, side, -half - 14.0, half + 14.0, 190.0, 232.0, Color(tone(Color(0.6, 0.12, 0.14) if d.holidays else Color(0.38, 0.4, 0.45), depth)))
-	label(depth, side, 211.0, Loc.t("say1").to_upper() if d.holidays else "ЗВЯГЕЛЬ", 30.0, half * 1.8, tone(Color.WHITE, depth * 0.5))
+	label(depth, side, 211.0, Loc.t("say1").to_upper() if d.holidays else "ЗВЯГЕЛЬ", 30.0, half * 1.15, tone(Color.WHITE, depth * 0.5))
 	if d.holidays:
 		for i in range(24):
 			var u = i / 23.0
