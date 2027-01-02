@@ -12,6 +12,7 @@ const Sfx = preload("res://Scripts/sfx.gd")
 const Fx = preload("res://Scripts/fx.gd")
 const Pause = preload("res://Scripts/pause.gd")
 const Touch = preload("res://Scripts/touch.gd")
+const Cockpit = preload("res://Scripts/cockpit.gd")
 
 const INK = Color(0.045, 0.045, 0.07)
 const AMBER = Color(1.0, 0.78, 0.25)
@@ -70,6 +71,7 @@ var night = false
 var cam: Camera2D = null
 var hud: Control = null
 var hud_layer: CanvasLayer = null
+var cockpit: Control = null # вид з кабіни; null - дорога зверху
 var engine: AudioStreamPlayer = null
 
 func _ready():
@@ -115,7 +117,30 @@ func _ready():
 	engine.volume_db = -14.0
 	add_child(engine)
 	engine.play()
+	set_view(g.settings["fpv"])
 	move_camera(1.0)
+
+# Від першої особи чи зверху. Кабіна лежить під усіма іншими шарами й закриває собою плоску дорогу
+func set_view(first: bool):
+	if first and cockpit == null:
+		var layer = CanvasLayer.new()
+		layer.layer = 1
+		add_child(layer)
+		cockpit = Cockpit.new()
+		cockpit.d = self
+		layer.add_child(cockpit)
+	elif not first and cockpit:
+		cockpit.get_parent().queue_free()
+		cockpit = null
+	queue_redraw()
+
+# Кнопка виду під лівою панеллю
+func view_button() -> Rect2:
+	return Rect2(14, 134, 112, 34)
+
+func switch_view():
+	g.settings["fpv"] = cockpit == null
+	g.save_game()
 
 func relocalize():
 	hud.queue_redraw()
@@ -158,6 +183,7 @@ func sound(id: String, loud: float = 1.0):
 	get_tree().call_group("sfx", "play", id, loud)
 
 func hint(at: Vector2, txt: String, col: Color):
+	if cockpit: return cockpit.hint(txt, col)
 	get_tree().call_group("fx", "number", at, txt, col)
 
 func _process(delta):
@@ -177,7 +203,9 @@ func _process(delta):
 		combo_time -= delta
 		if combo_time <= 0: combo = 0
 	move_camera(minf(1.0, delta * 7.0))
-	queue_redraw()
+	if g.settings["fpv"] != (cockpit != null): set_view(g.settings["fpv"]) # перемкнули в паузі чи кнопкою
+	if cockpit: cockpit.queue_redraw()
+	else: queue_redraw()
 	hud.queue_redraw()
 	if not over and not race and pos.x >= length: finish(true)
 
@@ -190,8 +218,14 @@ func move_camera(part: float):
 	cam.position = Vector2(goal.x, lerpf(cam.position.y, goal.y, part))
 
 func _input(event):
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_C: switch_view()
+	if not touchy and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and view_button().has_point(event.position):
+		switch_view()
+		get_viewport().set_input_as_handled()
 	if event is InputEventScreenTouch:
-		if event.pressed: fingers[event.index] = event.position
+		if event.pressed and view_button().has_point(event.position):
+			if touchy: switch_view()
+		elif event.pressed: fingers[event.index] = event.position
 		else: fingers.erase(event.index)
 	elif event is InputEventScreenDrag: fingers[event.index] = event.position
 
@@ -261,7 +295,9 @@ func drive(delta: float):
 	Quests.add(g, "km", speed * delta / KM)
 	safe = maxf(0.0, safe - delta)
 	shot_wait -= delta
-	if race and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and shot_wait <= 0.0: fire(get_global_mouse_position())
+	var mouse = get_viewport().get_mouse_position()
+	if race and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and shot_wait <= 0.0 and not view_button().has_point(mouse):
+		fire(cockpit.aim_world(mouse) if cockpit else get_global_mouse_position())
 
 func fire(at: Vector2):
 	shot_wait = stat["rate"]
@@ -283,7 +319,7 @@ func car_angle() -> float:
 func spawn(delta: float):
 	var hard = clampf(level / 15.0 + (pos.x / 60000.0 if race else 0.0), 0.0, 2.0)
 	if not race: hard *= 0.35 # дорога на місце має бути спокійною й на пізніх рівнях
-	while next_x < pos.x + 2100.0 and (race or next_x < length - 900.0):
+	while next_x < pos.x + (3200.0 if cockpit else 2100.0) and (race or next_x < length - 900.0):
 		add_pattern(next_x, hard)
 		next_x += randf_range(430.0, 640.0) - hard * 90.0
 	next_gang -= delta
@@ -439,6 +475,7 @@ func hurt(dmg: float):
 
 func boom(at: Vector2):
 	sound("boom")
+	if cockpit: cockpit.boom(at)
 	get_tree().call_group("fx", "shake", 14.0)
 	get_tree().call_group("fx", "burst", at, Color(1.0, 0.6, 0.15), 45)
 	get_tree().call_group("fx", "burst", at, Color(0.3, 0.3, 0.32), 30)
@@ -619,6 +656,7 @@ func add_button(box: VBoxContainer, txt: String, cb: Callable):
 
 # --- Малювання ---
 func _draw():
+	if cockpit: return
 	var view = get_viewport_rect().size / cam.zoom
 	var from = cam.position.x - view.y * 0.5 - 120.0
 	var to = cam.position.x + view.y * 0.5 + 120.0
@@ -918,6 +956,11 @@ func _on_hud_draw():
 	hud.draw_arc(c, 68, PI * 0.8, PI * (0.8 + 1.4 * part), 40, Color(0.25, 0.8, 1.0) if boosting else Color(0.88, 0.2, 0.2), 9.0)
 	hud.draw_line(c, c + Vector2.from_angle(PI * (0.8 + 1.4 * part)) * 54, Color.WHITE, 3.5)
 	say(c + Vector2(-60, 44), "%d" % int(speed * 0.2), 30, Color.WHITE, 120, HORIZONTAL_ALIGNMENT_CENTER)
+	if not over:
+		var vb = view_button()
+		hud.draw_rect(vb, Color(0.03, 0.03, 0.06, 0.75))
+		hud.draw_rect(vb, Color(AMBER, 0.8), false, 2.0)
+		say(vb.position + Vector2(6, 22), Loc.t("view_top" if cockpit else "view_cab") + ("" if touchy else "  [C]"), 14, Color.WHITE, vb.size.x - 12, HORIZONTAL_ALIGNMENT_CENTER)
 	if touchy and not over:
 		var view = hud.size
 		for z in [[Vector2(view.x * 0.12, view.y * 0.8), "left"], [Vector2(view.x * 0.37, view.y * 0.8), "right"], [Vector2(view.x - 64, view.y * 0.45), "stop"], [Vector2(view.x - 252, view.y * 0.8), "N2O"]]:

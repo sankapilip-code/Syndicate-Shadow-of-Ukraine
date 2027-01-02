@@ -15,7 +15,7 @@ const OPTIONS = {
 	"touch_size": [70, 85, 100, 120, 140],
 	"fps_limit": [0, 30, 60, 120, 144, 240]
 }
-const ORDER = ["touch_size", "difficulty", "volume", "music", "zoom", "fullscreen", "vsync", "fps_limit", "show_fps", "minimap", "shake", "numbers", "bike", "weather", "street"]
+const ORDER = ["touch_size", "difficulty", "volume", "music", "zoom", "fullscreen", "vsync", "fps_limit", "show_fps", "minimap", "shake", "numbers", "bike", "fpv", "weather", "street"]
 const SLIDERS = ["volume", "music", "zoom", "touch_size"] # там, де проценти: смужка, яку тягнуть
 
 func _ready():
@@ -38,7 +38,7 @@ func _ready():
 	grid.add_theme_constant_override("v_separation", 5)
 	add_child(grid)
 	for key in ORDER:
-		if key == "bike" and not Cars.ON: continue
+		if key in ["bike", "fpv"] and not Cars.ON: continue
 		if key == "touch_size" and not Touch.enabled(): continue
 		if OS.has_feature("web") and key in ["fullscreen", "vsync"]: continue
 		if key in SLIDERS:
