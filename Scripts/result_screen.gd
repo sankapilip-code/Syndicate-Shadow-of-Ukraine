@@ -1,6 +1,7 @@
 extends Control
 # Екран після рівня: смерть (череп, кров) або перемога (Давід, проміння, монети)
 
+const Season = preload("res://Scripts/season.gd")
 const Loc = preload("res://Scripts/loc.gd")
 const Hero = preload("res://Scripts/hero_draw.gd")
 const Gun = preload("res://Scripts/gun_draw.gd")
@@ -113,6 +114,23 @@ func _unhandled_key_input(event):
 func ease_in(from: float, time: float) -> float:
 	return 1.0 - pow(1.0 - clampf((t - from) / time, 0.0, 1.0), 3.0)
 
+# Салют за перемогу на Новий рік: кілька вибухів по колу, кожен зі своїм ритмом
+func draw_fireworks():
+	for i in range(5):
+		var life = t * 0.7 + i * 0.43
+		var run = fposmod(life, 1.6)
+		var seed_n = i * 31 + int(life / 1.6) * 7
+		if run > 1.0: continue
+		var at = Vector2(size.x * (0.08 + fposmod(seed_n * 0.197, 0.84)), size.y * (0.08 + fposmod(seed_n * 0.331, 0.3)))
+		var col: Color = [Color(1.0, 0.35, 0.35), Color(1.0, 0.82, 0.25), Color(0.35, 0.85, 1.0), Color(0.55, 1.0, 0.5), Color(0.9, 0.5, 1.0)][seed_n % 5]
+		var out = 1.0 - pow(1.0 - run, 3.0)
+		var pts = PackedVector2Array()
+		for j in range(28):
+			var d = Vector2.from_angle(j * 2.399963) * (120.0 if j % 3 else 74.0)
+			var p = at + d * out + Vector2(0, 60.0 * run * run)
+			pts.append_array([p - d * 0.1 * (1.0 - run), p])
+		draw_multiline(pts, Color(col, 1.0 - run * run), 3.0)
+
 func right_x() -> float: return size.x * 0.5 - 30.0
 
 func _process(delta):
@@ -137,6 +155,7 @@ func _draw():
 	if win: draw_rays(art)
 	else: draw_blood()
 	draw_bits()
+	if win and Season.holidays(): draw_fireworks()
 	# Темна скісна смуга під текстом
 	var x = right_x() - 26 + (1.0 - ease_in(0.1, 0.4)) * size.x * 0.6
 	draw_colored_polygon(PackedVector2Array([Vector2(x + 70, 0), Vector2(size.x + 900, 0), Vector2(size.x + 900, size.y), Vector2(x - 70, size.y)]), Color(0.03, 0.02, 0.06, 0.8))

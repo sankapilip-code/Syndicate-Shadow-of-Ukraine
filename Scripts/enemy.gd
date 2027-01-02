@@ -7,6 +7,7 @@ const BULLET_SCENE = preload("res://Scenes/bullet.tscn")
 const LOOT_SCENE = preload("res://Scenes/loot.tscn")
 const WEAPON_DROP = 0.18 # шанс, що ворог впустить свою зброю
 const ALERT_TIME = 9.0 # скільки секунд шукає гравця, коли не бачить його
+const Season = preload("res://Scripts/season.gd")
 const Hero = preload("res://Scripts/hero_draw.gd")
 const Gun = preload("res://Scripts/gun_draw.gd")
 const Loc = preload("res://Scripts/loc.gd")
@@ -1222,6 +1223,16 @@ static func draw_body(v: CanvasItem, role: String, look: int, wide: float, coat:
 					v.draw_arc(head, 8.6, PI * 0.1, PI * 0.9, 14, Color(0.75, 0.75, 0.78), 5.0)
 				_: # ірокез
 					for i in range(5): Hero.capsule(v, Vector2(-7 + i * 3.5, -29), Vector2(-7.6 + i * 3.8, -33 + abs(i - 2) * 1.2), 1.6, hair)
+	# На свята боси й кожен третій бандит у шапках Санти
+	if Season.holidays() and (role in ["boss", "brute"] or (role in ["bandit", "guard", "runner"] and look % 3 == 0)):
+		var red = Color(0.85, 0.12, 0.16)
+		var high = -34.0 if role == "boss" else -29.0
+		var cap = PackedVector2Array([Vector2(-10, high + 3), Vector2(10, high + 3), Vector2(3, high - 9), Vector2(-9, high - 12), Vector2(-15, high - 4)])
+		v.draw_colored_polygon(cap, red)
+		v.draw_polyline(cap + PackedVector2Array([cap[0]]), black, 1.2)
+		Hero.capsule(v, Vector2(-9, high + 3), Vector2(9, high + 3), 3.0, Color(0.96, 0.97, 1.0))
+		v.draw_circle(Vector2(-15, high - 3), 4.0, black)
+		v.draw_circle(Vector2(-15, high - 3), 3.1, Color(0.96, 0.97, 1.0))
 
 func take_damage(amount: int, by: int = 1):
 	if is_dead: return

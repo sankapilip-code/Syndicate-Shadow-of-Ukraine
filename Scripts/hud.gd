@@ -234,6 +234,12 @@ func _draw():
 		var mid = size.x * 0.5
 		text(Vector2(mid - 150, 210), "%s x%d" % [Loc.t("combo"), p.streak], 28, Color(1.0, 0.6, 0.2), 300, HORIZONTAL_ALIGNMENT_CENTER)
 		draw_rect(Rect2(mid - 60, 220, 120.0 * p.streak_timer / p.STREAK_TIME, 5), Color(1.0, 0.6, 0.2))
+		# Вигук коментатора: що довша серія, то гучніший, на початку кожної нової трохи підскакує
+		var rank = 4 if p.streak >= 14 else (3 if p.streak >= 9 else (2 if p.streak >= 6 else (1 if p.streak >= 3 else 0)))
+		if rank > 0:
+			var fresh = clampf((p.streak_timer - p.STREAK_TIME + 0.35) / 0.35, 0.0, 1.0)
+			var tone = [Color(1.0, 0.85, 0.3), Color(1.0, 0.55, 0.2), Color(1.0, 0.3, 0.3), Color(0.8, 0.45, 1.0)][rank - 1]
+			text(Vector2(mid - 200, 178), Loc.t("rank%d" % rank), int(24 + rank * 3 + fresh * 10.0), tone, 400, HORIZONTAL_ALIGNMENT_CENTER)
 
 	if world.need_find_max: draw_find_max(p)
 	elif world.need_car and world.leaving <= 0.0: draw_to_car(p)

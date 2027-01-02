@@ -10,6 +10,13 @@ static func current() -> String:
 	var m = Time.get_date_dict_from_system()["month"]
 	return "winter" if m == 12 or m <= 2 else ("spring" if m <= 5 else ("summer" if m <= 8 else "autumn"))
 
+# Новорічні свята: вороги в шапках Санти, салюти після перемоги
+static func holidays() -> bool:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--season="): return a.get_slice("=", 1) == "winter"
+	var d = Time.get_date_dict_from_system()
+	return (d["month"] == 12 and d["day"] >= 15) or (d["month"] == 1 and d["day"] <= 14)
+
 # Сніжинки, листя чи пелюстки над ділянкою. skip - дах, під який вони не залітають.
 # wind зсуває все разом з камерою чи машиною, щоб не "їхало" за екраном
 static func fall(v: CanvasItem, season: String, area: Rect2, t: float, count: int, skip: Rect2 = Rect2(), wind: float = 0.0):

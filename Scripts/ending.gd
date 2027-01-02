@@ -43,7 +43,7 @@ func say(txt: String, sec: float):
 	caption.text = txt
 	skip = false
 	var left = sec
-	while left > 0.0 and not skip:
+	while left > 0.0 and not skip and is_inside_tree(): # з рівня можуть вийти посеред сцени
 		await get_tree().process_frame
 		left -= get_process_delta_time()
 
@@ -63,12 +63,14 @@ func play(world_node, boss_node: Node2D, with_max: bool):
 	tw.tween_property(boss, "global_position", grab_pos, 0.5)
 	tw.tween_property(player.hero_visual, "position", Vector2(0, -10), 0.3)
 	await say(Loc.t("e_grab"), 3.0)
+	if not is_inside_tree(): return
 	if tw.is_running(): tw.custom_step(10.0)
 
 	if with_max:
 		await max_strikes(grab_pos)
 	else:
 		await david_strikes()
+	if not is_inside_tree(): return
 	show_end_card("good" if with_max else "sad")
 
 func max_strikes(grab_pos: Vector2):
@@ -79,10 +81,12 @@ func max_strikes(grab_pos: Vector2):
 	tw.tween_property(mx, "global_position", grab_pos + Vector2(side * 75.0, 0), 1.0)
 	tw.tween_property(mx, "global_position", grab_pos + Vector2(side * 34.0, 0), 0.8)
 	await say(Loc.t("e_sneak"), 3.0)
+	if not is_inside_tree(): return
 	if tw.is_running(): tw.custom_step(10.0)
 	mx.flip = -side
 	mx.strike = 0.45
 	await get_tree().create_timer(0.22).timeout
+	if not is_inside_tree(): return
 	hit_boss()
 	create_tween().tween_property(player.hero_visual, "position", Vector2.ZERO, 0.2)
 	create_tween().tween_property(mx, "global_position", grab_pos + Vector2(side * 85.0, 0), 0.3)
@@ -92,8 +96,10 @@ func david_strikes():
 	knife_owner = player
 	knife_dir = side
 	await say(Loc.t("e_reach"), 2.5)
+	if not is_inside_tree(): return
 	hit_boss()
 	await say(Loc.t("e_kill"), 3.0)
+	if not is_inside_tree(): return
 	knife_owner = null
 	get_tree().call_group("sfx", "play", "death")
 	lay_down(player.hero_visual, -side)
