@@ -11,6 +11,7 @@ const WARM = Color(1.0, 0.76, 0.38)
 const KIOSK = Rect2(-612, -188, 190, 162)
 const BAR = Rect2(742, -262, 236, 236)
 const SNOWMAN = Vector2(-352, 20)
+const POSTERS = Rect2(-754, -118, 98, 68) # два плакати «розшук»: по них можна натиснути
 
 var winter = true
 

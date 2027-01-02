@@ -1,6 +1,8 @@
 extends Control
 
 const LobbyLife = preload("res://Scripts/lobby_life.gd")
+const LobbyStreet = preload("res://Scripts/lobby_street.gd")
+const Wanted = preload("res://Scripts/wanted.gd")
 const Music = preload("res://Scripts/music.gd")
 const Season = preload("res://Scripts/season.gd")
 const Hero = preload("res://Scripts/hero_draw.gd")
@@ -82,6 +84,7 @@ const VAULT = Vector2(215, -128)
 
 var bg_node: Node2D = null
 var preview_node: Node2D = null
+var wanted: Control = null
 var tab_container: Control = null
 var play_btn: Button = null
 var endings_lbl: Label = null
@@ -427,6 +430,12 @@ func open_gift():
 	get_tree().call_group("sfx", "play", "win")
 	toast(Loc.t("gift_got") % prize)
 
+func open_wanted():
+	if is_instance_valid(wanted): return
+	wanted = Wanted.new()
+	add_child(wanted)
+	get_tree().call_group("sfx", "play", "ding")
+
 # --- Режим «роздивитися» ---
 func open_view():
 	if viewing: return
@@ -512,12 +521,14 @@ func poke(screen: Vector2):
 		return
 	if Rect2(LobbyLife.GIFT + Vector2(-26, -52), Vector2(52, 58)).has_point(at): return open_gift()
 	if at.distance_to(VAULT) < 95.0: return spawn_gold_splash()
+	if LobbyStreet.POSTERS.has_point(at): return open_wanted()
 	if screen.distance_to(MOON) < 52.0: return life.santa() # місяць позаду всього, тож перевіряється після речей перед ним
 	life.tap(at, preview_node.position, money)
 
 func _unhandled_key_input(event):
 	if not event.is_action_pressed("ui_cancel"): return
-	if viewing: close_view()
+	if is_instance_valid(wanted): wanted.queue_free()
+	elif viewing: close_view()
 	elif is_instance_valid(modes): close_modes()
 	elif current_tab != "lobby": switch_tab("lobby")
 
