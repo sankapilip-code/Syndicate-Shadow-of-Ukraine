@@ -875,6 +875,7 @@ func road_details():
 func _on_sky_draw():
 	var top = Color(0.02, 0.03, 0.07)
 	var low = Color(0.24, 0.13, 0.17)
+	sky_node.draw_rect(Rect2(-900, -2000, 3600, 1501), top) # коли дивляться високо вгору
 	sky_node.draw_polygon(PackedVector2Array([Vector2(-900, -500), Vector2(2700, -500), Vector2(2700, 560), Vector2(-900, 560)]), PackedColorArray([top, top, low, low]))
 	for i in range(170):
 		sky_node.draw_rect(Rect2((i * 157) % 2100 - 450, (i * 71) % 640 - 340, 1.4 + (i % 3) * 0.7, 1.4 + (i % 3) * 0.7), Color(0.85, 0.92, 1.0, 0.25 + (i % 5) * 0.1))
@@ -937,8 +938,8 @@ func _on_bg_draw():
 	bg_node.draw_rect(Rect2(-1500, -26, 4000, 60), Color(0.15, 0.15, 0.185))
 	for x in range(-1500, 2500, 74): bg_node.draw_line(Vector2(x, -26), Vector2(x - 26, 34), Color(0.09, 0.09, 0.12), 2.0)
 	bg_node.draw_rect(Rect2(-1500, 34, 4000, 9), Color(0.27, 0.27, 0.32))
-	road_details()
 	bg_node.draw_rect(Rect2(-1500, 43, 4000, 700), Color(0.075, 0.077, 0.1))
+	road_details() # після асфальту, інакше він усе це зафарбує
 	for x in range(-1500, 2500, 170): bg_node.draw_rect(Rect2(x, 126, 92, 8), Color(0.72, 0.66, 0.42, 0.5))
 	draw_puddles(gold)
 

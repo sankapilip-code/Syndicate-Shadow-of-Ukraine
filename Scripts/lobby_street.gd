@@ -181,10 +181,10 @@ func _small_things():
 		draw_line(Vector2(x, top), Vector2(x, -28), INK, 7.0)
 		draw_line(Vector2(x - 1, top), Vector2(x - 1, -28), Color(0.36, 0.4, 0.48), 3.0)
 		for y in range(int(top) + 24, -40, 58): draw_rect(Rect2(x - 5, y, 10, 4), Color(0.25, 0.28, 0.34))
-	var box = Rect2(BAR.position.x + 142, BAR.position.y + 150, 34, 24)
+	var box = Rect2(BAR.position.x + 133, BAR.position.y + 150, 26, 24)
 	Gun.part(self, box.position.x, box.position.y, box.size.x, box.size.y, Color(0.6, 0.62, 0.68))
-	draw_circle(box.position + Vector2(12, 12), 8.5, Color(0.2, 0.22, 0.28))
-	for i in range(3): draw_line(box.position + Vector2(12, 12), box.position + Vector2(12, 12) + Vector2.from_angle(i * TAU / 3.0) * 8.0, Color(0.5, 0.53, 0.6), 2.0)
+	draw_circle(box.position + Vector2(13, 12), 8.5, Color(0.2, 0.22, 0.28))
+	for i in range(3): draw_line(box.position + Vector2(13, 12), box.position + Vector2(13, 12) + Vector2.from_angle(i * TAU / 3.0) * 8.0, Color(0.5, 0.53, 0.6), 2.0)
 	for at in [Vector2(KIOSK.end.x - 32, KIOSK.end.y - 111), Vector2(BAR.end.x - 48, BAR.end.y - 100)]:
 		draw_rect(Rect2(at - Vector2(5, 4), Vector2(10, 7)), Color(0.2, 0.21, 0.26))
 		draw_circle(at + Vector2(0, 5), 3.5, Color(1.0, 0.9, 0.6))
@@ -215,7 +215,7 @@ func _small_things():
 func _drifts():
 	for i in range(44):
 		var x = -760.0 + i * 45.0 + (i * 13) % 19
-		if x > 70.0 and x < 370.0: continue
+		if (x > 70.0 and x < 370.0) or x > 1050.0: continue # далі картинка вулиці обрізана
 		draw_set_transform(Vector2(x, -22 + (i % 3) * 2), 0.0, Vector2(1.0, 0.32))
 		draw_circle(Vector2.ZERO, 14.0 + (i * 7) % 16, Color(0.8, 0.85, 0.96))
 	draw_set_transform(Vector2.ZERO)

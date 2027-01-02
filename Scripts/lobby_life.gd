@@ -357,7 +357,7 @@ func _open_door(d: Rect2, left: float, key: String):
 	var font = ThemeDB.fallback_font
 	var txt = Loc.t(key)
 	var size_ = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 18.0
-	var box = Rect2(d.get_center().x - size_ * 0.5, d.position.y - 34, size_, 26)
+	var box = Rect2(d.end.x + 8, d.position.y + 30, size_, 26) # збоку від дверей, щоб не затуляти вивіску
 	front.draw_rect(box.grow(2), Color(0.05, 0.05, 0.08, k))
 	front.draw_rect(box, Color(0.96, 0.95, 0.9, k))
 	front.draw_string(font, box.position + Vector2(9, 18), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.07, 0.07, 0.1, k))
